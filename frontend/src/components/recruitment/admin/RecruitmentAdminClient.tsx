@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { JobPost, Candidate } from '@/types/recruitment';
 import {
+  getAutomationHealth,
   getAdminJobs,
   getAllCandidates,
   getJobCandidates,
@@ -30,10 +31,23 @@ export default function RecruitmentAdminClient() {
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>('ALL');
   const candidateRequest = useRef(0);
+  const [online,setOnline]=useState<boolean|null>(null);
+  const [loadError,setLoadError]=useState(false);
+  const [jobQuery,setJobQuery]=useState('');
+  useEffect(()=>{
+    let active=true;
+    async function check(){
+      try {const {ready}=await getAutomationHealth();if(active)setOnline(ready);}
+      catch {if(active)setOnline(null);}
+    }
+    void check();
+    const timer=setInterval(check,30000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [scoreFilter, setScoreFilter] = useState<'ALL' | 'TOP' | 'MEDIUM' | 'LOW'>('ALL');
-  const [expFilter, setExpFilter] = useState<'ALL' | 'JUNIOR' | 'MIDDLE' | 'SENIOR'>('ALL');
+  const [scoreFilter, setScoreFilter] = useState<'ALL' | 'TOP' | 'MEDIUM' | 'LOW' | 'UNSCORED'>('ALL');
+  const [expFilter, setExpFilter] = useState<'ALL' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'UNKNOWN'>('ALL');
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
 
@@ -78,6 +92,7 @@ export default function RecruitmentAdminClient() {
         ? await getAllCandidates()
         : await getJobCandidates(jobId);
       if (request !== candidateRequest.current) return;
+      setLoadError(false);
       setCandidates(data);
       // Cập nhật cả modal chi tiết nếu đang mở ứng viên đó
       setSelectedCandidate((curr) => {
@@ -88,6 +103,7 @@ export default function RecruitmentAdminClient() {
     } catch (err: any) {
       if (request !== candidateRequest.current) return;
       if (!silent && request === candidateRequest.current) {
+        setLoadError(true);
         console.error('Lỗi tải danh sách ứng viên:', err);
         showToast({
           type: 'error',
@@ -110,6 +126,7 @@ export default function RecruitmentAdminClient() {
 
   useEffect(() => {
     if (selectedJobId) {
+      setCandidates([]);setSelectedCandidate(null);setLoadError(false);
       fetchCandidates(selectedJobId);
     }
   }, [selectedJobId, fetchCandidates]);
@@ -184,16 +201,20 @@ export default function RecruitmentAdminClient() {
       }
 
       // 2. Score Filter
+      if (scoreFilter==='UNSCORED' && c.matchScore!=null) return false;
+      if (!['ALL','UNSCORED'].includes(scoreFilter) && c.matchScore==null) return false;
       const score = c.matchScore ?? 0;
       if (scoreFilter === 'TOP' && score < 80) return false;
       if (scoreFilter === 'MEDIUM' && (score < 50 || score >= 80)) return false;
       if (scoreFilter === 'LOW' && score >= 50) return false;
 
       // 3. Experience Filter
+      if (expFilter==='UNKNOWN' && c.experienceYears!=null) return false;
+      if (!['ALL','UNKNOWN'].includes(expFilter) && c.experienceYears==null) return false;
       const exp = c.experienceYears ?? 0;
-      if (expFilter === 'JUNIOR' && exp > 2) return false;
+      if (expFilter === 'JUNIOR' && exp >= 2) return false;
       if (expFilter === 'MIDDLE' && (exp < 2 || exp > 5)) return false;
-      if (expFilter === 'SENIOR' && exp < 5) return false;
+      if (expFilter === 'SENIOR' && exp <= 5) return false;
 
       return true;
     });
@@ -237,7 +258,7 @@ export default function RecruitmentAdminClient() {
         `"${c.email}"`,
         `"${c.phone || ''}"`,
         `"${(jobTitles[c.jobId] || '').replace(/"/g, '""')}"`,
-        c.matchScore ?? 0,
+        c.matchScore ?? '',
         c.aiStatus,
         c.experienceYears !== null && c.experienceYears !== undefined ? c.experienceYears : '',
         `"${skills.replace(/"/g, '""')}"`,
@@ -272,31 +293,16 @@ export default function RecruitmentAdminClient() {
 
   const statsSummary = useMemo(() => {
     const total = candidates.length;
-    const evaluated = candidates.filter((c) => c.aiStatus === 'DONE').length;
-    const interview = candidates.filter((c) => {
-      const parsed = c.parsedSkillsJson;
-      return (
-        parsed &&
-        !Array.isArray(parsed) &&
-        typeof parsed === 'object' &&
-        parsed.interviewSchedule?.googleMeetUrl
-      );
-    }).length;
-    const talentPool = candidates.filter((c) => {
-      const parsed = c.parsedSkillsJson;
-      return (
-        parsed &&
-        !Array.isArray(parsed) &&
-        typeof parsed === 'object' &&
-        parsed.talentPool?.tier
-      );
-    }).length;
-    const avgScore =
-      total > 0
-        ? Math.round(
-            candidates.reduce((acc, c) => acc + (c.matchScore ?? 0), 0) / total
-          )
-        : 0;
+    const scores=candidates.flatMap(c=>typeof c.matchScore==='number'?[c.matchScore]:[]);
+    const evaluated=scores.length;
+    let interview=0,talentPool=0;
+    for(const {parsedSkillsJson:data} of candidates){
+      if(!data||Array.isArray(data)||data.rejection?.status==='REJECTED')continue;
+      const schedule=data.interviewSchedule;
+      if(schedule?.status!=='CANCELLED'&&(schedule?.googleMeetUrl||schedule?.status==='SCHEDULED'))interview++;
+      else if(data.talentPool?.tier)talentPool++;
+    }
+    const avgScore=evaluated?Math.round(scores.reduce((sum,n)=>sum+n,0)*10/evaluated)/10:null;
 
     return { total, evaluated, interview, talentPool, avgScore };
   }, [candidates]);
@@ -310,9 +316,8 @@ export default function RecruitmentAdminClient() {
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#8f8f8f] uppercase tracking-wider mb-1">
               <span>QUY TRÌNH TUYỂN DỤNG ATS</span>
               <span>•</span>
-              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 mr-0.5 animate-pulse" />
-                HỆ THỐNG TỰ ĐỘNG ĐÃ KẾT NỐI
+              <span role="status" className={`rounded border px-2 py-1 ${online===null?'text-slate-600':online?'text-emerald-800 bg-emerald-50':'text-red-800 bg-red-50'}`}>
+                {online===null?'Chưa xác nhận kết nối n8n':online?'n8n sẵn sàng':'Mất kết nối n8n'}
               </span>
               {candidates.some((c) => c.aiStatus === 'PENDING') && (
                 <span className="inline-flex items-center gap-1 text-[#0070f3] bg-[#d3e5ff] px-1.5 py-0.5 rounded border border-[#0070f3]/20 font-semibold animate-pulse">
@@ -370,7 +375,7 @@ export default function RecruitmentAdminClient() {
       <div className="bg-white/95 border-b border-slate-200 px-6 md:px-8 py-3 backdrop-blur-md sticky top-0 z-20 space-y-2.5">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Job Post Selector */}
-          <div className="flex items-center space-x-3 flex-wrap gap-y-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 flex-wrap">
             <div className="flex items-center space-x-1.5 shrink-0">
               <Briefcase className="w-3.5 h-3.5 text-red-600" />
               <span className="font-mono text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
@@ -383,8 +388,8 @@ export default function RecruitmentAdminClient() {
             ) : jobs.length === 0 ? (
               <span className="text-xs text-slate-400">Chưa có tin tuyển dụng nào</span>
             ) : (
-              <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
-                {/* Segmented Job Pills */}
+              <div className="flex min-w-0 max-w-full flex-1 items-center flex-wrap gap-2">
+                {jobs.length>5&&<input type="search" aria-label="Tìm vị trí" placeholder="Tìm vị trí..." value={jobQuery} onChange={e=>setJobQuery(e.target.value)} className="min-w-0 w-44 rounded-lg border px-3 py-2 text-xs"/>}
                 <div className="flex items-center space-x-1.5 overflow-x-auto max-w-full py-0.5">
                   <button
                     type="button"
@@ -397,7 +402,7 @@ export default function RecruitmentAdminClient() {
                       {jobs.reduce((total, job) => total + (job._count?.candidates ?? 0), 0)} CV
                     </span>
                   </button>
-                  {jobs.map((job) => {
+                  {jobs.filter(job=>job.title.toLowerCase().includes(jobQuery.trim().toLowerCase())).map((job) => {
                     const isSelected = job.id === selectedJobId;
                     return (
                       <button
@@ -544,6 +549,7 @@ export default function RecruitmentAdminClient() {
               &lt; 50%
             </button>
 
+            <button aria-pressed={scoreFilter==='UNSCORED'} className="rounded border px-2 py-1 text-xs aria-pressed:bg-slate-900 aria-pressed:text-white" onClick={()=>setScoreFilter(scoreFilter==='UNSCORED'?'ALL':'UNSCORED')}>Chưa có điểm</button>
             <span className="text-slate-300 mx-1">|</span>
 
             <span className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-wider">
@@ -579,6 +585,7 @@ export default function RecruitmentAdminClient() {
             >
               Senior (&gt; 5Y)
             </button>
+            <button aria-pressed={expFilter==='UNKNOWN'} className="rounded border px-2 py-1 text-xs aria-pressed:bg-slate-900 aria-pressed:text-white" onClick={()=>setExpFilter(expFilter==='UNKNOWN'?'ALL':'UNKNOWN')}>Chưa rõ kinh nghiệm</button>
           </div>
 
           {(scoreFilter !== 'ALL' || expFilter !== 'ALL' || searchQuery) && (
@@ -599,7 +606,7 @@ export default function RecruitmentAdminClient() {
       {/* Main Kanban Content Area */}
       <div className="flex-1 max-w-7xl w-full mx-auto p-6 md:p-8 space-y-4">
         {/* Real-time Candidate Pipeline Stats Ribbon */}
-        {jobs.length > 0 && !loadingCandidates && (
+        {jobs.length > 0 && !loadingCandidates && !loadError && (
           <div className="bg-white rounded-[10px] p-3.5 border border-[#ebebeb] shadow-[0px_1px_1px_rgba(0,0,0,0.04)] flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
               <span className="font-mono text-[10px] text-[#8f8f8f] uppercase tracking-wider">CHỈ SỐ PIPELINE:</span>
@@ -631,7 +638,7 @@ export default function RecruitmentAdminClient() {
 
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#f2f2f2] border border-[#ebebeb] text-[#171717] font-semibold">
                 <span>ĐIỂM TB:</span>
-                <strong>{statsSummary.avgScore}%</strong>
+                <strong>{statsSummary.avgScore==null?'—':statsSummary.avgScore+'%'}</strong>
               </span>
             </div>
           </div>
@@ -640,8 +647,10 @@ export default function RecruitmentAdminClient() {
         {loadingCandidates ? (
           <div className="h-96 flex flex-col items-center justify-center space-y-2 text-[#8f8f8f] text-xs font-mono">
             <div className="h-5 w-5 border-2 border-[#171717] border-t-transparent rounded-full animate-spin"></div>
-            <span>LOADING_CANDIDATE_PIPELINE...</span>
+            <span>Đang tải hồ sơ…</span>
           </div>
+        ) : loadError ? (
+          <p role="alert" className="rounded border p-6 text-sm">Không tải được hồ sơ. <button className="underline" onClick={()=>fetchCandidates(selectedJobId)}>Thử lại</button></p>
         ) : jobs.length === 0 ? (
           <div className="h-96 flex flex-col items-center justify-center space-y-3 text-center border border-[#ebebeb] bg-white rounded-[12px] p-8 shadow-[0px_1px_1px_rgba(0,0,0,0.04)]">
             <div className="w-10 h-10 rounded-[6px] bg-[#fafafa] border border-[#ebebeb] flex items-center justify-center mx-auto text-[#8f8f8f]">

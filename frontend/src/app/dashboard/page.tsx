@@ -231,10 +231,14 @@ export default function DashboardPage() {
       count: pipeline.talentPool.toString(),
       rate: formatRate(pipeline.talentPool),
       color: 'bg-indigo-600',
-      desc: 'Hệ thống tự động phân loại & lưu kho',
+      desc: 'Kho nhân tài',
     },
+    {name:'6. Cần HR xem xét',count:String(pipeline.review??0),rate:formatRate(pipeline.review??0),color:'bg-orange-500',desc:'Cần HR xem xét'},
+    {name:'7. Đã từ chối',count:String(pipeline.rejected),rate:formatRate(pipeline.rejected),color:'bg-rose-600',desc:'Đã từ chối'},
+    {name:'8. Lỗi xử lý',count:String(pipeline.failed??0),rate:formatRate(pipeline.failed??0),color:'bg-slate-500',desc:'Lỗi xử lý'},
   ];
 
+  const ready=recruitmentStats?.agents?.find(agent=>agent.id==='recruitment-agent')?.isLive;
   const agents = [
     {
       title: 'AI Recruitment Agent',
@@ -242,9 +246,9 @@ export default function DashboardPage() {
       icon: Briefcase,
       tag: 'Cốt lõi',
       href: '/recruitment',
-      stats: 'Hoạt động 100%',
+      stats: ready==null?'Chưa xác nhận kết nối':ready?'n8n sẵn sàng':'Mất kết nối n8n',
       tasksCount: totalCandidates > 0 ? `${totalCandidates} hồ sơ đã tiếp nhận` : 'Sẵn sàng tiếp nhận',
-      active: true,
+      active: !!ready,
       workflows: ['Trích xuất CV AI', 'Xếp lịch tự động', 'Kho dữ liệu nhân tài'],
     },
   ];
@@ -639,7 +643,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               {dynamicFunnelStages.map((stage, idx) => (
                 <div
                   key={stage.name}
@@ -825,7 +829,9 @@ export default function DashboardPage() {
                       : 'bg-[#fef2f2] text-[#991b1b] border-[#fecaca]';
 
                   const stageLabel =
-                    item.aiStatus === 'FAILED' ? 'Lỗi xử lý' :
+                    item.stage === 'REJECTED' ? 'Đã từ chối' :
+                    item.stage === 'NEEDS_REVIEW' ? 'Cần HR xem xét' :
+                    item.stage === 'FAILED' ? 'Lỗi xử lý' :
                     item.stage === 'INTERVIEW'
                       ? 'Lịch Meet'
                       : item.stage === 'TALENT_POOL'
@@ -862,7 +868,7 @@ export default function DashboardPage() {
                           <span
                             className={`font-mono text-xs px-2 py-0.5 rounded-[4px] font-semibold border ${scoreBadgeClass}`}
                           >
-                            {score}% Phù hợp
+                            {item.matchScore==null?'Chưa có điểm':score+'% Phù hợp'}
                           </span>
                         </div>
                         <h4 className="text-xs font-semibold text-[#171717]">{item.name}</h4>

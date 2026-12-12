@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { MaxLength, IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 export class ApplyJobDto {
@@ -14,6 +14,12 @@ export class ApplyJobDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  @IsOptional() @IsString() @MaxLength(120)
+  salaryExpectation?: string;
+
+  @IsOptional() @IsString() @MaxLength(4000)
+  coverNote?: string;
 
   @IsUUID()
   @IsNotEmpty()

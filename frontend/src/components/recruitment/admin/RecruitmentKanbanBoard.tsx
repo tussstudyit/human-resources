@@ -122,7 +122,7 @@ export default function RecruitmentKanbanBoard({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-7 gap-3.5 h-full min-h-[600px] select-none font-sans">
+    <div className="grid grid-flow-col auto-cols-[min(85vw,255px)] overflow-x-auto overscroll-x-contain gap-3.5 pb-4 min-h-[420px] font-sans">
       {columns.map((col) => {
         const IconComponent = col.icon;
         return (
@@ -150,9 +150,7 @@ export default function RecruitmentKanbanBoard({
               {col.items.length === 0 ? (
                 <div className="h-32 flex flex-col items-center justify-center text-[#8f8f8f] text-[11px] font-mono border border-dashed border-[#ebebeb] rounded-[8px] p-4 text-center space-y-1">
                   <span className="text-[#a1a1a1]">Chưa có ứng viên</span>
-                  <span className="text-[10px] text-[#8f8f8f] font-sans">
-                    Kéo thả hoặc chuyển giai đoạn để thêm vào đây
-                  </span>
+
                 </div>
               ) : (
                 col.items.map((candidate) => {
@@ -175,14 +173,14 @@ export default function RecruitmentKanbanBoard({
                       aria-label={`Xem chi tiết hồ sơ ${candidate.name}, ${candidate.matchScore == null ? 'chưa có điểm' : `điểm tương thích ${candidate.matchScore == null ? 'Chưa có điểm' : `${score}%`}`}`}
                     >
                       {/* Name & Score */}
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h4 className="text-xs font-semibold text-slate-900 group-hover:text-red-600 transition-colors truncate">
+                          <h4 className="text-xs font-semibold text-slate-900 group-hover:text-red-600 transition-colors break-words">
                             {candidate.name}
                           </h4>
                           <p className="text-[11px] font-mono text-[#8f8f8f] truncate flex items-center mt-0.5">
                             <Mail className="w-3 h-3 mr-1 shrink-0 text-[#a1a1a1]" aria-hidden="true" />
-                            <span className="truncate">{candidate.email}</span>
+                            <span className="break-all">{candidate.email}</span>
                           </p>
                           {jobTitles?.[candidate.jobId] && <p className="mt-1 truncate text-[10px] text-slate-600" title={jobTitles[candidate.jobId]}>{jobTitles[candidate.jobId]}</p>}
                         </div>
@@ -212,7 +210,7 @@ export default function RecruitmentKanbanBoard({
                           </div>
                           {interviewSchedule.time && (
                             <div className="text-[10px] font-mono text-emerald-700 truncate">
-                              {interviewSchedule.time}
+                              {new Date(interviewSchedule.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'})} (UTC+7)
                             </div>
                           )}
                         </div>

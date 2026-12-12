@@ -1,6 +1,6 @@
 // Shared deterministic engine. The workflow generator embeds these exact functions
 // in n8n; the API recomputes the result rather than trusting an AI-provided score.
-export const SCORING_VERSION = 'hybrid-v1';
+export const SCORING_VERSION = 'hybrid-v2';
 export const DEFAULT_WEIGHTS = {
   skills: 40,
   projects: 30,
@@ -64,6 +64,33 @@ export function suggestSkills(text: string): string[] {
     ),
   ];
 }
+export function requirementGroups(skills: string[]) {
+  return [...new Set(skills)].map((raw) => ({
+    optional: /^ưu tiên\s*:/i.test(raw),
+    choices: [
+      ...new Set(
+        raw
+          .replace(/^ưu tiên\s*:\s*/i, '')
+          .split(/\s+(?:hoặc|or)\s+/i)
+          .map(normalizeSkill)
+          .filter(Boolean),
+      ),
+    ],
+  }));
+}
+
+function evidenceDates(quote: string) {
+  const dates = new Set<string>();
+  for (const match of quote.matchAll(
+    /\b(?:(\d{4})[./-](0?[1-9]|1[0-2])|(0?[1-9]|1[0-2])[./-](\d{4}))\b/g,
+  )) {
+    dates.add(
+      (match[1] || match[4]) + '-' + (match[2] || match[3]).padStart(2, '0'),
+    );
+  }
+  return dates;
+}
+
 export type Weights = typeof DEFAULT_WEIGHTS;
 export interface EvidenceClaim {
   criterion: 'skills' | 'projects' | 'production' | 'discipline';
@@ -132,10 +159,12 @@ export function validateExtraction(value: unknown): Extraction {
   };
 }
 export function cleanDocumentText(value: string): string {
-  return value.replace(/\u0000/g, '').replace(
-    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-    '\uFFFD',
-  );
+  return value
+    .replace(/\u0000/g, '')
+    .replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+      '\uFFFD',
+    );
 }
 export function segmentDocument(
   text: string,
@@ -163,12 +192,25 @@ export function scoreExtraction(
   const segmentMap = new Map(segments.map((s) => [s.id, normalized(s.text)]));
   const supported = (c: { quote: string; segmentId: string }) =>
     !!segmentMap.get(c.segmentId)?.includes(normalized(c.quote));
-  const required = [...new Set(requiredSkills.map(normalizeSkill))];
+  const groups = requirementGroups(requiredSkills);
+  const required = groups.filter((group) => !group.optional);
   const unique = new Set<string>();
   const claims = extraction.claims.map((c) => {
     const key = `${c.criterion}:${normalized(c.quote)}:${c.skill ? normalizeSkill(c.skill) : ''}`;
     const duplicate = unique.has(key);
     unique.add(key);
+    // A short quote may omit a negation immediately preceding it in the source.
+    const source = segmentMap.get(c.segmentId) || '';
+    const offset = source.indexOf(normalized(c.quote));
+    const prefix =
+      source
+        .slice(Math.max(0, offset - 60), offset)
+        .split(/[.!?;\n,]/)
+        .pop() || '';
+    const negative =
+      /(?:^|\s)(?:chưa|không|chẳng|never|not|no|without|lack(?:ing)?|haven't|didn't)(?:\s|$)/i.test(
+        prefix + normalized(c.quote),
+      );
     const quotedSkill =
       c.criterion !== 'skills' ||
       suggestSkills(c.quote).some((s) => s === normalizeSkill(c.skill || '')) ||
@@ -184,16 +226,25 @@ export function scoreExtraction(
     return {
       ...c,
       skill: c.skill ? normalizeSkill(c.skill) : undefined,
-      supported: supported(c) && !!quotedSkill && !duplicate,
+      supported: supported(c) && !!quotedSkill && !duplicate && !negative,
       verification: 'document_supported_only',
     };
   });
   const verified = claims.filter((c) => c.supported);
-  const matched = required.filter((s) =>
-    verified.some((c) => c.criterion === 'skills' && c.skill === s),
+  const observed = new Set(
+    verified.filter((c) => c.criterion === 'skills').map((c) => c.skill),
   );
+  const matched = [
+    ...new Set(groups.flatMap((g) => g.choices).filter((s) => observed.has(s))),
+  ];
+  const satisfied = required.filter((g) =>
+    g.choices.some((s) => observed.has(s)),
+  ).length;
+  const preferredMatches = groups
+    .filter((g) => g.optional)
+    .flatMap((g) => g.choices.filter((s) => observed.has(s)));
   const action =
-    /develop|design|implement|optimi[sz]|built|build|deploy|debug|xây dựng|thiết kế|phát triển|triển khai|tối ưu|xử lý|kiểm thử/i;
+    /viết|wrote|written|write|develop|design|implement|optimi[sz]|built|build|deploy|debug|xây dựng|thiết kế|phát triển|triển khai|tối ưu|xử lý|kiểm thử/i;
   const projectContext =
     /project|application|service|platform|system|dự án|ứng dụng|dịch vụ|hệ thống|sản phẩm/i;
   const production =
@@ -216,7 +267,7 @@ export function scoreExtraction(
     );
   };
   const levels: Record<string, number> = {
-    skills: required.length ? (4 * matched.length) / required.length : 0,
+    skills: required.length ? (4 * satisfied) / required.length : 0,
     projects: levelFor('projects', projectContext),
     production: levelFor('production', production),
     discipline: levelFor('discipline', discipline),
@@ -243,11 +294,12 @@ export function scoreExtraction(
       Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7)) - 1;
     const start = toMonth(e.start),
       end = toMonth(e.end);
+    const dates = evidenceDates(e.quote);
     // Employment evidence must include the claimed dates; a generic quote is insufficient.
     if (
       !supported(e) ||
-      !e.quote.includes(e.start) ||
-      !e.quote.includes(e.end) ||
+      !dates.has(e.start) ||
+      !dates.has(e.end) ||
       end < start ||
       end > maxMonth ||
       end - start > 600
@@ -287,12 +339,13 @@ export function scoreExtraction(
     matchScore,
     criteria,
     skills: matched,
+    preferredMatches,
     claims,
     experienceYears: months.size ? Math.floor(months.size / 12) : null,
     experienceMonths: months.size || null,
     evidenceCoverage: claims.length ? verified.length / claims.length : 0,
     reviewReasons,
     recommendation,
-    summary: `Điểm đối chiếu hồ sơ: ${matchScore}/100. Kỹ năng yêu cầu có bằng chứng: ${matched.length}/${required.length}. Bằng chứng chỉ xác nhận nội dung tự khai trong CV.${reviewReasons.length ? ' Cần HR xem xét.' : ''}`,
+    summary: `Điểm đối chiếu hồ sơ: ${matchScore}/100. Kỹ năng yêu cầu có bằng chứng: ${satisfied}/${required.length}.${preferredMatches.length ? ` Kỹ năng ưu tiên: ${preferredMatches.join(', ')}.` : ''} Bằng chứng chỉ xác nhận nội dung tự khai trong CV.${reviewReasons.length ? ' Cần HR xem xét.' : ''}`,
   };
 }

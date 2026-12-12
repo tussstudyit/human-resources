@@ -37,7 +37,7 @@
         220
       ],
       "parameters": {
-        "jsCode": "const id=$json.body?.evaluationId;return [{json:{evaluationId:id,valid:typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)&&typeof $json.headers?.['x-api-key']==='string'}}];"
+        "jsCode": "const id=$json.body?.evaluationId;return [{json:{evaluationId:id,attemptId:$json.body?.attemptId,valid:typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)&&typeof $json.headers?.['x-api-key']==='string'}}];"
       }
     },
     {
@@ -113,7 +113,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {action:\"INTERVIEW\"} }}",
+        "jsonBody": "={{ {action:\"INTERVIEW\",attemptId:$json.attemptId} }}",
         "options": {
           "timeout": 15000
         }
@@ -197,7 +197,7 @@
         440
       ],
       "parameters": {
-        "jsCode": "const ctx=$('Claim Approved Delivery').first().json;const type=ctx.options.interviewType||'ONLINE';if(!['ONLINE','OFFLINE'].includes(type))throw Error('INVALID_INTERVIEW_TYPE');\nconst local=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());\nconst date=new Date(local+'T02:30:00.000Z');let days=3;while(days){date.setUTCDate(date.getUTCDate()+1);if(![0,6].includes(date.getUTCDay()))days--;}\nreturn [{json:{ctx,type,start:date.toISOString(),end:new Date(date.getTime()+3600000).toISOString(),online:type==='ONLINE'}}];"
+        "jsCode": "const ctx=$('Claim Approved Delivery').first().json;const type=ctx.options.interviewType||'ONLINE';if(!['ONLINE','OFFLINE'].includes(type))throw Error('INVALID_INTERVIEW_TYPE');\nconst {start,end,interviewer}=ctx.options;\nif(!(Date.parse(start)>Date.now())||Date.parse(end)-Date.parse(start)!==3600000||!interviewer)throw Error('INVALID_SLOT');\nreturn [{json:{ctx,type,start,end,interviewer,online:type==='ONLINE'}}];"
       },
       "onError": "continueErrorOutput"
     },
@@ -235,13 +235,88 @@
       }
     },
     {
+      "name": "Check Calendar Availability",
+      "id": "8f8643aed19a4a4caa3987eb",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        880
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({timeMin:$json.start,timeMax:$json.end,items:[{id:'primary'},{id:$json.interviewer}]}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "GoogleCalendarOAuth2Cred01",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Check Busy Intervals",
+      "id": "d5646a9b2d8b96094aa31fed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        1100
+      ],
+      "parameters": {
+        "jsCode": "const plan=$('Plan Interview').first().json;\nconst calendars=$json.calendars||{};\nconst results=['primary',plan.interviewer].map(key=>calendars[key]);\nconst errorCode=results.some(r=>!r||r.errors?.length||!Array.isArray(r.busy))?'CALENDAR_UNAVAILABLE':results.some(r=>r.busy.length)?'SLOT_BUSY':null;\nreturn [{json:{...plan,errorCode,available:!errorCode}}];"
+      }
+    },
+    {
+      "name": "Slot Available?",
+      "id": "f9ce3c11678b7ab4c750bacf",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.available === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
       "name": "Create Google Calendar and Meet",
       "id": "b1a76ef6aa5cf29047dd5caf",
       "type": "n8n-nodes-base.googleCalendar",
       "typeVersion": 1.3,
       "position": [
-        400,
-        880
+        800,
+        220
       ],
       "parameters": {
         "calendar": {
@@ -255,7 +330,8 @@
           "summary": "={{ 'Phỏng vấn ' + $('Plan Interview').first().json.ctx.jobTitle }}",
           "description": "Phỏng vấn đã được HR duyệt.",
           "attendees": [
-            "={{ $('Plan Interview').first().json.ctx.candidateEmail }}"
+            "={{ $('Plan Interview').first().json.ctx.candidateEmail }}",
+            "={{ $('Plan Interview').first().json.interviewer }}"
           ],
           "conferenceDataUi": {
             "conferenceDataValues": {
@@ -278,8 +354,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        400,
-        1100
+        800,
+        440
       ],
       "parameters": {
         "jsCode": "const plan=$('Plan Interview').first().json;const url=$json.hangoutLink||$json.conferenceData?.entryPoints?.find(p=>p.entryPointType==='video')?.uri;\nreturn [{json:{...plan,eventId:$json.id||null,meetUrl:url||null,calendarValid:!!$json.id&&typeof url==='string'&&url.startsWith('https://meet.google.com/')&&/^[a-z0-9-]+$/i.test(url.slice(24))}}];"
@@ -292,7 +368,7 @@
       "typeVersion": 2.2,
       "position": [
         800,
-        0
+        660
       ],
       "parameters": {
         "conditions": {
@@ -325,7 +401,7 @@
       "typeVersion": 2,
       "position": [
         800,
-        220
+        880
       ],
       "parameters": {
         "jsCode": "const esc=s=>String(s||'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));const plan=$('Plan Interview').first().json;const ctx=plan.ctx;const result=plan.online?$json:{};const location=plan.online?result.meetUrl:'Bộ phận Tuyển dụng sẽ liên hệ xác nhận địa điểm phỏng vấn trực tiếp.';\nconst fmt=s=>s.replace(/[-:]/g,'').split('.')[0]+'Z';const slash=String.fromCharCode(92);const clean=s=>String(s).split(slash).join(slash+slash).split(String.fromCharCode(13)).join(' ').split(String.fromCharCode(10)).join(' ').split(',').join(slash+',').split(';').join(slash+';');\nconst ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HR Tech//Interview//VI','METHOD:REQUEST','BEGIN:VEVENT','UID:'+ctx.evaluationId+'@hrtech', 'DTSTAMP:'+fmt(new Date().toISOString()),'DTSTART:'+fmt(plan.start),'DTEND:'+fmt(plan.end),'SUMMARY:'+clean('Phỏng vấn '+ctx.jobTitle),'LOCATION:'+clean(location),'STATUS:CONFIRMED','SEQUENCE:0','END:VEVENT','END:VCALENDAR'].join(String.fromCharCode(13,10));\nconst binary=await this.helpers.prepareBinaryData(Buffer.from(ics),'interview.ics','text/calendar');\nconst formattedDate=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(plan.start));\nconst timeFormat=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hour12:false});\nconst formattedTime=timeFormat.format(new Date(plan.start))+' – '+timeFormat.format(new Date(plan.end))+' (giờ Việt Nam, UTC+7)';\nconst isOnline=plan.online&&!!result.meetUrl;\nconst meetBlock=isOnline?'<tr style=\"border-bottom:1px solid #e2e8f0;\"><td style=\"padding:12px 16px;font-weight:600;color:#475569;width:140px;\">Phòng Google Meet:</td><td style=\"padding:12px 16px;\"><a href=\"'+esc(result.meetUrl)+'\" style=\"color:#2563eb;font-weight:700;text-decoration:underline;word-break:break-all;\">'+esc(result.meetUrl)+'</a></td></tr>':'<tr style=\"border-bottom:1px solid #e2e8f0;\"><td style=\"padding:12px 16px;font-weight:600;color:#475569;width:140px;\">Địa điểm:</td><td style=\"padding:12px 16px;color:#1e293b;font-weight:600;\">'+esc(location)+'</td></tr>';\nconst html='<div style=\"font-family:-apple-system,BlinkMacSystemFont,\\'Segoe UI\\',Roboto,Helvetica,Arial,sans-serif;max-width:620px;margin:0 auto;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 10px 15px -3px rgba(0,0,0,0.05);\">'\n  +'<div style=\"background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:36px 24px;text-align:center;color:#ffffff;\">'\n  +'<div style=\"display:inline-block;padding:4px 14px;background:rgba(59,130,246,0.2);border:1px solid rgba(59,130,246,0.4);border-radius:9999px;font-size:11px;font-weight:700;letter-spacing:1px;color:#60a5fa;text-transform:uppercase;margin-bottom:12px;\">UPCAREER</div>'\n  +'<h1 style=\"margin:0;font-size:22px;font-weight:800;letter-spacing:-0.5px;line-height:1.3;\">THƯ MỜI PHỎNG VẤN '+(isOnline?'TRỰC TUYẾN':'TRỰC TIẾP')+'</h1>'\n  +'<p style=\"margin:8px 0 0 0;font-size:14px;color:#94a3b8;\">Vị trí ứng tuyển: <strong style=\"color:#f8fafc;\">'+esc(ctx.jobTitle)+'</strong></p>'\n  +'</div>'\n  +'<div style=\"padding:32px 28px;color:#1e293b;line-height:1.6;\">'\n  +'<p style=\"font-size:15px;margin:0 0 16px 0;\">Kính gửi Anh/Chị <strong>'+esc(ctx.candidateName)+'</strong>,</p>'\n  +'<p style=\"font-size:14px;color:#334155;margin:0 0 24px 0;\">Cảm ơn Anh/Chị đã quan tâm và ứng tuyển vị trí <strong>'+esc(ctx.jobTitle)+'</strong>. Bộ phận Tuyển dụng UpCareer trân trọng mời Anh/Chị tham gia buổi phỏng vấn để trao đổi thêm về kinh nghiệm chuyên môn, yêu cầu công việc và định hướng hợp tác.</p>'\n  +'<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:24px;\">'\n  +'<div style=\"background:#f1f5f9;padding:10px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.5px;\">Thông tin buổi phỏng vấn</div>'\n  +'<table style=\"width:100%;border-collapse:collapse;font-size:14px;text-align:left;\">'\n  +'<tr style=\"border-bottom:1px solid #e2e8f0;\"><td style=\"padding:12px 16px;font-weight:600;color:#475569;width:140px;\">Thời gian:</td><td style=\"padding:12px 16px;color:#0f172a;font-weight:600;\">'+esc(formattedTime)+'<br><span style=\"color:#64748b;font-size:13px;font-weight:500;\">'+esc(formattedDate)+'</span></td></tr>'\n  +'<tr style=\"border-bottom:1px solid #e2e8f0;\"><td style=\"padding:12px 16px;font-weight:600;color:#475569;\">Hình thức:</td><td style=\"padding:12px 16px;color:#0f172a;font-weight:600;\">'+(isOnline?'Phỏng vấn trực tuyến qua Google Meet':'Phỏng vấn trực tiếp tại văn phòng')+'</td></tr>'\n  +meetBlock\n  +'<tr><td style=\"padding:12px 16px;font-weight:600;color:#475569;\">File đính kèm:</td><td style=\"padding:12px 16px;color:#059669;font-weight:600;font-size:13px;\">interview.ics — Anh/Chị có thể mở tệp đính kèm để thêm lịch hẹn vào ứng dụng lịch cá nhân.</td></tr>'\n  +'</table></div>'\n  +'<div style=\"text-align:center;margin:30px 0 24px 0;\">'\n  +'<a href=\"'+esc(ctx.rsvpUrl)+'\" style=\"display:inline-block;background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;padding:14px 32px;border-radius:8px;box-shadow:0 4px 6px -1px rgba(37,99,235,0.3);letter-spacing:0.3px;\">Xác nhận tham gia / Đề nghị đổi lịch</a>'\n  +'<p style=\"margin:10px 0 0 0;font-size:12px;color:#64748b;\">Kính đề nghị Anh/Chị xác nhận khả năng tham dự qua liên kết trên. Nếu cần thay đổi lịch, vui lòng gửi đề nghị để Bộ phận Tuyển dụng liên hệ sắp xếp.</p>'\n  +'</div>'\n  +'<div style=\"background:#eff6ff;border-left:4px solid #3b82f6;padding:14px 16px;border-radius:4px 8px 8px 4px;margin-bottom:24px;\">'\n  +'<div style=\"font-weight:700;font-size:13px;color:#1e40af;margin-bottom:4px;\">Thông tin chuẩn bị:</div>'\n  +'<ul style=\"margin:0;padding-left:20px;font-size:13px;color:#1e3a8a;line-height:1.5;\">'\n  +(isOnline?'<li>Anh/Chị vui lòng kiểm tra camera, micro và kết nối mạng trước giờ hẹn khoảng 5–10 phút.</li><li>Chuẩn bị không gian yên tĩnh, phù hợp cho buổi trao đổi trực tuyến.</li>':'<li>Anh/Chị vui lòng kiểm tra địa điểm và thông tin hướng dẫn đã được Bộ phận Tuyển dụng xác nhận.</li>')\n  +'<li>Chuẩn bị nội dung trao đổi về kinh nghiệm và các dự án có liên quan; không chia sẻ tài liệu bảo mật của đơn vị khác.</li>'\n  +'</ul></div>'\n  +'<p style=\"font-size:14px;color:#334155;margin:0 0 4px 0;\">Trân trọng,</p>'\n  +'<p style=\"font-size:14px;font-weight:700;color:#0f172a;margin:0;\">Bộ phận Tuyển dụng UpCareer</p>'\n  +'<p style=\"font-size:12px;color:#64748b;margin:2px 0 0 0;\">cvresources.tech</p>'\n  +'</div>'\n  +'<div style=\"background:#f1f5f9;padding:16px 24px;text-align:center;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;\">'\n  +'Nếu cần hỗ trợ, Anh/Chị vui lòng liên hệ Bộ phận Tuyển dụng qua upcareercvresources@gmail.com.'\n  +'</div></div>';\nreturn [{json:{ctx,subject:'[UpCareer] Thư mời phỏng vấn | '+ctx.jobTitle,html,metadata:{time:plan.start,type:plan.type,googleMeetUrl:result.meetUrl||null,isRealGoogleMeet:!!result.meetUrl,googleCalendarEventId:result.eventId||null}},binary:{calendar:binary}}];"
@@ -339,7 +415,7 @@
       "typeVersion": 2.1,
       "position": [
         800,
-        440
+        1100
       ],
       "parameters": {
         "fromEmail": "doanthanhhuy1309@gmail.com",
@@ -365,11 +441,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        800,
-        660
+        1200,
+        0
       ],
       "parameters": {
-        "jsCode": "const packet=$('Build Invitation and ICS').first().json;const accepted=$json.accepted;const ok=!$json.error&&Array.isArray(accepted)&&accepted.some(e=>String(e).toLowerCase()===packet.ctx.candidateEmail.toLowerCase());return [{json:{ctx:packet.ctx,status:ok?'SENT':'FAILED',metadata:packet.metadata}}];"
+        "jsCode": "const packet=$('Build Invitation and ICS').first().json;const email=packet.ctx.candidateEmail;\nconst includesRecipient=list=>Array.isArray(list)&&list.some(e=>String(e).toLowerCase()===email?.toLowerCase());\nconst accepted=!$json.error&&includesRecipient($json.accepted);\nconst refused=includesRecipient($json.rejected)||/refused|rejected|EAUTH|EENVELOPE|ECONNREFUSED/i.test(JSON.stringify($json.error||''));\nconst status=accepted?'SENT':refused&&!packet.metadata.googleCalendarEventId?'FAILED':'UNKNOWN';\nreturn [{json:{ctx:packet.ctx,status,metadata:packet.metadata}}];"
       }
     },
     {
@@ -378,11 +454,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        800,
-        880
+        1200,
+        220
       ],
       "parameters": {
-        "jsCode": "const ctx=$('Claim Approved Delivery').first().json;return [{json:{ctx,status:'FAILED',metadata:{errorCode:'PROVIDER_OR_PROCESSING_FAILED'}}}];"
+        "jsCode": "const ctx=$('Claim Approved Delivery').first().json;const code=$json.errorCode;\nconst metadata={errorCode:code||'PROVIDER_OR_PROCESSING_FAILED',googleCalendarEventId:$json.eventId||null,time:ctx.options.start};\nif(!code&&ctx.options.interviewType==='ONLINE'){\n  try {metadata.googleCalendarEventId=$('Validate Calendar Result').first().json.eventId||metadata.googleCalendarEventId;} catch {}\n}\nreturn [{json:{ctx,status:code||!ctx.options.start?'FAILED':'UNKNOWN',metadata}}];"
       }
     },
     {
@@ -391,8 +467,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        800,
-        1100
+        1200,
+        440
       ],
       "parameters": {
         "method": "POST",
@@ -408,7 +484,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {action:\"INTERVIEW\",status:$json.status,metadata:$json.metadata} }}",
+        "jsonBody": "={{ {action:\"INTERVIEW\",status:$json.status,attemptId:$json.ctx.attemptId,metadata:$json.metadata} }}",
         "options": {
           "timeout": 15000
         }
@@ -424,7 +500,7 @@
       "typeVersion": 1.4,
       "position": [
         1200,
-        0
+        660
       ],
       "parameters": {
         "respondWith": "json",
@@ -545,7 +621,7 @@
       "main": [
         [
           {
-            "node": "Create Google Calendar and Meet",
+            "node": "Check Calendar Availability",
             "type": "main",
             "index": 0
           }
@@ -553,6 +629,46 @@
         [
           {
             "node": "Build Invitation and ICS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Calendar Availability": {
+      "main": [
+        [
+          {
+            "node": "Check Busy Intervals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Busy Intervals": {
+      "main": [
+        [
+          {
+            "node": "Slot Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot Available?": {
+      "main": [
+        [
+          {
+            "node": "Create Google Calendar and Meet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Delivery Failure",
             "type": "main",
             "index": 0
           }
@@ -653,10 +769,10 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all",
-    "saveManualExecutions": true,
-    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
     "executionTimeout": 180
   }
 }
