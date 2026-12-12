@@ -87,6 +87,8 @@ export async function applyJob(
     formData.append('phone', payload.phone.trim());
   }
 
+  if(payload.salaryExpectation?.trim()) formData.append('salaryExpectation',payload.salaryExpectation.trim());
+  if(payload.coverNote?.trim()) formData.append('coverNote',payload.coverNote.trim());
   formData.append('file_cv', payload.file_cv);
 
   try {
@@ -215,6 +217,10 @@ export async function fetchCandidateCvBlob(candidateId: string): Promise<Blob> {
 /**
  * Lấy số liệu thống kê tuyển dụng & đồng bộ n8n cho Dashboard
  */
+export async function getAutomationHealth():Promise<{ready:boolean}> {
+  return (await api.get('/recruitment/automation-health')).data;
+}
+
 export async function getRecruitmentStats(): Promise<RecruitmentDashboardStats> {
   const res = await api.get<RecruitmentDashboardStats>('/recruitment/stats');
   return res.data;
@@ -225,7 +231,8 @@ export async function getRecruitmentStats(): Promise<RecruitmentDashboardStats> 
  */
 export async function scheduleCandidateInterview(
   candidateId: string,
-  interviewType: 'ONLINE' | 'OFFLINE' = 'ONLINE'
+  interviewType: 'ONLINE' | 'OFFLINE',
+  slot: {start:string; interviewer:string}
 ): Promise<{
   success: boolean;
   message: string;
@@ -234,7 +241,7 @@ export async function scheduleCandidateInterview(
   interviewerPanel?: any;
 }> {
   const res = await api.post(`/recruitment/candidates/${candidateId}/schedule-interview`, {
-    interviewType,
+    interviewType, ...slot,
   });
   return res.data;
 }

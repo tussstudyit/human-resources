@@ -74,7 +74,7 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
 
         {/* Main Headline */}
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-center tracking-tight leading-tight max-w-4xl mx-auto text-balance">
-          Tìm Kiếm <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-rose-400">2,500+ Việc Làm IT</span> Hàng Đầu Tại Việt Nam
+          Tìm Kiếm <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-rose-400">Việc Làm IT</span> Hàng Đầu Tại Việt Nam
         </h1>
         <p className="mt-3 text-sm sm:text-base text-slate-300 text-center max-w-2xl mx-auto font-normal">
           Kết nối trực tiếp với 1,400+ doanh nghiệp công nghệ uy tín, chế độ đãi ngộ minh bạch và môi trường chuyên nghiệp.

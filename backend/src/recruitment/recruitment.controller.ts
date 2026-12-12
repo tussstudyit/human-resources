@@ -104,8 +104,8 @@ export class RecruitmentController {
   @SkipThrottle()
   @UseGuards(ApiKeyGuard)
   @Post('evaluations/:id/delivery/claim')
-  claimDelivery(@Param('id') id: string, @Body('action') action: string) {
-    return this.evaluations.claimDelivery(id, action);
+  claimDelivery(@Param('id') id: string, @Body('action') action: string, @Body('attemptId') attemptId?: string) {
+    return this.evaluations.claimDelivery(id, action, attemptId);
   }
 
   @UseGuards(ApiKeyGuard)
@@ -121,6 +121,11 @@ export class RecruitmentController {
   }
 
   // 1.1 PUBLIC / AUTH: Get recruitment stats for dashboard
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  @Get('automation-health')
+  health(){return this.recruitmentService.automationHealth();}
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR, Role.MANAGER)
   @Get('stats')
@@ -203,8 +208,10 @@ export class RecruitmentController {
   async scheduleInterview(
     @Param('id') id: string,
     @Body('interviewType') interviewType?: string,
+    @Body('start') start?: string,
+    @Body('interviewer') interviewer?: string,
   ) {
-    return this.recruitmentService.scheduleInterview(id, interviewType);
+    return this.recruitmentService.scheduleInterview(id, interviewType, start, interviewer);
   }
 
   // 8.2 ADMIN/HR: Archive candidate into talent pool

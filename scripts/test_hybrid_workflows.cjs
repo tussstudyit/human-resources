@@ -112,3 +112,35 @@ test('explicit rejection uses WF06 without talent-pool metadata or a future-cont
  assert.equal(out.json.metadata.status,'REJECTED');assert.equal(out.json.metadata.tier,undefined);assert.equal(out.json.metadata.reEngagementDate,undefined);
  assert.ok(out.json.html.includes('Thông tin hỗ trợ'));assert.ok(!out.json.html.includes('mong có cơ hội kết nối'));
 });
+test('WF05 uses HR slot and stops before Meet if either calendar is busy or unavailable',async()=>{
+ const start='2099-01-01T02:00:00.000Z',end='2099-01-01T03:00:00.000Z',interviewer='test@example.invalid';
+ const ctx={options:{start,end,interviewer,interviewType:'ONLINE'}};
+ const plan=(await run(interview,'Plan Interview',{}, {'Claim Approved Delivery':ctx})).json;
+ assert.equal(plan.start,start);
+ for(const [calendar,expected] of [[{busy:[]},null],[{busy:[{start,end}]},'SLOT_BUSY'],[{errors:[{}]},'CALENDAR_UNAVAILABLE'],[null,'CALENDAR_UNAVAILABLE']]){
+  const r=await run(interview,'Check Busy Intervals',{calendars:{primary:{busy:[]},[interviewer]:calendar}},{'Plan Interview':plan});
+  assert.equal(r.json.errorCode,expected);assert.equal(r.json.available,!expected);
+ }
+ assert.equal(interview.connections['Slot Available?'].main[1][0].node,'Prepare Delivery Failure');
+});
+test('WF05 cannot repeat Calendar creation when email failed after event creation',async()=>{
+ const r=await run(interview,'Inspect SMTP Outcome',{error:'SMTP refused'},{'Build Invitation and ICS':{ctx:{},metadata:{googleCalendarEventId:'created'}}});
+ assert.equal(r.json.status,'UNKNOWN');
+});
+test('WF05 and WF06 correlate claims and results with their original attempt',()=>{
+ for(const w of [interview,reject])for(const name of ['Claim Approved Delivery','Record Actual Delivery'])
+  assert.match(w.nodes.find(n=>n.name===name).parameters.jsonBody,/attemptId/);
+});
+test('missing SMTP result is inconclusive and Calendar id survives a missing Meet URL',async()=>{
+ const ctx={candidateEmail:'synthetic@example.invalid',options:{interviewType:'ONLINE',start:'2099-01-01T00:00:00Z'}};
+ for(const w of [interview,reject]){
+  const node=w===interview?'Build Invitation and ICS':'Build Talent Pool Feedback';
+  assert.equal(w.connections[node].main[1][0].node,'Prepare Delivery Failure');
+  const previous={[node]:{ctx,metadata:{}}};
+  assert.equal((await run(w,'Inspect SMTP Outcome',{},previous)).json.status,'UNKNOWN');
+  assert.equal((await run(w,'Inspect SMTP Outcome',{rejected:[ctx.candidateEmail]},previous)).json.status,'FAILED');
+ }
+ const r=await run(interview,'Prepare Delivery Failure',{eventId:'existing-event'},{'Claim Approved Delivery':ctx});
+ assert.equal(r.json.status,'UNKNOWN');
+ assert.equal(r.json.metadata.googleCalendarEventId,'existing-event');
+});

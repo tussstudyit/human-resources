@@ -23,3 +23,20 @@ describe('All-job candidate list', () => {
     });
   });
 });
+
+it('retains all applications when a job has candidates',async()=>{
+  const remove=vi.fn();
+  const tx={$queryRaw:vi.fn(),jobPost:{findUnique:async()=>({id:'job'}),delete:remove},candidate:{count:async()=>1}};
+  const service=new RecruitmentService({$transaction:async(fn:any)=>fn(tx)} as never,{} as never);
+  await expect(service.deleteJob('job')).rejects.toThrow('đóng tin');
+  expect(remove).not.toHaveBeenCalled();
+});
+it('counts declined profiles, failures and HR review without treating null scores as zero',async()=>{
+ const rows=[{aiStatus:'DONE',matchScore:80,parsedSkillsJson:{rejection:{status:'REJECTED'}}},{aiStatus:'FAILED',matchScore:null},{aiStatus:'DONE',matchScore:null,parsedSkillsJson:{evaluation:{status:'NEEDS_REVIEW'}}}].map(row=>({...row,updatedAt:new Date()}));
+ const service=new RecruitmentService({jobPost:{count:async()=>1},candidate:{findMany:async()=>rows}} as never,{} as never);
+ vi.spyOn(service,'automationHealth').mockResolvedValue({ready:false});
+ const stats=await service.getStats();
+ expect(stats.pipeline).toMatchObject({rejected:1,failed:1,review:1,pending:0});
+ expect(stats.avgMatchScore).toBe(80);
+ expect(stats.recentEvaluations.map(c=>c.stage)).toEqual(['REJECTED','FAILED','NEEDS_REVIEW']);
+});

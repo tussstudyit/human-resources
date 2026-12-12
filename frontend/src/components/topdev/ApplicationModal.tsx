@@ -84,6 +84,7 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({
         name: fullName,
         email,
         phone,
+        salaryExpectation, coverNote,
         file_cv: file,
       });
 
@@ -256,7 +257,7 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({
                 </label>
                 <input id="application-salary"
                   type="text"
-                  value={salaryExpectation}
+                  maxLength={120} value={salaryExpectation}
                   onChange={(e) => setSalaryExpectation(e.target.value)}
                   placeholder="Thương lượng hoặc nhập số cụ thể"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#3B66F5]/20 focus:border-[#3B66F5] outline-none"
@@ -310,7 +311,7 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({
               </label>
               <textarea id="application-cover"
                 rows={3}
-                value={coverNote}
+                maxLength={4000} value={coverNote}
                 onChange={(e) => setCoverNote(e.target.value)}
                 placeholder="Tóm tắt ngắn gọn lý do bạn phù hợp với vị trí này..."
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#3B66F5]/20 focus:border-[#3B66F5] outline-none resize-none"

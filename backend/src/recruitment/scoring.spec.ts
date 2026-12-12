@@ -9,8 +9,10 @@ import {
 } from './scoring.js';
 
 describe('Hybrid scoring safety and evidence', () => {
-  it('removes PDF NUL bytes before creating source segments without altering valid text',()=>{
-    expect(segmentDocument('Developed Node\u0000JS ứng dụng 😀.')[0].text).toBe('Developed NodeJS ứng dụng 😀.');
+  it('removes PDF NUL bytes before creating source segments without altering valid text', () => {
+    expect(segmentDocument('Developed Node\u0000JS ứng dụng 😀.')[0].text).toBe(
+      'Developed NodeJS ứng dụng 😀.',
+    );
   });
   const score = (claims: any[], text: string, intervals: any[] = []) =>
     scoreExtraction(
@@ -130,5 +132,58 @@ describe('Hybrid scoring safety and evidence', () => {
     ]);
     expect(bad.experienceYears).toBeNull();
     expect(bad.reviewReasons).toContain('EMPLOYMENT_DATES_UNVERIFIED');
+  });
+});
+
+describe('Vietnamese evidence', () => {
+  function evaluate(quote: string, claims: unknown[], dates = false) {
+    return scoreExtraction(
+      validateExtraction({
+        claims,
+        missingInformation: [],
+        employmentIntervals: dates
+          ? [{ quote, segmentId: 's1', start: '2022-07', end: '2026-10' }]
+          : [],
+      }),
+      segmentDocument(quote),
+      ['NestJS hoặc Python', 'Ưu tiên: Redis'],
+      DEFAULT_WEIGHTS,
+      '2026-12-12',
+    );
+  }
+  it.each(['07/2022 - 10/2026', '2022-07 - 2026-10'])(
+    'validates %s against the source',
+    (quote) => {
+      expect(evaluate(quote, [], true).experienceMonths).toBe(52);
+    },
+  );
+  it('does not allow a missing month', () =>
+    expect(
+      evaluate('07/2022 - 11/2026', [], true).experienceMonths,
+    ).toBeNull());
+  it.each(['Chưa từng sử dụng NestJS', 'I have never used NestJS'])(
+    'rejects negative evidence %s',
+    (quote) => {
+      expect(
+        evaluate(quote, [
+          { quote, criterion: 'skills', skill: 'NestJS', segmentId: 's1' },
+        ]).matchScore,
+      ).toBe(0);
+    },
+  );
+  it.each(['Viết', 'Triển khai'])('recognizes %s unit test', (action) => {
+    const quote = action + ' unit test đạt độ bao phủ 90%';
+    expect(
+      evaluate(quote, [{ quote, criterion: 'discipline', segmentId: 's1' }])
+        .matchScore,
+    ).toBe(10);
+  });
+  it('accepts one alternative and does not require preferred skills', () => {
+    const quote = 'Phát triển ứng dụng NestJS';
+    expect(
+      evaluate(quote, [
+        { quote, criterion: 'skills', skill: 'NestJS', segmentId: 's1' },
+      ]).matchScore,
+    ).toBe(40);
   });
 });

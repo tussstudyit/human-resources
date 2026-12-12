@@ -83,6 +83,7 @@ export interface TalentPoolInfo {
 }
 
 export interface ParsedSkillsData {
+  application?: {salaryExpectation?: string | null; coverNote?: string | null};
   evaluation?: {
     id: string;
     status: string;
@@ -161,6 +162,8 @@ export interface ApplyJobPayload {
   name: string;
   email: string;
   phone?: string;
+  salaryExpectation?: string;
+  coverNote?: string;
   file_cv: File;
 }
 
@@ -192,6 +195,8 @@ export interface RecruitmentPipelineStats {
   interview: number;
   talentPool: number;
   rejected: number;
+  failed?: number;
+  review?: number;
 }
 
 export interface RecentCandidateEvaluation {
@@ -202,7 +207,7 @@ export interface RecentCandidateEvaluation {
   jobTitle: string;
   matchScore: number | null;
   aiStatus: AiStatus;
-  stage: 'PENDING' | 'EVALUATED' | 'INTERVIEW' | 'TALENT_POOL' | 'REJECTED';
+  stage: 'PENDING' | 'EVALUATED' | 'INTERVIEW' | 'TALENT_POOL' | 'REJECTED' | 'FAILED' | 'NEEDS_REVIEW';
   poolTier?: string;
   meetUrl?: string;
   skills: string[];
