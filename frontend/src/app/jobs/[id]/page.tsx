@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import { JobsError } from '@/components/topdev/JobsError';
 import { getJobs } from '@/lib/api/recruitment';
 import { UpCareerPortalClient } from '@/components/topdev/TopDevPortalClient';
 import { JobPost } from '@/types/recruitment';
@@ -41,6 +42,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
     initialJobs = await getJobs();
   } catch (err) {
     console.error('Lỗi SSR khi tải danh sách việc làm:', err);
+    return <JobsError/>;
   }
 
   return (

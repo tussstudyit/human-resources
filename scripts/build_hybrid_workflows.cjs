@@ -121,6 +121,30 @@ for(let i=0;i<pipeline.length-1;i++)edge(pipeline[i],pipeline[i+1]);
 edge('Guard Feedback','Commit Evaluation');
 edge('Prepare Human Review','Commit Evaluation');
 edge('Commit Evaluation','Normalize Failure',1);edge('Normalize Failure','Persist Failure');
+// Progress calls are best effort. Each downstream node reads its original input
+// explicitly so that an unavailable tracking endpoint never alters the score.
+for (const [step,source,target] of [
+ ['PDF','Rubric Available?','Download Authorized CV'],
+ ['JD','Prepare Evidence Segments','Build JD Request'],
+ ['EXTRACT','Build CV Extraction Request','Gemini Extract CV'],
+ ['REPAIR','Build Bounded Repair Request','Gemini Repair Extraction'],
+ ['VERIFY','Normalize Skill Aliases','Match Required Skills'],
+ ['FEEDBACK','Build Feedback Request','Gemini Draft Feedback'],
+]) {
+ const name='Progress '+step;
+ const output=connections[source].main[0].find(e=>e.node===target);
+ if(!output)throw Error('Missing transition '+source);
+ output.node=name;
+ api(name,"/recruitment/evaluations/{{ $('Canonical Context').first().json.ctx.evaluationId }}/progress",
+   `={{ {step:'${step}',claimToken:$('Canonical Context').first().json.ctx.claimToken} }}`,
+   {onError:'continueRegularOutput'});
+ nodes.at(-1).parameters.options.timeout=2500;
+ const params=nodes.find(n=>n.name===target).parameters;
+ if(target.startsWith('Gemini ')) params.jsonBody=`={{ JSON.stringify($('${source}').first().json.request) }}`;
+ if(step==='PDF')params.url=params.url.replace('$json.ctx', "$('Canonical Context').first().json.ctx");
+ if(step==='VERIFY') params.jsCode=params.jsCode.replaceAll('$json', "$('Normalize Skill Aliases').first().json");
+ edge(name,target);
+}
 // Recover unexpected errors in every post-accept Code node, not only HTTP failures.
 for(const n of nodes){if(n.type.endsWith('.code') && !['Validate Envelope','Canonical Context','Normalize Failure'].includes(n.name) && !n.onError){n.onError='continueErrorOutput';edge(n.name,'Normalize Failure',1);}}
 const workflow={id:old.id,name:'[HR] WF_04 - Hybrid CV Scoring & Evidence Verification',active:false,nodes,connections,

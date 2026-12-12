@@ -1,3 +1,4 @@
+import { signAction } from './action-links.js';
 import {
   BadRequestException,
   ConflictException,
@@ -31,6 +32,7 @@ export class RecruitmentService {
   async getPublicJobs() {
     return this.prisma.jobPost.findMany({
       where: { status: JobStatus.OPEN },
+      include: { _count: { select: { candidates: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -39,6 +41,7 @@ export class RecruitmentService {
   async getPublicJobById(id: string) {
     const job = await this.prisma.jobPost.findUnique({
       where: { id },
+      include: { _count: { select: { candidates: true } } },
     });
     if (!job || job.status !== JobStatus.OPEN) {
       throw new NotFoundException('Job post not found');
@@ -231,7 +234,58 @@ export class RecruitmentService {
         );
     });
 
-    return candidate;
+    return {
+      ...candidate,
+      trackingToken: signAction(candidate.id, candidate.jobId, 'track'),
+    };
+  }
+
+  async applicationStatus(id: string) {
+    const row = await this.prisma.candidate.findUnique({
+      where: { id },
+      select: {
+        createdAt: true,
+        aiStatus: true,
+        job: { select: { title: true } },
+        parsedSkillsJson: true,
+      },
+    });
+    if (!row) throw new NotFoundException('Không tìm thấy hồ sơ');
+    const data = row.parsedSkillsJson as any;
+    const meeting = data?.interviewSchedule;
+    const active =
+      meeting?.status === 'SCHEDULED' &&
+      !data?.rejection &&
+      !data?.talentPool?.tier;
+    const status =
+      data?.rejection?.status === 'REJECTED'
+        ? 'REJECTED'
+        : data?.talentPool?.tier
+          ? 'POOL'
+          : active
+            ? 'INTERVIEW'
+            : row.aiStatus === 'PENDING'
+              ? 'RECEIVED'
+              : 'REVIEW';
+    return {
+      title: row.job.title,
+      createdAt: row.createdAt,
+      status,
+      interview: active
+        ? {
+            time: meeting.time,
+            rsvpStatus: meeting.rsvpStatus,
+            meetUrl: /^https:\/\/meet\.google\.com\/[a-z0-9-]+$/i.test(
+              meeting.googleMeetUrl,
+            )
+              ? meeting.googleMeetUrl
+              : undefined,
+            rsvpToken: meeting.evaluationId
+              ? signAction(id, meeting.evaluationId, 'rsvp')
+              : undefined,
+          }
+        : null,
+    };
   }
 
   // 9. Webhook dispatcher to n8n (async non-blocking with 10s timeout)
@@ -535,49 +589,65 @@ export class RecruitmentService {
   }
 
   // 14. PUBLIC: Handle candidate RSVP response from interview invite email
-  async handleCandidateRsvp(candidateId: string, status?: string) {
-    const candidate = await this.prisma.candidate.findUnique({
-      where: { id: candidateId },
-    });
-    if (!candidate) {
-      throw new NotFoundException('Candidate not found');
-    }
+  async handleCandidateRsvp(
+    candidateId: string,
+    status: string,
+    evaluationId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+      const candidate = await tx.candidate.findUnique({
+        where: { id: candidateId },
+      });
+      if (!candidate) {
+        throw new NotFoundException('Candidate not found');
+      }
 
-    const normalizedStatus = String(status).toUpperCase();
-    if (
-      !['CONFIRMED', 'RESCHEDULE', 'RESCHEDULE_REQUESTED'].includes(
-        normalizedStatus,
+      const normalizedStatus = String(status).toUpperCase();
+      if (
+        !['CONFIRMED', 'RESCHEDULE', 'RESCHEDULE_REQUESTED'].includes(
+          normalizedStatus,
+        )
       )
-    )
-      throw new BadRequestException('Invalid RSVP status');
-    const isReschedule = normalizedStatus !== 'CONFIRMED';
-    const newStatus = isReschedule ? 'RESCHEDULE_REQUESTED' : 'CONFIRMED';
+        throw new BadRequestException('Invalid RSVP status');
+      const isReschedule = normalizedStatus !== 'CONFIRMED';
+      const newStatus = isReschedule ? 'RESCHEDULE_REQUESTED' : 'CONFIRMED';
 
-    const existingJson = (candidate.parsedSkillsJson as any) || {};
-    const existingSchedule = existingJson.interviewSchedule || {};
+      const existingJson = (candidate.parsedSkillsJson as any) || {};
+      const existingSchedule = existingJson.interviewSchedule || {};
 
-    const updatedSchedule = {
-      ...existingSchedule,
-      rsvpStatus: newStatus,
-      rsvpUpdatedAt: new Date().toISOString(),
-    };
+      if (
+        (existingSchedule.evaluationId || candidate.latestEvaluationId) !==
+          evaluationId ||
+        existingSchedule.status !== 'SCHEDULED' ||
+        existingJson.rejection ||
+        existingJson.talentPool?.tier ||
+        !(Date.parse(existingSchedule.time) + 3600000 > Date.now())
+      )
+        throw new ConflictException('Lịch không còn hiệu lực.');
+      const updatedSchedule = {
+        ...existingSchedule,
+        rsvpStatus: newStatus,
+        rsvpUpdatedAt: new Date().toISOString(),
+      };
 
-    await this.prisma.candidate.update({
-      where: { id: candidateId },
-      data: {
-        parsedSkillsJson: {
-          ...existingJson,
-          interviewSchedule: updatedSchedule,
+      await tx.candidate.update({
+        where: { id: candidateId },
+        data: {
+          parsedSkillsJson: {
+            ...existingJson,
+            interviewSchedule: updatedSchedule,
+          },
         },
-      },
-    });
+      });
 
-    return {
-      candidateName: candidate.name,
-      status: newStatus,
-      dateTimeFormatted:
-        existingSchedule.dateTimeFormatted || 'Thời gian đã hẹn',
-    };
+      return {
+        candidateName: candidate.name,
+        status: newStatus,
+        dateTimeFormatted:
+          existingSchedule.dateTimeFormatted || 'Thời gian đã hẹn',
+      };
+    });
   }
 }
 

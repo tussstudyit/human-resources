@@ -212,7 +212,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-red-600">UP</span>
                     <span className="text-slate-900">CAREER</span>
                   </div>
-                  <span className="text-[8px] sm:text-[10px] font-semibold text-slate-500 tracking-wider uppercase leading-tight mt-0.5 truncate max-w-[120px] sm:max-w-none">
+                  <span className="hidden sm:block text-[10px] font-semibold text-slate-500 tracking-wider uppercase leading-tight mt-0.5">
                     Việc Làm IT & Công Nghệ Nhân Sự
                   </span>
                 </div>
@@ -220,7 +220,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Zone 2: Navigation Links (Centered in the middle of navbar) */}
-            <nav className="hidden lg:flex items-center justify-center flex-1 mx-4 xl:mx-8 gap-4 xl:gap-6 text-xs xl:text-sm font-semibold text-slate-700">
+            <nav className="hidden xl:flex items-center justify-center flex-1 mx-4 xl:mx-8 gap-4 xl:gap-6 text-xs xl:text-sm font-semibold text-slate-700">
               <Link
                 href="/"
                 className={`hover:text-red-600 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 py-1.5 px-1 cursor-pointer ${
@@ -439,7 +439,7 @@ export const Header: React.FC<HeaderProps> = ({
             </nav>
 
             {/* Zone 3: Actions & Primary CTA / Profile Box */}
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-3 shrink-0">
               {/* Bookmarked Jobs button */}
               <button
                 onClick={handleSavedJobsClick}
@@ -624,7 +624,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {/* Employer Primary CTA button -> Link to HR Admin Portal */}
                   <Link
                     href="/login"
-                    className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 active:bg-red-800 rounded-lg transition-all shadow-xs hover:shadow whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+                    className="hidden md:flex px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 active:bg-red-800 rounded-lg transition-all shadow-xs hover:shadow whitespace-nowrap shrink-0 items-center gap-1.5 cursor-pointer"
                     title="Truy cập Cổng Quản trị Tuyển dụng HR ATS"
                   >
                     <span>Cổng Quản Trị HR</span>
@@ -636,7 +636,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Mobile hamburger */}
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                className="xl:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                 aria-label="Toggle menu"
               >
                 {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -647,7 +647,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Mobile Drawer Menu */}
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-white border-b border-slate-200 px-4 pt-3 pb-5 space-y-2 text-sm font-semibold">
+          <div className="xl:hidden bg-white border-b border-slate-200 px-4 pt-3 pb-5 space-y-2 text-sm font-semibold">
             {isAuthenticated && user && (
               <div className="p-3 mb-2 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
                 <div className="flex items-center gap-2.5">

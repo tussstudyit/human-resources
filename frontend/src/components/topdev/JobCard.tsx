@@ -2,14 +2,12 @@
 
 import React from 'react';
 import { Job } from '@/types/topdev';
-import { 
-  Bookmark, 
-  MapPin, 
-  CheckCircle2, 
-  Flame, 
-  Clock, 
+import {
+  Bookmark,
+  MapPin,
+  Briefcase,
   ArrowUpRight,
-  Briefcase
+  CodeXml,
 } from 'lucide-react';
 
 interface JobCardProps {
@@ -27,144 +25,82 @@ export const JobCard: React.FC<JobCardProps> = ({
   onToggleSave,
   onSelectJob,
   onQuickApply,
-  onSelectSkill
+  onSelectSkill,
 }) => {
   return (
-    <div className="group relative bg-white rounded-xl border border-slate-200/90 p-5 hover:border-red-500/50 hover:shadow-md transition-all duration-200 flex flex-col justify-between">
-      {/* Top section: Company info & Actions */}
-      <div>
-        <div className="flex items-start justify-between gap-3">
-          {/* Logo & Company Title */}
-          <div className="flex items-start gap-3.5 min-w-0">
-            {/* Company Avatar / Logo */}
-            <div className="w-13 h-13 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
-              <img
-                src={job.company.logo}
-                alt={job.company.name}
-                className="w-full h-full object-contain"
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  // Fallback to text avatar if image fails
-                  const target = e.currentTarget;
-                  target.style.display = 'none';
-                  if (target.parentElement) {
-                    target.parentElement.innerHTML = `<span class="font-bold text-red-600 text-sm">${job.company.name.slice(0, 2).toUpperCase()}</span>`;
-                  }
-                }}
-              />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 truncate">
-                <span>{job.company.name}</span>
-                {job.company.verified && (
-                  <span title="Doanh nghiệp đã xác thực" className="inline-flex items-center">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                  </span>
-                )}
-                {job.urgent && (
-                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-red-600 ml-1">
-                    <Flame className="w-3 h-3 fill-red-500 text-red-500" />
-                    Tuyển gấp
-                  </span>
-                )}
-                {job.isRealFromBackend && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 ml-1">
-                    Trực tiếp
-                  </span>
-                )}
-              </div>
-
-              {/* Job Title */}
-              <h3 
-                onClick={() => onSelectJob(job)}
-                className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-red-600 transition-colors mt-0.5 cursor-pointer leading-snug line-clamp-2"
-                title={job.title}
-              >
-                {job.title}
-              </h3>
-            </div>
-          </div>
-
-          {/* Bookmark Button */}
-          <button
-            onClick={() => onToggleSave(job.id)}
-            className={`p-2 rounded-lg transition-colors shrink-0 cursor-pointer ${
-              isSaved
-                ? 'text-red-600 bg-red-50 hover:bg-red-100'
-                : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-            }`}
-            title={isSaved ? 'Bỏ lưu việc làm' : 'Lưu việc làm'}
-          >
-            <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-red-600' : ''}`} />
-          </button>
+    <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-xs transition hover:border-slate-300 hover:shadow-md">
+      <header className="flex items-start gap-3">
+        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700">
+          <CodeXml size={24} />
         </div>
-
-        {/* Salary highlight */}
-        <div className="mt-3 flex items-center justify-between">
-          <div className="text-base font-extrabold text-red-600 font-mono tracking-tight">
-            {job.salary.display}
-          </div>
-          <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-slate-400" />
-            <span>{job.location}</span>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <span>{job.workType}</span>
-          </div>
-        </div>
-
-        {/* Key Unboxed Metadata (Zero-Pill Discipline) */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span className="font-medium text-slate-700">{job.level}</span>
-          <span aria-hidden="true" className="text-slate-300">·</span>
-          <span>{job.experienceYears}</span>
-          <span aria-hidden="true" className="text-slate-300">·</span>
-          <span className="flex items-center gap-1">
-            <Clock className="w-3 h-3 text-slate-400" />
-            {job.postedTime}
-          </span>
-        </div>
-
-        {/* Tech Stack Skills (Clean micro tags) */}
-        <div className="mt-3.5 flex flex-wrap gap-1.5">
-          {job.skills.slice(0, 4).map((skill) => (
+        <div className="min-w-0 flex-1">
+          <p title={job.company.name} className="mb-1 truncate text-[13px]">
+            {job.company.name}
+          </p>
+          <h3>
             <button
-              key={skill}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectSkill(skill);
-              }}
-              className="text-xs font-medium text-slate-700 bg-slate-100 hover:bg-red-50 hover:text-red-600 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+              className="cursor-pointer text-left text-lg leading-snug font-bold tracking-tight text-slate-900 hover:text-rose-700 [overflow-wrap:anywhere]"
+              onClick={() => onSelectJob(job)}
             >
-              {skill}
+              {job.title}
             </button>
-          ))}
-          {job.skills.length > 4 && (
-            <span className="text-xs text-slate-400 self-center px-1 font-medium">
-              +{job.skills.length - 4}
-            </span>
-          )}
+          </h3>
         </div>
+        <button
+          aria-label={isSaved ? 'Bỏ lưu việc làm' : 'Lưu việc làm'}
+          aria-pressed={isSaved}
+          onClick={() => onToggleSave(job.id)}
+          className="cursor-pointer p-1 hover:text-rose-700 aria-pressed:text-rose-700"
+        >
+          <Bookmark size={20} fill={isSaved ? 'currentColor' : 'none'} />
+        </button>
+      </header>
+      <div className="space-y-2">
+        <p className="text-base font-semibold text-rose-700">
+          {job.salary.display}
+        </p>
+        <p className="flex items-center gap-2">
+          <MapPin size={16} />
+          {job.location} · {job.workType}
+        </p>
+        <p className="flex items-center gap-2">
+          <Briefcase size={16} />
+          {job.level} · {job.postedTime}
+        </p>
       </div>
-
-      {/* Bottom Action Footer */}
-      <div className="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {job.skills.slice(0, 4).map((skill) => (
+          <button
+            key={skill}
+            className="cursor-pointer rounded-lg bg-slate-100 px-2.5 py-1.5 text-[13px] font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700"
+            onClick={() => onSelectSkill(skill)}
+          >
+            {skill}
+          </button>
+        ))}
+        {job.skills.length > 4 && (
+          <button
+            onClick={() => onSelectJob(job)}
+            className="cursor-pointer text-sm hover:underline"
+          >
+            +{job.skills.length - 4}
+          </button>
+        )}
+      </div>
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
         <button
           onClick={() => onSelectJob(job)}
-          className="text-xs font-semibold text-slate-600 hover:text-red-600 flex items-center gap-1 transition-colors cursor-pointer"
+          className="flex cursor-pointer items-center gap-1 py-2 font-medium hover:text-rose-700"
         >
-          <span>Xem chi tiết JD</span>
-          <ArrowUpRight className="w-3.5 h-3.5" />
+          Xem chi tiết JD <ArrowUpRight size={15} />
         </button>
-
         <button
           onClick={() => onQuickApply(job)}
-          className="px-3.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-red-600 rounded-lg transition-colors cursor-pointer"
+          className="cursor-pointer rounded-lg bg-slate-900 px-3.5 py-2.5 font-semibold text-white hover:bg-rose-700"
         >
           Ứng tuyển ngay
         </button>
-      </div>
-    </div>
+      </footer>
+    </article>
   );
 };

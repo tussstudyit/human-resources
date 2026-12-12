@@ -297,6 +297,69 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async progress(id: string, step: string, claimToken: string) {
+    if (
+      !['PDF', 'JD', 'EXTRACT', 'REPAIR', 'VERIFY', 'FEEDBACK'].includes(step)
+    )
+      throw new BadRequestException('Invalid processing step');
+    return this.prisma.$transaction(async (tx) => {
+      const run = await tx.evaluationRun.findUnique({
+        where: { id },
+        select: { candidateId: true, claimToken: true, status: true },
+      });
+      if (!run || !claimToken || run.claimToken !== claimToken)
+        throw new ConflictException('Invalid workflow claim');
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${run.candidateId} FOR UPDATE`;
+      const current = await tx.evaluationRun.findFirst({
+        where: {
+          id,
+          status: 'PROCESSING',
+          candidate: { latestEvaluationId: id },
+        },
+        select: { id: true },
+      });
+      if (!current) return { accepted: false };
+      const deduplicationKey = id + ':STEP:' + step;
+      await tx.evaluationEvent.upsert({
+        where: { deduplicationKey },
+        create: {
+          evaluationId: id,
+          type: 'PROGRESS',
+          deduplicationKey,
+          data: { step },
+        },
+        update: {},
+      });
+      return { accepted: true };
+    });
+  }
+
+  async timeline(candidateId: string) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { latestEvaluationId: true, aiStatus: true },
+    });
+    if (!candidate) throw new NotFoundException('Candidate not found');
+    if (!candidate.latestEvaluationId)
+      return { id: null, status: candidate.aiStatus, events: [] };
+    return this.prisma.evaluationRun.findUniqueOrThrow({
+      where: { id: candidate.latestEvaluationId },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        claimedAt: true,
+        finishedAt: true,
+        errorCode: true,
+        events: {
+          where: { type: 'PROGRESS' },
+          orderBy: { createdAt: 'asc' },
+          select: { createdAt: true, data: true },
+        },
+      },
+    });
+  }
+
   async complete(id: string, dto: EvaluationResultDto) {
     dto = cleanJsonText(dto);
     return this.prisma.$transaction(async (tx) => {
@@ -372,6 +435,13 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         ].filter((id) => id in focusQuestions);
         report = {
           ...scored,
+          missingRequirements: requirementGroups(rubric.requiredSkills)
+            .filter(
+              (g) =>
+                !g.optional &&
+                !g.choices.some((c) => scored.skills.includes(c)),
+            )
+            .map((g) => g.choices.join(' hoặc ')),
           interviewFocusPoints: focus.map((id) => focusQuestions[id]),
           recommendation: versionChanged
             ? 'MANUAL_REVIEW'
@@ -491,6 +561,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         promptVersion: true,
         createdAt: true,
         finishedAt: true,
+        claimedAt: true,
         events: {
           orderBy: { createdAt: 'asc' },
           select: { id: true, type: true, data: true, createdAt: true },
@@ -610,6 +681,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         status: 'PENDING',
         options,
         attemptId,
+        requestedAt: new Date().toISOString(),
         expiresAt,
       });
       if (prior) {
@@ -617,12 +689,13 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
           data: {
             evaluationId: run.id,
             type: 'DELIVERY_ATTEMPT',
+            createdAt: prior.createdAt,
             data: asJson(previous),
           },
         });
         await tx.evaluationEvent.update({
           where: { id: prior.id },
-          data: { data },
+          data: { data, createdAt: new Date() },
         });
       } else {
         await tx.evaluationEvent.create({
@@ -778,6 +851,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       const safe =
         dto.action === 'INTERVIEW'
           ? {
+              evaluationId: id,
               time: metadata.time,
               googleMeetUrl: metadata.googleMeetUrl,
               isRealGoogleMeet: !!metadata.isRealGoogleMeet,
@@ -863,6 +937,35 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         });
       }
       return { status: dto.status };
+    });
+  }
+
+  async deliveries() {
+    const rows = await this.prisma.evaluationEvent.findMany({
+      where: { type: { in: ['DELIVERY_REQUESTED', 'DELIVERY_ATTEMPT'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        createdAt: true,
+        data: true,
+        evaluation: { select: { candidateId: true } },
+      },
+    });
+    return rows.map((row) => {
+      const data = object(row.data);
+      return {
+        id: row.id,
+        candidateId: row.evaluation.candidateId,
+        createdAt: data.requestedAt || row.createdAt,
+        kind:
+          data.action === 'INTERVIEW'
+            ? 'INTERVIEW'
+            : object(data.options).decision === 'REJECT'
+              ? 'REJECT'
+              : 'POOL',
+        status: data.status,
+      };
     });
   }
 

@@ -77,7 +77,7 @@ export async function getJobs(): Promise<JobPost[]> {
  */
 export async function applyJob(
   payload: ApplyJobPayload
-): Promise<{ success: boolean; id?: string }> {
+): Promise<{ success: boolean; trackingToken?:string; id?: string }> {
   const formData = new FormData();
   formData.append('jobId', payload.jobId);
   formData.append('name', payload.name.trim());
@@ -104,6 +104,7 @@ export async function applyJob(
     return {
       success: true,
       id: response.data?.id,
+      trackingToken:response.data?.trackingToken,
     };
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -178,14 +179,19 @@ export async function deleteJob(id: string): Promise<{ message: string }> {
 /**
  * Lấy danh sách ứng viên của một tin tuyển dụng (đã sắp xếp theo matchScore)
  */
-export async function getAllCandidates(): Promise<Candidate[]> {
-  const res = await api.get<Candidate[]>('/recruitment/candidates');
+async function fetchCandidateList(path: string, signal?: AbortSignal): Promise<Candidate[]> {
+  const res = signal
+    ? await api.get<Candidate[]>(path, { signal })
+    : await api.get<Candidate[]>(path);
   return res.data;
 }
 
-export async function getJobCandidates(jobId: string): Promise<Candidate[]> {
-  const res = await api.get<Candidate[]>(`/recruitment/jobs/${jobId}/candidates`);
-  return res.data;
+export function getAllCandidates(signal?: AbortSignal) {
+  return fetchCandidateList('/recruitment/candidates', signal);
+}
+
+export function getJobCandidates(jobId: string, signal?: AbortSignal) {
+  return fetchCandidateList(`/recruitment/jobs/${jobId}/candidates`, signal);
 }
 
 /**

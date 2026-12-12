@@ -127,10 +127,14 @@ export interface EvaluationHistory {
   id: string;
   status: string;
   errorCode?: string;
+  claimedAt?:string;
+  finishedAt?:string;
   modelId?: string;
   createdAt: string;
   report?: {
     matchScore: number | null;
+    interviewFocusPoints?:string[];
+    missingRequirements?:string[];
     approvalStatus: string;
     summary?: string;
     reviewReasons?: string[];

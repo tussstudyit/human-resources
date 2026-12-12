@@ -1,5 +1,6 @@
 import { JobPost } from '@/types/recruitment';
 import { TopDevJob } from '@/types/topdev';
+import { jobSkills } from './job-skills';
 import { parseSkills, inferDepartment, formatRelativeTime } from '@/lib/recruitment-utils';
 
 /**
@@ -43,7 +44,7 @@ export function inferWorkType(title: string, desc: string = ''): TopDevJob['work
 /**
  * Loại bỏ dấu tiếng Việt để so khớp vị trí chính xác
  */
-function removeVietnameseAccents(str: string): string {
+export function removeVietnameseAccents(str: string): string {
   return str
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -173,7 +174,7 @@ export function inferCompany(title: string, department: string, location: string
  * Chuyển đổi một bản ghi JobPost thực tế từ CSDL/Backend sang cấu trúc Job của TopDev
  */
 export function adaptJobPostToTopDevJob(jobPost: JobPost): TopDevJob {
-  const skills = parseSkills(jobPost.requirements);
+  const skills = jobSkills(jobPost.requirements);
   const department = jobPost.department || inferDepartment(jobPost.title);
   const level = inferJobLevel(jobPost.title, jobPost.requirements);
   const workType = inferWorkType(jobPost.title, jobPost.description);
@@ -201,27 +202,7 @@ export function adaptJobPostToTopDevJob(jobPost: JobPost): TopDevJob {
   const parsedDesc = splitParagraphs(jobPost.description);
   const parsedReqs = splitParagraphs(jobPost.requirements);
 
-  const skillsAndQualifications = [
-    {
-      category: 'Kinh nghiệm & Nền tảng chuyên môn',
-      items: [
-        `Yêu cầu tối thiểu ${expMap[level]} trong lĩnh vực kỹ thuật phần mềm hoặc các vị trí tương đương.`,
-        'Tư duy logic giải quyết vấn đề xuất sắc, chủ động học hỏi và thích nghi nhanh với công nghệ mới.',
-        'Kỹ năng làm việc nhóm, trao đổi kỹ thuật và phối hợp hiệu quả cùng Product Owner và UI/UX Designer.'
-      ]
-    },
-    {
-      category: 'Kỹ năng công nghệ & Công cụ cốt lõi',
-      items: (parsedReqs.length > 0 ? parsedReqs : skills).map((s) => `Năng lực chuyên sâu về: ${s}`)
-    },
-    {
-      category: 'Cơ sở dữ liệu & Vận hành hạ tầng',
-      items: [
-        `Kinh nghiệm thiết kế kiến trúc và tối ưu truy vấn dữ liệu: ${databaseSkills.length > 0 ? databaseSkills.join(', ') : 'PostgreSQL, Redis'}.`,
-        `Thực hành triển khai trên môi trường hiện đại: ${cloudSkills.length > 0 ? cloudSkills.join(', ') : 'Docker, Kubernetes, CI/CD'}.`
-      ]
-    }
-  ];
+  const skillsAndQualifications = [{category:'Yêu cầu từ nhà tuyển dụng',items:parsedReqs.length?parsedReqs:['Liên hệ nhà tuyển dụng để biết thêm chi tiết.']}];
 
   return {
     id: jobPost.id,
@@ -234,34 +215,24 @@ export function adaptJobPostToTopDevJob(jobPost: JobPost): TopDevJob {
     workType,
     level,
     experienceYears: expMap[level],
-    skills: skills.length > 0 ? skills : ['Software Engineering', 'System Architecture', 'Git'],
+    skills,
     postedTime: formatRelativeTime(jobPost.createdAt),
     featured: true,
     urgent: isUrgent,
-    viewsCount: 120 + (jobPost._count?.candidates || 0) * 12,
+    viewsCount: 0,
     applicantsCount: jobPost._count?.candidates || 0,
-    remainingDays: 14,
+
     description: parsedDesc.length > 0 ? parsedDesc : [jobPost.description || 'Chưa có mô tả chi tiết'],
     responsibilities: parsedDesc.length > 0 ? parsedDesc : [jobPost.description || 'Chưa có mô tả chi tiết'],
-    requirements:
-      parsedReqs.length > 1
-        ? parsedReqs
-        : skills.length > 0
-          ? skills
-          : [jobPost.requirements || 'Yêu cầu kỹ năng công nghệ liên quan'],
+    requirements: parsedReqs.length === 1 && parseSkills(parsedReqs[0]).every(s=>skills.includes(s))
+       ? parseSkills(parsedReqs[0]) : skillsAndQualifications[0].items,
     skillsAndQualifications,
-    benefits: [
-      'Mức lương cạnh tranh, xét tăng lương 2 lần/năm.',
-      'Thưởng tháng 13 + thưởng hiệu quả kinh doanh dự án.',
-      'Làm việc với công nghệ hiện đại, hệ thống phân tán chịu tải cao.',
-      'Gói bảo hiểm sức khỏe quốc tế cao cấp dành cho nhân viên.',
-      'Môi trường năng động, trang bị laptop cấu hình cao.',
-    ],
+    benefits: ['Vui lòng xem phần mô tả công việc hoặc trao đổi với bộ phận tuyển dụng về chính sách của vị trí này.'],
     techStackDetails: {
       primary: skills.slice(0, 4),
       secondary: skills.slice(4, 8),
-      database: databaseSkills.length > 0 ? databaseSkills : ['PostgreSQL', 'Redis'],
-      cloudDevops: cloudSkills.length > 0 ? cloudSkills : ['Docker', 'CI/CD'],
+      database: databaseSkills,
+      cloudDevops: cloudSkills,
     },
   };
 }

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  Sse,
+  Header,
   Body,
   Controller,
   Delete,
@@ -13,6 +15,14 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import {
+  timer,
+  exhaustMap,
+  map,
+  takeWhile,
+  distinctUntilChanged,
+  take,
+} from 'rxjs';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
@@ -70,6 +80,43 @@ export class RecruitmentController {
     return this.evaluations.history(id);
   }
 
+  @SkipThrottle()
+  @UseGuards(ApiKeyGuard)
+  @Post('evaluations/:id/progress')
+  progress(
+    @Param('id') id: string,
+    @Body('step') step: string,
+    @Body('claimToken') claimToken: string,
+  ) {
+    return this.evaluations.progress(id, step, claimToken);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  @Header('X-Accel-Buffering', 'no')
+  @Sse('candidates/:id/progress')
+  stream(@Param('id') id: string) {
+    return timer(0, 1500).pipe(
+      take(640),
+      exhaustMap(() => this.evaluations.timeline(id)),
+      takeWhile((run) => ['PENDING', 'PROCESSING'].includes(run.status), true),
+      distinctUntilChanged(
+        (a, b) =>
+          a.id === b.id &&
+          a.status === b.status &&
+          a.events.length === b.events.length,
+      ),
+      map((data) => ({ data })),
+    );
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Post('applications/:id/status')
+  applicationStatus(@Param('id') id: string, @Body('token') token: string) {
+    verifyAction(token, id, 'track');
+    return this.recruitmentService.applicationStatus(id);
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR)
   @Post('evaluations/:id/approve')
@@ -104,7 +151,11 @@ export class RecruitmentController {
   @SkipThrottle()
   @UseGuards(ApiKeyGuard)
   @Post('evaluations/:id/delivery/claim')
-  claimDelivery(@Param('id') id: string, @Body('action') action: string, @Body('attemptId') attemptId?: string) {
+  claimDelivery(
+    @Param('id') id: string,
+    @Body('action') action: string,
+    @Body('attemptId') attemptId?: string,
+  ) {
     return this.evaluations.claimDelivery(id, action, attemptId);
   }
 
@@ -123,8 +174,17 @@ export class RecruitmentController {
   // 1.1 PUBLIC / AUTH: Get recruitment stats for dashboard
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR, Role.MANAGER)
+  @Get('deliveries')
+  deliveries() {
+    return this.evaluations.deliveries();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
   @Get('automation-health')
-  health(){return this.recruitmentService.automationHealth();}
+  health() {
+    return this.recruitmentService.automationHealth();
+  }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR, Role.MANAGER)
@@ -211,7 +271,12 @@ export class RecruitmentController {
     @Body('start') start?: string,
     @Body('interviewer') interviewer?: string,
   ) {
-    return this.recruitmentService.scheduleInterview(id, interviewType, start, interviewer);
+    return this.recruitmentService.scheduleInterview(
+      id,
+      interviewType,
+      start,
+      interviewer,
+    );
   }
 
   // 8.2 ADMIN/HR: Archive candidate into talent pool
@@ -228,7 +293,10 @@ export class RecruitmentController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR, Role.MANAGER)
   @Post('candidates/:id/reject')
-  async rejectCandidate(@Param('id') id: string, @Body('scenario') scenario?: string) {
+  async rejectCandidate(
+    @Param('id') id: string,
+    @Body('scenario') scenario?: string,
+  ) {
     return this.recruitmentService.rejectCandidate(id, scenario);
   }
 
@@ -317,10 +385,11 @@ export class RecruitmentController {
     @Body('status') status: string,
     @Res() res: Response,
   ) {
-    verifyAction(token, id, 'rsvp');
+    const link = verifyAction(token, id, 'rsvp');
     const result = await this.recruitmentService.handleCandidateRsvp(
       id,
       status,
+      link.evaluationId,
     );
     res
       .type('html')

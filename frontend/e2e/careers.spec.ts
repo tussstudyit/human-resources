@@ -1,8 +1,10 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const MOCK_BACKEND_URL = 'http://localhost:4010';
 
-async function setScenario(scenario: 'ok' | 'empty' | 'error' | 'slow' | 'rate_limit') {
+async function setScenario(
+  scenario: 'ok' | 'empty' | 'error' | 'slow' | 'rate_limit',
+) {
   await fetch(`${MOCK_BACKEND_URL}/__mock/scenario`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -25,308 +27,203 @@ test.describe('Careers Portal E2E Flow', () => {
     await resetMockBackend();
   });
 
-  test('Hiển thị danh sách việc làm từ SSR Server Component và loại trừ job CLOSED', async ({
-    page,
-  }) => {
+  const role = 'Senior Frontend Engineer';
+  const hr = 'Chuyên viên Tuyển dụng & HRBP';
+  const loadError =
+    'Không thể tải danh sách việc làm từ máy chủ. Vui lòng thử lại sau.';
+  const apply = (page: Page) =>
+    page.getByRole('button', { name: 'Ứng tuyển ngay' }).first();
+  const form = (page: Page) =>
+    page.getByRole('region', { name: 'Biểu mẫu ứng tuyển' });
+  const submit = (page: Page) =>
+    form(page).getByRole('button', { name: 'Gửi hồ sơ ứng tuyển' });
+  const open = async (page: Page) => {
     await page.goto('/careers');
-
-    // Kiểm tra hero header
+    await apply(page).click();
     await expect(
-      page.getByRole('heading', { name: /Gia nhập đội ngũ/i })
+      page.getByRole('heading', { name: 'Mô tả công việc' }),
     ).toBeVisible();
+    await expect(form(page)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  const fill = async (page: Page) => {
+    await form(page)
+      .getByLabel(/Họ và tên/)
+      .fill('Ứng Viên Mẫu');
+    await form(page)
+      .getByLabel(/Email liên hệ/)
+      .fill('test@example.invalid');
+    await form(page)
+      .getByLabel(/Số điện thoại/)
+      .fill('0901234567');
+  };
+  const attach = async (page: Page) => {
+    const pdfPage = await page.context().newPage();
+    await pdfPage.setContent(
+      '<h1>Test Candidate</h1><p>test@example.invalid</p><p>Frontend Developer using TypeScript and React</p>',
+    );
+    const buffer = await pdfPage.pdf();
+    await pdfPage.close();
+    await page
+      .getByLabel('Tải lên tệp CV PDF')
+      .setInputFiles({ name: 'test.pdf', mimeType: 'application/pdf', buffer });
+  };
 
-    // Kiểm tra danh sách job OPEN được render
-    await expect(page.getByText('Senior Frontend Engineer')).toBeVisible();
-    await expect(page.getByText('Chuyên viên Tuyển dụng & HRBP')).toBeVisible();
-
-    // Vị trí CLOSED không được hiển thị
-    await expect(page.getByText('Vị trí đã đóng')).not.toBeVisible();
-  });
-
-  test('Lọc theo phòng ban và tìm kiếm việc làm không dấu tiếng Việt', async ({
+  test('SSR hiển thị việc đang tuyển và loại trừ vị trí đã đóng', async ({
     page,
   }) => {
-    await page.goto('/careers');
-
-    // 1. Lọc theo phòng ban 'Nhân sự'
-    const hrFilterBtn = page.getByRole('button', { name: /^Nhân sự/i });
-    await hrFilterBtn.click();
-
-    await expect(page.getByText('Chuyên viên Tuyển dụng & HRBP')).toBeVisible();
-    await expect(page.getByText('Senior Frontend Engineer')).not.toBeVisible();
-
-    // 2. Tìm kiếm 'frontend'
-    const searchInput = page.getByPlaceholder(/Tìm (theo|kiếm) vị trí/i);
-    await searchInput.fill('frontend');
-
-    // Nút filter ALL lại để tìm theo từ khóa
-    const allFilterBtn = page.getByRole('button', { name: /^Tất cả/i });
-    await allFilterBtn.click();
-
-    await expect(page.getByText('Senior Frontend Engineer')).toBeVisible();
-    await expect(page.getByText('Chuyên viên Tuyển dụng & HRBP')).not.toBeVisible();
-  });
-
-  test('Mở modal ứng tuyển, kiểm tra validation khi form trống', async ({ page }) => {
-    await page.goto('/careers');
-
-    // Bấm nút 'Ứng tuyển ngay' của job đầu tiên
-    const applyButtons = page.getByRole('button', { name: /Ứng tuyển ngay/i });
-    await applyButtons.first().click();
-
-    // Modal hiển thị
-    const modalTitle = page.locator('#apply-modal-title');
-    await expect(modalTitle).toBeVisible();
-
-    // Bấm submit khi chưa điền họ tên
-    const submitBtn = page.getByRole('button', { name: /Nộp hồ sơ ứng tuyển/i });
-    await submitBtn.click();
-
-    // Input HTML5 validation ngăn submit hoặc xuất hiện báo lỗi
-    await expect(modalTitle).toBeVisible();
-  });
-
-  test('Nộp hồ sơ thành công với tệp CV PDF hợp lệ', async ({ page }) => {
-    await page.goto('/careers');
-
-    // Mở modal
-    await page.getByRole('button', { name: /Ứng tuyển ngay/i }).first().click();
-
-    // Điền thông tin ứng viên
-    await page.getByPlaceholder('Nguyễn Văn A').fill('Lê Hoàng Nam');
-    await page.getByPlaceholder('ungvien@gmail.com').fill('lehoangnam@example.com');
-    await page.getByPlaceholder('0912 345 678').fill('0912345678');
-
-    // Tạo file buffer PDF giả lập
-    const fileBuffer = Buffer.from('%PDF-1.4 Mock Candidate Resume Content for E2E Test');
-    const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles({
-      name: 'lehoangnam_cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: fileBuffer,
-    });
-
-    // Submit form
-    const submitBtn = page.getByRole('button', { name: /Nộp hồ sơ ứng tuyển/i });
-    await submitBtn.click();
-
-    // Kiểm tra thông báo thành công
-    await expect(page.getByText('Ứng tuyển thành công!')).toBeVisible({
-      timeout: 10000,
-    });
-  });
-
-  test('Xử lý lỗi 409 Conflict: Nộp lần 1 thành công, nộp lần 2 cùng email+job nhận inline alert và KHÔNG gọi toast (B4)', async ({
-    page,
-  }) => {
-    await page.goto('/careers');
-
-    // Lần 1: Mở modal và nộp đơn thành công
-    await page.getByRole('button', { name: /Ứng tuyển ngay/i }).first().click();
-
-    await page.getByPlaceholder('Nguyễn Văn A').fill('Nguyễn Trùng Lặp');
-    await page.getByPlaceholder('ungvien@gmail.com').fill('duplicate@example.com');
-
-    const fileBuffer = Buffer.from('%PDF-1.4 Mock CV Duplicate Test');
-    const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles({
-      name: 'duplicate_cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: fileBuffer,
-    });
-
-    const submitBtn = page.getByRole('button', { name: /Nộp hồ sơ ứng tuyển/i });
-    await submitBtn.click();
-
-    // Chờ lần 1 thành công
-    await expect(page.getByText('Ứng tuyển thành công!')).toBeVisible({ timeout: 10000 });
-
-    // Đóng thông báo thành công trong modal và đợi modal đóng
-    await page.locator('div[role="dialog"]').getByRole('button', { name: 'Đóng thông báo' }).click();
-    await expect(page.locator('div[role="dialog"]')).not.toBeVisible();
-
-    // Lần 2: Mở lại modal của cùng vị trí đó và nộp lại cùng email duplicate@example.com
-    await page.getByRole('button', { name: /Ứng tuyển ngay/i }).first().click();
-
-    await page.getByPlaceholder('Nguyễn Văn A').fill('Nguyễn Trùng Lặp');
-    await page.getByPlaceholder('ungvien@gmail.com').fill('duplicate@example.com');
-    await fileInput.setInputFiles({
-      name: 'duplicate_cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: fileBuffer,
-    });
-
-    await page.getByRole('button', { name: /Nộp hồ sơ ứng tuyển/i }).click();
-
-    // Assert hiển thị thông báo 409 inline chính xác
+    const response = await page.goto('/careers');
+    expect(await response?.text()).toContain(role);
     await expect(
-      page.getByText(
-        'Bạn đã nộp hồ sơ ứng tuyển vào vị trí này rồi. Hệ thống đã lưu trữ thông tin của bạn.'
-      )
-    ).toBeVisible({ timeout: 10000 });
-
-    // Assert KHÔNG có toast xuất hiện trên màn hình
-    const toastStatus = page.locator('[role="status"]');
-    await expect(toastStatus).toHaveCount(0);
+      page.getByRole('heading', { name: /Tìm việc IT/ }),
+    ).toBeVisible();
+    await expect(page.getByText(role)).toBeVisible();
+    await expect(page.getByText(hr)).toBeVisible();
+    await expect(page.getByText('Vị trí đã đóng')).toHaveCount(0);
   });
 
-  test('e1. Error state: hiển thị thông báo lỗi và nút Thử lại khi SSR gặp lỗi máy chủ', async ({
+  test('Lọc phòng ban, tìm không dấu và đặt lại bộ lọc', async ({ page }) => {
+    await page.goto('/careers');
+    await page.getByLabel('Phòng ban', { exact: true }).selectOption('Nhân sự');
+    await expect(page.getByText(hr)).toBeVisible();
+    await expect(page.getByText(role)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Xóa tất cả bộ lọc' }).click();
+    await page.getByLabel('Từ khóa việc làm').fill('chuyen vien tuyen dung');
+    await expect(page.getByText(hr)).toBeVisible();
+    await expect(page.getByText(role)).toHaveCount(0);
+    await page.getByLabel('Từ khóa việc làm').fill('frontend');
+    await expect(page.getByText(role)).toBeVisible();
+    await expect(page.getByText(hr)).toHaveCount(0);
+  });
+
+  test('Biểu mẫu trống, chặn thiếu thông tin và thiếu PDF', async ({
     page,
   }) => {
+    await open(page);
+    await expect(page.getByLabel(/Họ và tên/)).toHaveValue('');
+    await submit(page).click();
+    await expect(page.getByLabel(/Họ và tên/)).toBeFocused();
+    await fill(page);
+    await submit(page).click();
+    await expect(form(page).getByRole('alert')).toContainText(
+      'Vui lòng đính kèm',
+    );
+  });
+
+  test('Kiểm tra PDF trên máy, chỉ điền khi yêu cầu, gửi hồ sơ hợp lệ', async ({
+    page,
+  }) => {
+    await open(page);
+    await attach(page);
+    await expect(page.getByText(/Đọc được văn bản/)).toBeVisible();
+    await expect(page.getByText(/Từ khóa trong CV/)).toContainText('2/4');
+    await expect(page.getByLabel(/Email liên hệ/)).toHaveValue('');
+    await page.getByLabel(/Họ và tên/).fill('Ứng viên mẫu');
+    await page.getByRole('button', { name: /Điền ô trống/ }).click();
+    await expect(page.getByLabel(/Họ và tên/)).toHaveValue('Ứng viên mẫu');
+    await expect(page.getByLabel(/Email liên hệ/)).toHaveValue(
+      'test@example.invalid',
+    );
+    await page.getByLabel(/Số điện thoại/).fill('0901234567');
+    await submit(page).click();
+    await expect(
+      page.getByText('Nộp Hồ Sơ Ứng Tuyển Thành Công!'),
+    ).toBeVisible();
+  });
+
+  test('Lỗi 409 hiển thị trong biểu mẫu và không hiện toast', async ({
+    page,
+  }) => {
+    await open(page);
+    await fill(page);
+    await attach(page);
+    await submit(page).click();
+    await expect(
+      page.getByText('Nộp Hồ Sơ Ứng Tuyển Thành Công!'),
+    ).toBeVisible();
+    await page.reload();
+    await fill(page);
+    await attach(page);
+    await submit(page).click();
+    await expect(form(page).getByRole('alert')).toContainText(
+      'Bạn đã nộp hồ sơ ứng tuyển vào vị trí này rồi.',
+    );
+    await expect(page.locator('[role="status"].fixed')).toHaveCount(0);
+  });
+
+  test('Lỗi SSR hiển thị nút thử lại', async ({ page }) => {
     await setScenario('error');
     await page.goto('/careers');
-
-    await expect(
-      page.getByText('Không thể tải danh sách việc làm từ máy chủ. Vui lòng thử lại sau.')
-    ).toBeVisible();
+    await expect(page.getByText(loadError)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Thử lại' })).toBeVisible();
   });
-
-  test('e2. Thử lại sau lỗi: bấm nút Thử lại khi API hoạt động lại -> tải và hiển thị danh sách việc làm', async ({
-    page,
-  }) => {
+  test('Thử lại sau khi máy chủ phục hồi', async ({ page }) => {
     await setScenario('error');
     await page.goto('/careers');
-
-    await expect(
-      page.getByText('Không thể tải danh sách việc làm từ máy chủ. Vui lòng thử lại sau.')
-    ).toBeVisible();
-
-    // Khôi phục backend về trạng thái hoạt động bình thường
+    await expect(page.getByText(loadError)).toBeVisible();
     await setScenario('ok');
-
-    // Bấm nút Thử lại
     await page.getByRole('button', { name: 'Thử lại' }).click();
-
-    // Danh sách việc làm hiển thị trở lại thành công
-    await expect(page.getByText('Senior Frontend Engineer')).toBeVisible();
-    await expect(
-      page.getByText('Không thể tải danh sách việc làm từ máy chủ. Vui lòng thử lại sau.')
-    ).not.toBeVisible();
+    await expect(page.getByText(role)).toBeVisible();
+    await expect(page.getByText(loadError)).toHaveCount(0);
   });
-
-  test('e3. Empty state: hiển thị thông báo khi không có vị trí nào đang mở tuyển', async ({
-    page,
-  }) => {
+  test('Danh sách trống khi không còn việc đang tuyển', async ({ page }) => {
     await setScenario('empty');
     await page.goto('/careers');
-
     await expect(
-      page.getByText('Hiện chưa có vị trí nào đang mở tuyển')
+      page.getByText('Hiện chưa có vị trí nào đang mở tuyển'),
     ).toBeVisible();
-    await expect(
-      page.getByText('Hiện tại chưa có vị trí nào đang mở tuyển. Vui lòng quay lại sau!')
-    ).toBeVisible();
+    await expect(apply(page)).toHaveCount(0);
   });
-
-  test('e4. 429 Rate limit: nộp đơn bị giới hạn tần suất -> hiển thị toast cảnh báo thao tác quá nhanh', async ({
-    page,
-  }) => {
-    await page.goto('/careers');
-
-    // Mở modal ứng tuyển
-    await page.getByRole('button', { name: /Ứng tuyển ngay/i }).first().click();
-
-    // Chuyển mock backend sang kịch bản rate_limit (429)
+  test('Lỗi 429 thông báo chờ và giữ lại dữ liệu đã nhập', async ({ page }) => {
+    await open(page);
     await setScenario('rate_limit');
-
-    // Điền thông tin ứng viên
-    await page.getByPlaceholder('Nguyễn Văn A').fill('Ứng Viên Nhanh');
-    await page.getByPlaceholder('ungvien@gmail.com').fill('fast@example.com');
-
-    const fileBuffer = Buffer.from('%PDF-1.4 Mock CV Rate Limit Test');
-    const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles({
-      name: 'rate_limit_cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: fileBuffer,
-    });
-
-    await page.getByRole('button', { name: /Nộp hồ sơ ứng tuyển/i }).click();
-
-    // Assert xuất hiện toast thông báo 429
-    await expect(
-      page.getByText('Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.')
-    ).toBeVisible({ timeout: 10000 });
+    await fill(page);
+    await attach(page);
+    await submit(page).click();
+    await expect(form(page).getByRole('alert')).toContainText(
+      'Bạn thao tác quá nhanh',
+    );
+    await expect(page.getByLabel(/Email liên hệ/)).toHaveValue(
+      'test@example.invalid',
+    );
   });
-
-  test('e5. Slow response: trang vẫn tải thành công khi mock API phản hồi trễ 1.5s', async ({
-    page,
-  }) => {
+  test('Vẫn tải được việc làm khi API phản hồi chậm', async ({ page }) => {
     await setScenario('slow');
     await page.goto('/careers');
-
-    // Phản hồi trễ 1.5s (dưới timeout 8s của frontend), trang vẫn tải thành công
-    await expect(page.getByText('Senior Frontend Engineer')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('Chuyên viên Tuyển dụng & HRBP')).toBeVisible();
+    await expect(page.getByText(role)).toBeVisible();
+    await expect(page.getByText(hr)).toBeVisible();
   });
-
-  test('Kiểm tra giao diện Responsive 1280px Desktop và 375px Mobile', async ({ page }) => {
-    // 1. Kiểm tra trên Desktop 1280px
-    await page.setViewportSize({ width: 1280, height: 800 });
+  test('Trang danh sách và chi tiết không tràn ngang', async ({ page }) => {
     await page.goto('/careers');
-
-    // Hero H1
-    const heroH1 = page.getByRole('heading', { name: /Gia nhập đội ngũ của chúng tôi/i });
-    await expect(heroH1).toBeVisible();
-
-    // 5 Tab phòng ban hiển thị đầy đủ
-    await expect(page.getByRole('button', { name: /^Tất cả/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Kỹ thuật & Công nghệ/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Kinh doanh & Phát triển/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Nhân sự/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Khác/i })).toBeVisible();
-
-    // Nút Ứng tuyển ngay có màu #ACE77E và text màu đậm
-    const applyBtn = page.getByRole('button', { name: /Ứng tuyển ngay/i }).first();
-    await expect(applyBtn).toBeVisible();
-
-    // Footer hiển thị
-    await expect(page.getByText(/HR Platform.*Cổng tuyển dụng/i)).toBeVisible();
-
-    // 2. Kiểm tra trên Mobile 375px
-    await page.setViewportSize({ width: 375, height: 667 });
-    await page.waitForTimeout(300);
-
-    // Không bị tràn ngang màn hình (no horizontal overflow)
-    const hasHorizontalOverflow = await page.evaluate(() => {
-      return document.documentElement.scrollWidth > window.innerWidth;
-    });
-    expect(hasHorizontalOverflow).toBe(false);
-
-    // Mở ApplyModal trên Mobile
-    await applyBtn.click();
-    const modalTitle = page.locator('#apply-modal-title');
-    await expect(modalTitle).toBeVisible();
-
-    // Đóng bằng phím Escape
-    await page.keyboard.press('Escape');
-    await expect(modalTitle).not.toBeVisible();
+    for (const screen of ['list', 'detail']) {
+      if (screen === 'detail') {
+        await apply(page).click();
+        await expect(form(page)).toBeVisible();
+      }
+      for (const width of [1280, 1024, 768, 375, 320]) {
+        await page.setViewportSize({ width, height: 830 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+    }
   });
-
-  test('Kiểm tra Keyboard Accessibility & Focus Trap trong ApplyModal', async ({ page }) => {
-    await page.goto('/careers');
-
-    const firstApplyBtn = page.getByRole('button', { name: /Ứng tuyển ngay/i }).first();
-    await firstApplyBtn.click();
-
-    // Chờ modal mở và focus vào ô Họ và tên
-    const nameInput = page.getByPlaceholder('Nguyễn Văn A');
-    await expect(nameInput).toBeFocused();
-
-    // Tab sang Email
+  test('Bàn phím chuyển đến biểu mẫu trong trang và quay về mô tả', async ({
+    page,
+  }) => {
+    await open(page);
+    await apply(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(form(page)).toBeFocused();
     await page.keyboard.press('Tab');
-    const emailInput = page.getByPlaceholder('ungvien@gmail.com');
-    await expect(emailInput).toBeFocused();
-
-    // Tab sang Phone
+    await expect(page.getByLabel('Tải lên tệp CV PDF')).toBeFocused();
     await page.keyboard.press('Tab');
-    const phoneInput = page.getByPlaceholder('0912 345 678');
-    await expect(phoneInput).toBeFocused();
-
-    // Đóng modal bằng phím ESC và kiểm tra focus được trả lại
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#apply-modal-title')).not.toBeVisible();
-    await expect(firstApplyBtn).toBeFocused();
+    await expect(page.getByLabel(/Họ và tên/)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(/Số điện thoại/)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(/Email liên hệ/)).toBeFocused();
+    await page.getByRole('button', { name: 'Xem lại mô tả công việc' }).click();
+    await expect(page.locator('#job-detail-overview')).toBeInViewport();
   });
 });

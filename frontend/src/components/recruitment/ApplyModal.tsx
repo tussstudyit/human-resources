@@ -119,14 +119,11 @@ export default function ApplyModal({
     window.addEventListener('keydown', handleKeyDown);
 
     // Tự động focus vào ô họ tên khi mở modal
-    const timer = setTimeout(() => {
-      nameInputRef.current?.focus();
-    }, 100);
+    nameInputRef.current?.focus();
 
     return () => {
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
-      clearTimeout(timer);
       // Trả lại focus cho nút đã mở modal
       triggerEl?.focus();
     };

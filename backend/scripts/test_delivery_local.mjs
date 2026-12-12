@@ -6,6 +6,9 @@ import axios from 'axios';
 import { PrismaService } from '../dist/prisma/prisma.service.js';
 import { EvaluationService } from '../dist/recruitment/evaluation.service.js';
 
+import { RecruitmentService } from '../dist/recruitment/recruitment.service.js';
+import { verifyAction } from '../dist/recruitment/action-links.js';
+
 const originalPost = axios.post;
 const deliveries = [];
 const rollback = new Error('Rollback test data');
@@ -121,14 +124,61 @@ try {
     assert.equal(saved.parsedSkillsJson.rejection.status, 'REJECTED');
     assert.equal((await reject(b)).duplicate, true);
     await conflict(book(b));
-    assert.equal(deliveries.length, 3);
+    const c = await approved();
+    const start = '2099-03-16T03:00:00Z';
+    await service.followup(c.id, 'INTERVIEW', { ...interview, start });
+    const invitation = await claim(c, 'INTERVIEW');
+    await service.delivery(c.run, {
+      ...invitation,
+      status: 'SENT',
+      metadata: {
+        time: start,
+        googleMeetUrl: 'https://meet.google.com/abc-defg-hij',
+        isRealGoogleMeet: true,
+      },
+    });
+    const recruitment = new RecruitmentService(
+      {
+        candidate: tx.candidate,
+        $transaction: (fn) => fn(tx),
+      },
+      service,
+    );
+    const tracker = await recruitment.applicationStatus(c.id);
+    assert.equal(tracker.status, 'INTERVIEW');
+    assert.equal(
+      tracker.interview.meetUrl,
+      'https://meet.google.com/abc-defg-hij',
+    );
+    const link = verifyAction(tracker.interview.rsvpToken, c.id, 'rsvp');
+    assert.equal(link.evaluationId, c.run);
+    await recruitment.handleCandidateRsvp(
+      c.id,
+      'RESCHEDULE',
+      link.evaluationId,
+    );
+    assert.equal(
+      (await recruitment.applicationStatus(c.id)).interview.rsvpStatus,
+      'RESCHEDULE_REQUESTED',
+    );
+    assert.equal(
+      (await recruitment.applicationStatus(b.id)).status,
+      'REJECTED',
+    );
+    const mail = (await service.deliveries()).filter((x) =>
+      [a.id, b.id, c.id].includes(x.candidateId),
+    );
+    assert.equal(mail.length, 4);
+    assert.ok(mail.some((x) => x.kind === 'REJECT' && x.status === 'SENT'));
+    assert.ok(mail.some((x) => x.kind === 'INTERVIEW' && x.status === 'SENT'));
+    assert.equal(deliveries.length, 4);
     throw rollback;
   });
   assert.fail('Rollback expected');
 } catch (err) {
   if (err !== rollback) throw err;
   console.log(
-    'PASS WF05/06: slot lock, claim once, retry, stale callback, UNKNOWN, rejection, duplicate. Rolled back.',
+    'PASS WF05/06: slot lock, claim once, retry, stale callback, UNKNOWN, rejection, duplicate, tracking, RSVP and mail history. Rolled back.',
   );
 } finally {
   axios.post = originalPost;

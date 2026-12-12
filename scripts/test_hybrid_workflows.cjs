@@ -144,3 +144,16 @@ test('missing SMTP result is inconclusive and Calendar id survives a missing Mee
  assert.equal(r.json.status,'UNKNOWN');
  assert.equal(r.json.metadata.googleCalendarEventId,'existing-event');
 });
+
+test('WF04 progress is authenticated, bounded and non-blocking on failure',()=>{
+ const updates=wf.nodes.filter(n=>n.parameters.url?.endsWith('/progress'));
+ assert.deepEqual(updates.map(n=>n.name).sort(),['PDF','JD','EXTRACT','REPAIR','VERIFY','FEEDBACK'].map(step=>'Progress '+step).sort());
+ for (const n of updates) {
+  assert.equal(n.onError,'continueRegularOutput');
+  assert.ok(n.parameters.options.timeout<=2500);
+  assert.ok(n.parameters.jsonBody.includes('claimToken'));
+  assert.ok(n.parameters.jsonBody.includes(n.name.slice(9)));
+  assert.ok(n.credentials?.httpHeaderAuth || n.parameters.headerParameters?.parameters.some(p=>p.name==='x-api-key'));
+  assert.equal(wf.connections[n.name].main[0].length,1);
+ }
+});
