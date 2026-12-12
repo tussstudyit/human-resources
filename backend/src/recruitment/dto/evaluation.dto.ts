@@ -35,7 +35,6 @@ export class EvaluationResultDto {
   feedbackFocus?: string[];
 }
 export class DeliveryResultDto {
-  @IsOptional() @IsString() @MaxLength(64) attemptId?: string;
   @IsIn(['INTERVIEW', 'TALENT_POOL']) action: string;
   @IsIn(['SENT', 'FAILED', 'UNKNOWN']) status: string;
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;

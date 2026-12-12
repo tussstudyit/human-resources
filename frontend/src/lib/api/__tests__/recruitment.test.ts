@@ -93,13 +93,9 @@ describe('recruitment API client', () => {
         jobId: 'job-1',
         name: 'Nguyen Van A',
         email: 'test@example.com',
-        salaryExpectation:' 20 triệu ',coverNote:' Thư giới thiệu ',
         file_cv: file,
       });
 
-      const form=postSpy.mock.calls[0][1] as FormData;
-      expect(form.get('salaryExpectation')).toBe('20 triệu');
-      expect(form.get('coverNote')).toBe('Thư giới thiệu');
       expect(res).toEqual({ success: true, id: 'candidate-123' });
       expect(postSpy).toHaveBeenCalledWith(
         expect.stringContaining('/recruitment/apply'),

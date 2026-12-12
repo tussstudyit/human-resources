@@ -4,7 +4,7 @@ import RecruitmentAdminClient from '../RecruitmentAdminClient';
 import { getAdminJobs, getAllCandidates, getJobCandidates } from '@/lib/api/recruitment';
 const { showToast }=vi.hoisted(()=>({showToast:vi.fn()}));
 vi.mock('@/store/useToastStore',()=>({useToastStore:()=>({showToast})}));
-vi.mock('@/lib/api/recruitment',()=>({getAutomationHealth:vi.fn(async()=>({ready:false})),getAdminJobs:vi.fn(),getAllCandidates:vi.fn(),getJobCandidates:vi.fn(),updateJob:vi.fn()}));
+vi.mock('@/lib/api/recruitment',()=>({getAdminJobs:vi.fn(),getAllCandidates:vi.fn(),getJobCandidates:vi.fn(),updateJob:vi.fn()}));
 vi.mock('../CandidateDetailModal',()=>({default:()=>null}));
 vi.mock('../JobManageModal',()=>({default:()=>null}));
 vi.mock('../RecruitmentKanbanBoard',()=>({default:({candidates}:{candidates:{aiStatus:string;matchScore:number|null}[]})=><div data-testid="candidate-result">{candidates.map(c=>`${c.aiStatus}:${c.matchScore??'pending'}`).join(',')}</div>}));
@@ -68,18 +68,4 @@ it('uses one request per refresh for eleven jobs and keeps loaded candidates aft
  vi.mocked(getAllCandidates).mockRejectedValue({response:{status:429}});
  await act(async()=>{await vi.advanceTimersByTimeAsync(2500);});
  expect(screen.getByTestId('candidate-result')).toHaveTextContent('PENDING:pending');
-});
-it('distinguishes missing scores and years from zero, including boundary years',async()=>{
- vi.mocked(getAdminJobs).mockResolvedValue([{id:'a',title:'Backend',status:'OPEN'}] as never);
- vi.mocked(getAllCandidates).mockResolvedValue([null,0,80,100].map((matchScore,i)=>({id:String(i),name:'Test',email:'test@example.invalid',jobId:'a',aiStatus:'DONE',matchScore,experienceYears:[null,1,2,5][i]})) as never);
- await act(async()=>{render(<RecruitmentAdminClient/>);});
- expect(screen.getByText('Mất kết nối n8n')).toBeInTheDocument();
- expect(screen.getByText('60%')).toBeInTheDocument();
- fireEvent.click(screen.getByRole('button',{name:'< 50%'}));
- expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:0');
- fireEvent.click(screen.getByRole('button',{name:'Chưa có điểm'}));
- expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:pending');
- fireEvent.click(screen.getByRole('button',{name:'Chưa có điểm'}));
- fireEvent.click(screen.getByRole('button',{name:/Middle/}));
- expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:80,DONE:100');
 });

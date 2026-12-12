@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CandidateDetailModal from '../CandidateDetailModal';
-import { archiveCandidateTalentPool, scheduleCandidateInterview, deleteCandidate, fetchCandidateCvBlob, rejectCandidate } from '@/lib/api/recruitment';
+import { deleteCandidate, fetchCandidateCvBlob, rejectCandidate } from '@/lib/api/recruitment';
 import type { Candidate } from '@/types/recruitment';
 const {showToast, auth}=vi.hoisted(()=>({showToast:vi.fn(),auth:{role:'HR'}}));
 vi.mock('@/store/useAuthStore',()=>({useAuthStore:(select:(s:unknown)=>unknown)=>select({user:auth})}));
@@ -45,26 +45,4 @@ it('requires an approved result and confirmation before requesting a WF06 reject
  fireEvent.click(screen.getByRole('button',{name:'Từ chối / Gửi phản hồi'}));
  await waitFor(()=>expect(rejectCandidate).toHaveBeenCalledWith('test'));
  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({title:'Đã tiếp nhận yêu cầu từ chối'}));confirm.mockRestore();
-});
-it('blocks email and meeting actions for rejected profiles',()=>{
- const rejected={...candidate,parsedSkillsJson:{evaluation:{id:'r',approvalStatus:'APPROVED',status:'DONE'},rejection:{status:'REJECTED' as const,emailSent:true}}};
- render(<CandidateDetailModal candidate={rejected} onClose={vi.fn()}/>);
- expect(screen.getByRole('button',{name:'Lên lịch Meet'})).toBeDisabled();
- expect(screen.getByRole('button',{name:/Lưu Talent Pool/})).toBeDisabled();
-});
-it('only requests Meet after explicit HR input and asks before sending pool mail',async()=>{
- const approved={...candidate,matchScore:90,parsedSkillsJson:{evaluation:{id:'run',status:'DONE',approvalStatus:'APPROVED'}}};
- const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
- render(<CandidateDetailModal candidate={approved} onClose={vi.fn()}/>);
- fireEvent.click(screen.getByRole('button',{name:/Lưu Talent Pool/}));
- expect(confirm).toHaveBeenCalledWith(expect.stringContaining('test@example.invalid'));
- expect(archiveCandidateTalentPool).not.toHaveBeenCalled();
- confirm.mockRestore();
- fireEvent.click(screen.getByRole('button',{name:'Lên lịch Meet'}));
- expect(scheduleCandidateInterview).not.toHaveBeenCalled();
- fireEvent.change(screen.getByLabelText(/Bắt đầu/),{target:{value:'2099-01-03T09:30'}});
- fireEvent.change(screen.getByLabelText('Email người phỏng vấn'),{target:{value:'hr@example.org'}});
- vi.mocked(scheduleCandidateInterview).mockResolvedValue({success:true,message:'accepted'});
- fireEvent.click(screen.getByRole('button',{name:'Kiểm tra lịch và gửi thư mời'}));
- await waitFor(()=>expect(scheduleCandidateInterview).toHaveBeenCalledWith('test','ONLINE',{start:'2099-01-03T02:30:00.000Z',interviewer:'hr@example.org'}));
 });

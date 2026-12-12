@@ -57,10 +57,6 @@ export default function CandidateDetailModal({
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [reEvaluating, setReEvaluating] = useState(false);
-  const [showSchedule,setShowSchedule]=useState(false);
-  const [slot,setSlot]=useState('');
-  const [interviewer,setInterviewer]=useState('');
-  useEffect(()=>{setSlot('');setInterviewer('');setShowSchedule(false);setDeliveryPending(false);},[candidate?.id]);
   const [schedulingMeet, setSchedulingMeet] = useState(false);
   const [archivingPool, setArchivingPool] = useState(false);
   const [deliveryPending, setDeliveryPending] = useState(false);
@@ -196,11 +192,6 @@ export default function CandidateDetailModal({
   const approved = evaluation?.approvalStatus === 'APPROVED';
   const rejected = parsed && !Array.isArray(parsed) && parsed.rejection?.status === 'REJECTED';
 
-  const application=parsed&&!Array.isArray(parsed)?parsed.application:undefined;
-  const closed=!!rejected||!!talentPool?.tier;
-  const hasMeeting=!!interviewSchedule && !['COMPLETED','CANCELLED'].includes(interviewSchedule.status||'') && !!(interviewSchedule.googleMeetUrl || interviewSchedule.status==='SCHEDULED');
-  const upcoming=hasMeeting && !(Date.parse(interviewSchedule?.time||'')+3600000<=Date.now());
-  const blocked=closed || !approved || isPending || deliveryPending || rejecting || deleting || schedulingMeet || archivingPool || reEvaluating;
   const getScoreBadge = (sc: number) => {
     if (sc >= 80) return 'bg-[#f0fdf4] text-[#166534] border-[#bbf7d0]';
     if (sc >= 50) return 'bg-[#fefce8] text-[#854d0e] border-[#fef08a]';
@@ -231,20 +222,13 @@ export default function CandidateDetailModal({
   };
 
   const handleScheduleMeet = async () => {
-    if (blocked || hasMeeting) return;
-    const date=new Date(slot+':00+07:00');
-    if (!(date.getTime()>Date.now())) {
-      showToast({type:'error',title:'Vui lòng chọn thời gian trong tương lai'});
-      return;
-    }
     try {
       setSchedulingMeet(true);
-      const res = await scheduleCandidateInterview(candidate.id, 'ONLINE',{start:date.toISOString(),interviewer:interviewer.trim()});
-      if (!res.success) throw new Error(res.message);
+      const res = await scheduleCandidateInterview(candidate.id, 'ONLINE');
       setDeliveryPending(true);
-      setShowSchedule(false);
+      if (!res.success) throw new Error(res.message);
       showToast({
-        type: 'info',
+        type: 'success',
         title: 'Đã tiếp nhận yêu cầu phỏng vấn',
         message: res.message || 'Đang tạo sự kiện Google Calendar & link Meet...',
       });
@@ -255,7 +239,7 @@ export default function CandidateDetailModal({
       showToast({
         type: 'error',
         title: 'Thao tác thất bại',
-        message: err.response?.data?.message || err.message || 'Không thể kết nối đến hệ thống xếp lịch phỏng vấn.',
+        message: err.message || 'Không thể kết nối đến hệ thống xếp lịch phỏng vấn.',
       });
     } finally {
       setSchedulingMeet(false);
@@ -263,12 +247,11 @@ export default function CandidateDetailModal({
   };
 
   const handleArchivePool = async () => {
-    if(!window.confirm(`Lưu ${candidate.name} vào kho nhân tài và gửi email đến ${candidate.email} thông báo không tiếp tục tuyển cho vị trí hiện tại?`))return;
     try {
       setArchivingPool(true);
       const res = await archiveCandidateTalentPool(candidate.id);
-      if (!res.success) throw new Error(res.message);
       setDeliveryPending(true);
+      if (!res.success) throw new Error(res.message);
       showToast({
         type: 'success',
         title: 'Đã tiếp nhận yêu cầu phản hồi',
@@ -281,7 +264,7 @@ export default function CandidateDetailModal({
       showToast({
         type: 'error',
         title: 'Thao tác thất bại',
-        message: err.response?.data?.message || err.message || 'Không thể kết nối đến hệ thống lưu trữ kho nhân tài.',
+        message: err.message || 'Không thể kết nối đến hệ thống lưu trữ kho nhân tài.',
       });
     } finally {
       setArchivingPool(false);
@@ -338,7 +321,7 @@ export default function CandidateDetailModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in font-sans">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="candidate-details-title" tabIndex={-1} className="bg-white border border-[#ebebeb] rounded-[12px] w-full max-w-7xl h-[92vh] flex flex-col shadow-[0px_4px_16px_rgba(0,0,0,0.08),0px_16px_32px_-4px_rgba(0,0,0,0.12)] overflow-hidden">
         {/* Modal Top Bar */}
-        <div className="max-h-[35vh] overflow-auto px-4 sm:px-6 py-3.5 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-white">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-white">
           <div className="flex items-center space-x-3.5">
             <div className="h-9 w-9 rounded-lg bg-linear-to-br from-red-600 to-rose-700 text-white flex items-center justify-center font-bold text-sm uppercase shadow-xs">
               {candidate.name[0] || 'C'}
@@ -381,7 +364,7 @@ export default function CandidateDetailModal({
 
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2">
-            {canDelete && <button onClick={handleReject} disabled={blocked||upcoming}
+            {canDelete && <button onClick={handleReject} disabled={rejecting || deleting || isPending || !approved || deliveryPending || schedulingMeet || archivingPool || !!rejected}
               title={approved?'Gửi thư phản hồi từ chối qua WF_06':'Cần HR duyệt kết quả sau khi xem bằng chứng trước khi gửi thư'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50">
               <XCircle className="h-3.5 w-3.5" aria-hidden="true"/>{rejected?'Đã từ chối':rejecting?'Đang gửi yêu cầu…':'Từ chối / Gửi phản hồi'}
@@ -392,8 +375,8 @@ export default function CandidateDetailModal({
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true"/>{deleting?'Đang xóa…':'Xóa hồ sơ'}
             </button>}
             <button
-              onClick={()=>setShowSchedule(!showSchedule)} aria-expanded={showSchedule}
-              disabled={blocked||hasMeeting}
+              onClick={handleScheduleMeet}
+              disabled={schedulingMeet || rejecting || deleting || isPending || !approved || deliveryPending}
               className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 shadow-xs cursor-pointer focus-ring"
               title="Xếp lịch Google Meet và gửi thư mời cho ứng viên"
             >
@@ -403,12 +386,12 @@ export default function CandidateDetailModal({
 
             <button
               onClick={handleArchivePool}
-              disabled={blocked||upcoming}
+              disabled={archivingPool || rejecting || deleting || isPending || !approved || deliveryPending}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium transition-colors disabled:opacity-50 shadow-xs cursor-pointer focus-ring"
               title="Lưu kho nhân tài và gửi email phản hồi"
             >
               <Archive className={`w-3.5 h-3.5 ${archivingPool ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>{archivingPool ? 'Đang lưu...' : 'Lưu Talent Pool và gửi thư'}</span>
+              <span>{archivingPool ? 'Đang lưu...' : 'Lưu Talent Pool'}</span>
             </button>
 
             <button
@@ -442,19 +425,6 @@ export default function CandidateDetailModal({
           </div>
         </div>
 
-        {!isPending && !approved && !closed && <p className="border-b bg-amber-50 px-6 py-2 text-xs text-amber-900">{candidate.matchScore==null?'Cần có kết quả chấm hợp lệ trước khi HR duyệt.':'HR cần duyệt kết quả ở phần Đánh giá có bằng chứng trước khi đặt lịch hoặc gửi thư.'}</p>}
-        {upcoming && <p className="px-6 py-2 text-xs text-blue-800 bg-blue-50">Đã có lịch phỏng vấn. Phản hồi kết quả sau khi buổi phỏng vấn kết thúc.</p>}
-        {showSchedule && !blocked && !hasMeeting && <form className="flex flex-wrap gap-3 items-end border-b bg-slate-50 px-6 py-4 text-sm max-h-[35vh] overflow-auto" onSubmit={e=>{e.preventDefault();void handleScheduleMeet();}}>
-          <label className="grid gap-1">Bắt đầu (giờ Việt Nam, 60 phút)
-            <input type="datetime-local" required value={slot} onChange={e=>setSlot(e.target.value)} className="rounded border bg-white p-2"/>
-          </label>
-          <label className="grid gap-1">Email người phỏng vấn
-            <input type="email" required value={interviewer} onChange={e=>setInterviewer(e.target.value)} className="rounded border bg-white p-2"/>
-          </label>
-          <button type="submit" className="rounded-lg bg-red-700 text-white px-4 py-2 font-semibold">Kiểm tra lịch và gửi thư mời</button>
-          <button type="button" className="px-3 py-2" onClick={()=>setShowSchedule(false)}>Hủy</button>
-          <p className="w-full text-xs text-slate-600">Nếu cả hai lịch đều trống, hệ thống sẽ tạo Meet và gửi thư mời tới {candidate.email}. Người phỏng vấn cần chia sẻ quyền xem lịch bận với tài khoản tuyển dụng.</p>
-        </form>}
         {/* Modal Split View Body */}
         <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
           {/* Left Column: Inline PDF Viewer */}
@@ -495,10 +465,6 @@ export default function CandidateDetailModal({
           {/* Right Column: AI Analysis & Insights */}
           <div className="w-full lg:w-1/2 overflow-y-auto p-4 sm:p-6 space-y-5 bg-white">
             {deliveryPending && <p role="status" className="text-sm text-slate-700">Đang kiểm tra kết quả gửi từ workflow…</p>}
-            {application && (application.salaryExpectation||application.coverNote) && <section className="rounded-lg border p-4 text-sm space-y-2 break-words">
-              {application.salaryExpectation&&<p><strong>Mức lương mong muốn</strong> · {application.salaryExpectation}</p>}
-              {application.coverNote&&<><strong>Thư giới thiệu</strong><p className="whitespace-pre-wrap">{application.coverNote}</p></>}
-            </section>}
             <EvaluationPanel candidate={candidate} refreshKey={deliveryRevision} onApproved={(id) => {
               if (onCandidateUpdated) onCandidateUpdated({ ...candidate, parsedSkillsJson: {
                 ...(parsed && !Array.isArray(parsed) ? parsed : {}), evaluation: {
@@ -624,7 +590,7 @@ export default function CandidateDetailModal({
                   {interviewSchedule.time && (
                     <div className="flex items-center space-x-2 font-medium">
                       <Clock className="w-3.5 h-3.5 text-[#0070f3] shrink-0" />
-                      <span>{new Date(interviewSchedule.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} (UTC+7)</span>
+                      <span>{interviewSchedule.time}</span>
                     </div>
                   )}
 

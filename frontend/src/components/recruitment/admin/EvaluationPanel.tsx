@@ -7,7 +7,6 @@ import { useAuthStore } from '@/store/useAuthStore';
 
 const labels: Record<string,string> = {skills:'Kỹ năng phù hợp JD',projects:'Dự án và giải quyết vấn đề',production:'Production và quy mô',discipline:'Kỷ luật kỹ thuật'};
 const reasons: Record<string,string> = {
-  WORKFLOW_UNAVAILABLE:'Không kết nối được WF04. Kiểm tra n8n trước khi chấm lại.',
   RUBRIC_APPROVAL_REQUIRED:'Lượt chấm cũ bị dừng vì thiếu rubric. Bấm Chấm lại để dùng rubric tự động.',
   JD_REQUIREMENTS_REQUIRED:'JD chưa có kỹ năng đủ rõ để tạo rubric. Bổ sung yêu cầu công việc rồi chấm lại.',
   DOCUMENT_UNREADABLE_OR_OCR_REQUIRED:'Không đọc được văn bản PDF. Cần bản CV có chữ hoặc HR đọc thủ công.',
@@ -43,7 +42,6 @@ export default function EvaluationPanel({candidate,onApproved,refreshKey=0}:{can
     return ()=>{active=false;};
   },[candidate.id,candidate.jobId,candidate.updatedAt,revision,refreshKey]);
   const latest=history[0];
-  const deliveries=latest?.events.filter(e=>e.type==='DELIVERY_REQUESTED')||[];
   const total=Object.values(weights).reduce((a,b)=>a+b,0);
   async function approveRubric() {
     setError('');setMessage('');
@@ -65,17 +63,9 @@ export default function EvaluationPanel({candidate,onApproved,refreshKey=0}:{can
     <p className="text-xs text-slate-600">Điểm được tính theo rubric. Trích dẫn xác nhận nội dung tự khai trong CV, chưa xác minh ngoài thực tế.</p>
     {error&&<p role="alert" className="text-sm text-red-700">{error} <button className="underline" onClick={()=>setRevision(x=>x+1)}>Tải lại</button></p>}
     {message&&<p role="status" className="text-sm text-green-800">{message}</p>}
-    {deliveries.map(event=>{
-      const status=String(event.data.status);
-      const meta=event.data.metadata as {errorCode?:string}|undefined;
-      const options=event.data.options as {decision?:string}|undefined;
-      const action=event.data.action==='INTERVIEW'?'Lịch phỏng vấn':options?.decision==='REJECT'?'Thư từ chối':'Thư phản hồi Talent Pool';
-      const message=status==='SENT'?'Máy chủ thư đã tiếp nhận.':status==='UNKNOWN'?'Chưa xác nhận. Kiểm tra Calendar và thư đã gửi trước khi xử lý tiếp.':status==='FAILED'?(meta?.errorCode==='SLOT_BUSY'?'Lịch bận. Vui lòng chọn giờ khác.':meta?.errorCode==='CALENDAR_UNAVAILABLE'?'Không đọc được lịch bận. Kiểm tra quyền chia sẻ lịch.':'Không gửi được. Hãy kiểm tra cấu hình và thử lại.'):'Đang xử lý…';
-      return <p key={event.id} role="status" className={status==='SENT'?'text-sm text-green-800':'text-sm text-amber-900'}>{action} · {message}</p>;
-    })}
     <details className="space-y-3">
       <summary className="cursor-pointer text-sm font-medium">Rubric vị trí: {rubric?.approved?'HR đã điều chỉnh':rubric?.active?'tự động từ JD':'chưa có kỹ năng phù hợp trong JD'}</summary>
-      <p className="text-xs text-slate-600">CV được chấm tự động, không cần duyệt rubric trước. Dùng “NestJS hoặc Python” cho nhóm thay thế và “Ưu tiên: Redis” cho kỹ năng bổ sung không tính vào điểm bắt buộc.</p>
+      <p className="text-xs text-slate-600">CV được chấm tự động, không cần duyệt rubric trước. HR có thể chỉnh kỹ năng và trọng số khi cần.</p>
       <label className="block text-xs" htmlFor="rubric-skills">Kỹ năng yêu cầu, phân cách bằng dấu phẩy</label>
       <input id="rubric-skills" value={skills} disabled={!isHr||busy} onChange={e=>setSkills(e.target.value)} className="w-full rounded border border-slate-300 p-2 text-sm"/>
       <div className="grid grid-cols-2 gap-2">{Object.keys(weights).map(id=><label key={id} className="text-xs">{labels[id]||id}

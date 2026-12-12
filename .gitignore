@@ -45,6 +45,3 @@ test_e2e_suite.sh
 
 # Superpowers local artifacts
 .superpowers/
-
-# Local service PID files
-.local-run/

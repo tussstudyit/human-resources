@@ -22,10 +22,7 @@ import { AiEvaluationDto } from './dto/ai-evaluation.dto.js';
 export class RecruitmentService {
   private readonly logger = new Logger(RecruitmentService.name);
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly evaluations: EvaluationService,
-  ) {}
+  constructor(private readonly prisma: PrismaService, private readonly evaluations: EvaluationService) {}
 
   // 1. PUBLIC: Get all OPEN jobs
   async getPublicJobs() {
@@ -88,21 +85,43 @@ export class RecruitmentService {
     return job;
   }
 
-  // Keep applications and their history intact. Only empty jobs can be deleted.
+  // 6. HR ONLY: Delete job post and remove candidates' CV files from disk
   async deleteJob(id: string) {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM job_posts WHERE id=${id} FOR UPDATE`;
-      if (!(await tx.jobPost.findUnique({ where: { id } })))
-        throw new NotFoundException('Job post not found');
-      if (await tx.candidate.count({ where: { jobId: id } }))
-        throw new ConflictException(
-          'Vị trí đang có hồ sơ. Hãy đóng tin để giữ hồ sơ và lịch sử tuyển dụng.',
-        );
-      await tx.jobPost.delete({ where: { id } });
-      return { message: 'Job post deleted successfully' };
+    const existing = await this.prisma.jobPost.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException('Job post not found');
+    }
+
+    // Collect candidates' cvUrl values before deleting in DB
+    const candidates = await this.prisma.candidate.findMany({
+      where: { jobId: id },
+      select: { cvUrl: true },
     });
+
+    // Delete JobPost in DB (cascade deletes candidates in DB)
+    await this.prisma.jobPost.delete({
+      where: { id },
+    });
+
+    // Unlink the files from disk using safe path resolution (log errors, do not throw)
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'cv');
+    for (const candidate of candidates) {
+      if (candidate.cvUrl) {
+        const filePath = path.join(uploadsDir, path.basename(candidate.cvUrl));
+        try {
+          if (fs.existsSync(filePath)) {
+            await fs.promises.unlink(filePath);
+          }
+        } catch (err: any) {
+          this.logger.warn(`Failed to unlink CV file ${filePath}: ${err.message}`);
+        }
+      }
+    }
+
+    return { message: 'Job post deleted successfully' };
   }
 
+  // One query for the all-jobs board, including candidates of closed postings.
   async getAllCandidates() {
     return this.prisma.candidate.findMany({
       orderBy: { matchScore: { sort: 'desc', nulls: 'last' } },
@@ -111,9 +130,7 @@ export class RecruitmentService {
 
   // 7. HR ONLY: Get candidates for a job, sorted by matchScore desc (nulls last)
   async getJobCandidates(jobId: string) {
-    const existing = await this.prisma.jobPost.findUnique({
-      where: { id: jobId },
-    });
+    const existing = await this.prisma.jobPost.findUnique({ where: { id: jobId } });
     if (!existing) {
       throw new NotFoundException('Job post not found');
     }
@@ -134,13 +151,8 @@ export class RecruitmentService {
     }
 
     // 2. Validate %PDF- magic bytes directly on buffer
-    if (
-      file.buffer.length < 5 ||
-      file.buffer.subarray(0, 5).toString('utf8') !== '%PDF-'
-    ) {
-      throw new BadRequestException(
-        'Invalid PDF file format (failed magic bytes check)',
-      );
+    if (file.buffer.length < 5 || file.buffer.subarray(0, 5).toString('utf8') !== '%PDF-') {
+      throw new BadRequestException('Invalid PDF file format (failed magic bytes check)');
     }
 
     // 3. Verify job exists
@@ -185,12 +197,6 @@ export class RecruitmentService {
           email: dto.email,
           phone: dto.phone || null,
           cvUrl: filename,
-          parsedSkillsJson: {
-            application: {
-              salaryExpectation: dto.salaryExpectation?.trim() || null,
-              coverNote: dto.coverNote?.trim() || null,
-            },
-          },
           jobId: job.id,
           aiStatus: 'PENDING',
         },
@@ -201,9 +207,7 @@ export class RecruitmentService {
           await fs.promises.unlink(filePath);
         }
       } catch (unlinkErr: any) {
-        this.logger.warn(
-          `Failed to clean up file ${filePath} after DB error: ${unlinkErr.message}`,
-        );
+        this.logger.warn(`Failed to clean up file ${filePath} after DB error: ${unlinkErr.message}`);
       }
 
       if (dbError.code === 'P2002') {
@@ -214,21 +218,7 @@ export class RecruitmentService {
 
     // 8. Trigger non-blocking async webhook to n8n
     this.triggerN8nCvWebhook(candidate.id, job).catch((err) => {
-      this.logger.warn(
-        `Unexpected error in triggerN8nCvWebhook: ${err.message}`,
-      );
-      return this.prisma.candidate
-        .updateMany({
-          where: {
-            id: candidate.id,
-            latestEvaluationId: null,
-            aiStatus: 'PENDING',
-          },
-          data: { aiStatus: 'FAILED' },
-        })
-        .catch(() =>
-          this.logger.error('Could not mark candidate initialization failure'),
-        );
+      this.logger.warn(`Unexpected error in triggerN8nCvWebhook: ${err.message}`);
     });
 
     return candidate;
@@ -240,42 +230,21 @@ export class RecruitmentService {
     job: { title: string; description: string; requirements: string },
   ) {
     const run = await this.evaluations.start(candidateId);
-    const webhookUrl =
-      process.env.N8N_CV_WEBHOOK || 'http://localhost:5679/webhook/process-cv';
+    const webhookUrl = process.env.N8N_CV_WEBHOOK || 'http://localhost:5679/webhook/process-cv';
     try {
-      await axios.post(
-        webhookUrl,
-        { evaluationId: run.id },
-        {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': process.env.N8N_API_KEY || '',
-          },
-        },
-      );
-    } catch (err) {
-      if (
-        axios.isAxiosError(err) &&
-        (err.code === 'ECONNREFUSED' ||
-          [401, 403, 404].includes(err.response?.status ?? 0))
-      ) {
-        await this.evaluations.failBeforeClaim(run.id, candidateId);
-        return { ...run, status: 'FAILED' };
-      }
+      await axios.post(webhookUrl, { evaluationId: run.id }, {
+        timeout: 10000, headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.N8N_API_KEY || '' },
+      });
+    } catch {
       await this.evaluations.dispatchFailed(run.id);
-      this.logger.warn(
-        `Evaluation ${run.id}: webhook acknowledgement unavailable; watchdog will reconcile`,
-      );
+      this.logger.warn(`Evaluation ${run.id}: webhook acknowledgement unavailable; watchdog will reconcile`);
     }
     return run;
   }
 
   // Legacy callback remains addressable, but must never overwrite versioned evaluations.
   async evaluateCandidate(_id: string, _dto: AiEvaluationDto) {
-    throw new ConflictException(
-      'Use the versioned evaluations/:id/result callback',
-    );
+    throw new ConflictException('Use the versioned evaluations/:id/result callback');
   }
 
   // 11. HR ONLY: Re-evaluate candidate
@@ -289,16 +258,7 @@ export class RecruitmentService {
     }
 
     const run = await this.triggerN8nCvWebhook(candidate.id, candidate.job);
-    if (run.status === 'FAILED')
-      throw new ConflictException(
-        'Không kết nối được WF04. Kiểm tra n8n trước khi chấm lại.',
-      );
-    return {
-      message: 'Đã tiếp nhận yêu cầu đánh giá.',
-      candidateId: id,
-      evaluationId: run.id,
-      aiStatus: 'PENDING',
-    };
+    return { message: 'Đã tiếp nhận yêu cầu đánh giá.', candidateId: id, evaluationId: run.id, aiStatus: 'PENDING' };
   }
 
   // 12. Retrieve candidate CV file path for streaming
@@ -322,66 +282,31 @@ export class RecruitmentService {
   }
 
   async deleteCandidate(id: string) {
-    const removed = await this.prisma.$transaction(async (tx) => {
+    const removed = await this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM candidates WHERE id=${id} FOR UPDATE`;
-      const candidate = await tx.candidate.findUnique({
-        where: { id },
-        include: {
-          evaluations: {
-            select: {
-              status: true,
-              events: { select: { type: true, data: true } },
-            },
-          },
-        },
-      });
+      const candidate = await tx.candidate.findUnique({where:{id},include:{evaluations:{select:{status:true,events:{select:{type:true,data:true}}}}}});
       if (!candidate) throw new NotFoundException('Candidate not found');
-      const processing =
-        candidate.aiStatus === 'PENDING' ||
-        candidate.evaluations.some(
-          (run) =>
-            ['PENDING', 'PROCESSING'].includes(run.status) ||
-            run.events.some((event) => {
-              const data = event.data as Record<string, unknown> | null;
-              return (
-                event.type === 'DELIVERY_REQUESTED' &&
-                ['PENDING', 'PROCESSING', 'UNKNOWN'].includes(
-                  String(data?.status),
-                )
-              );
-            }),
-        );
-      if (processing)
-        throw new ConflictException(
-          'Hồ sơ đang được xử lý hoặc có yêu cầu gửi chưa xác nhận. Vui lòng kiểm tra trạng thái trước khi xóa.',
-        );
-      const shared = await tx.candidate.count({
-        where: { cvUrl: candidate.cvUrl, id: { not: id } },
-      });
-      await tx.candidate.delete({ where: { id } });
-      return { cvUrl: candidate.cvUrl, shared: shared > 0 };
+      const processing = candidate.aiStatus === 'PENDING' || candidate.evaluations.some(run =>
+        ['PENDING','PROCESSING'].includes(run.status) || run.events.some(event => {
+          const data = event.data as Record<string,unknown> | null;
+          return event.type.startsWith('DELIVERY') && ['PENDING','PROCESSING','UNKNOWN'].includes(String(data?.status));
+        }));
+      if (processing) throw new ConflictException('Hồ sơ đang được xử lý hoặc có yêu cầu gửi chưa xác nhận. Vui lòng kiểm tra trạng thái trước khi xóa.');
+      const shared = await tx.candidate.count({where:{cvUrl:candidate.cvUrl,id:{not:id}}});
+      await tx.candidate.delete({where:{id}});
+      return {cvUrl:candidate.cvUrl,shared:shared>0};
     });
     let fileCleanupPending = false;
     if (!removed.shared) {
-      try {
-        await fs.promises.unlink(
-          path.join(
-            process.cwd(),
-            'uploads',
-            'cv',
-            path.basename(removed.cvUrl),
-          ),
-        );
-      } catch (error) {
+      try { await fs.promises.unlink(path.join(process.cwd(),'uploads','cv',path.basename(removed.cvUrl))); }
+      catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           fileCleanupPending = true;
-          this.logger.error(
-            `Candidate ${id} deleted; CV file cleanup requires attention`,
-          );
+          this.logger.error(`Candidate ${id} deleted; CV file cleanup requires attention`);
         }
       }
     }
-    return { success: true, id, fileCleanupPending };
+    return {success:true,id,fileCleanupPending};
   }
 
   // 13. HR & DASHBOARD: Aggregated recruitment & n8n metrics
@@ -399,50 +324,71 @@ export class RecruitmentService {
       }),
     ]);
 
-    const pipeline = {
-      pending: 0,
-      evaluated: 0,
-      interview: 0,
-      talentPool: 0,
-      rejected: 0,
-      failed: 0,
-      review: 0,
-    };
+    let pending = 0;
+    let evaluated = 0;
+    let interview = 0;
+    let talentPool = 0;
+    const rejected = 0;
+    let failed = 0;
     let scoreSum = 0;
     let scoreCount = 0;
 
     for (const c of candidates) {
-      const key = {
-        PENDING: 'pending',
-        EVALUATED: 'evaluated',
-        INTERVIEW: 'interview',
-        TALENT_POOL: 'talentPool',
-        REJECTED: 'rejected',
-        FAILED: 'failed',
-        NEEDS_REVIEW: 'review',
-      } as const;
-      pipeline[key[candidateStage(c)]]++;
+      const parsed = c.parsedSkillsJson as any;
+      let hasMeet = false;
+      let hasPool = false;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (parsed.interviewSchedule && (parsed.interviewSchedule.googleMeetUrl || parsed.interviewSchedule.status === 'SCHEDULED')) {
+          hasMeet = true;
+        }
+        if (parsed.talentPool && parsed.talentPool.tier) {
+          hasPool = true;
+        }
+      }
+
+      if (c.aiStatus === 'PENDING') {
+        pending++;
+      } else if (hasMeet) {
+        interview++;
+      } else if (hasPool) {
+        talentPool++;
+      } else if (c.aiStatus === 'FAILED') {
+        failed++;
+      } else {
+        evaluated++;
+      }
+
       if (c.matchScore !== null && c.matchScore !== undefined) {
         scoreSum += c.matchScore;
         scoreCount++;
       }
     }
 
-    const avgMatchScore =
-      scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 10) / 10 : 0;
+    const avgMatchScore = scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 10) / 10 : 0;
 
     const recentEvaluations = candidates.slice(0, 5).map((c) => {
       const parsed = c.parsedSkillsJson as any;
       let skills: string[] = [];
-      const stage = candidateStage(c);
-      if (Array.isArray(parsed)) skills = parsed;
-      else if (Array.isArray(parsed?.skills)) skills = parsed.skills;
-      const poolTier =
-        stage === 'TALENT_POOL' ? parsed?.talentPool?.tier : undefined;
-      const meetUrl =
-        stage === 'INTERVIEW'
-          ? parsed?.interviewSchedule?.googleMeetUrl
-          : undefined;
+      let stage: 'PENDING' | 'EVALUATED' | 'INTERVIEW' | 'TALENT_POOL' | 'REJECTED' = 'EVALUATED';
+      let poolTier: string | undefined;
+      let meetUrl: string | undefined;
+
+      if (Array.isArray(parsed)) {
+        skills = parsed;
+      } else if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.skills)) skills = parsed.skills;
+        if (parsed.interviewSchedule?.googleMeetUrl || parsed.interviewSchedule?.status === 'SCHEDULED') {
+          stage = 'INTERVIEW';
+          meetUrl = parsed.interviewSchedule.googleMeetUrl;
+        } else if (parsed.talentPool?.tier) {
+          stage = 'TALENT_POOL';
+          poolTier = parsed.talentPool.tier;
+        }
+      }
+
+      if (c.aiStatus === 'PENDING') stage = 'PENDING';
+      if (c.aiStatus === 'FAILED') stage = 'PENDING';
+
       return {
         id: c.id,
         name: c.name,
@@ -459,22 +405,19 @@ export class RecruitmentService {
       };
     });
 
-    const engineHealthy = (await this.automationHealth()).ready;
+    const engineHealthy = await axios.get(`${process.env.N8N_URL || 'http://localhost:5679'}/healthz`, { timeout: 1000 }).then(r => r.status === 200).catch(() => false);
     const agents = [
       {
         id: 'recruitment-agent',
         name: 'AI Recruitment Agent',
         roleTag: 'Tuyển dụng',
-        status: engineHealthy ? ('ONLINE' as const) : ('OFFLINE' as const),
+        status: engineHealthy ? 'ONLINE' as const : 'OFFLINE' as const,
         isLive: engineHealthy,
-        summary:
-          'Tự động bóc tách CV, chấm điểm tương thích bằng Gemini + rubric & lên lịch phỏng vấn.',
+        summary: 'Tự động bóc tách CV, chấm điểm tương thích bằng Gemini + rubric & lên lịch phỏng vấn.',
         workflows: ['WF_04', 'WF_05', 'WF_06'],
         tasksProcessedCount: candidates.length,
         tasksProcessedLabel: `${candidates.length} hồ sơ đã tiếp nhận`,
-        lastActive: candidates[0]?.updatedAt
-          ? candidates[0].updatedAt.toISOString()
-          : new Date().toISOString(),
+        lastActive: candidates[0]?.updatedAt ? candidates[0].updatedAt.toISOString() : new Date().toISOString(),
       },
     ];
 
@@ -483,21 +426,17 @@ export class RecruitmentService {
       openJobs,
       totalCandidates: candidates.length,
       avgMatchScore,
-      pipeline,
+      pipeline: {
+        pending,
+        evaluated,
+        interview,
+        talentPool,
+        rejected,
+        failed,
+      },
       recentEvaluations,
       agents,
     };
-  }
-
-  async automationHealth() {
-    const base =
-      process.env.N8N_URL ||
-      new URL(process.env.N8N_CV_WEBHOOK || 'http://localhost:5679').origin;
-    const ready = await axios
-      .get(base.replace(/\/$/, '') + '/healthz/readiness', { timeout: 2000 })
-      .then((r) => r.status === 200)
-      .catch(() => false);
-    return { ready };
   }
 
   async getRecruitmentStats() {
@@ -505,17 +444,12 @@ export class RecruitmentService {
   }
 
   // 14. Schedule candidate interview & create Google Meet
-  async scheduleInterview(
-    id: string,
-    interviewType: string = 'ONLINE',
-    start?: string,
-    interviewer?: string,
-  ) {
-    return this.evaluations.followup(id, 'INTERVIEW', {
-      interviewType,
-      start,
-      interviewer,
-    });
+  async scheduleInterview(id: string, interviewType: string = 'ONLINE') {
+    return this.evaluations.followup(id, 'INTERVIEW', { interviewType });
+  }
+
+  async scheduleCandidateInterview(candidateId: string, interviewType: string = 'ONLINE') {
+    return this.scheduleInterview(candidateId, interviewType);
   }
 
   // 15. Archive candidate into talent pool & send notification
@@ -528,10 +462,7 @@ export class RecruitmentService {
   }
 
   async rejectCandidate(id: string, scenario = 'CV_SCREENING') {
-    return this.evaluations.followup(id, 'TALENT_POOL', {
-      stage: scenario,
-      decision: 'REJECT',
-    });
+    return this.evaluations.followup(id, 'TALENT_POOL', {stage:scenario,decision:'REJECT'});
   }
 
   // 14. PUBLIC: Handle candidate RSVP response from interview invite email
@@ -544,12 +475,7 @@ export class RecruitmentService {
     }
 
     const normalizedStatus = String(status).toUpperCase();
-    if (
-      !['CONFIRMED', 'RESCHEDULE', 'RESCHEDULE_REQUESTED'].includes(
-        normalizedStatus,
-      )
-    )
-      throw new BadRequestException('Invalid RSVP status');
+    if (!['CONFIRMED', 'RESCHEDULE', 'RESCHEDULE_REQUESTED'].includes(normalizedStatus)) throw new BadRequestException('Invalid RSVP status');
     const isReschedule = normalizedStatus !== 'CONFIRMED';
     const newStatus = isReschedule ? 'RESCHEDULE_REQUESTED' : 'CONFIRMED';
 
@@ -575,27 +501,7 @@ export class RecruitmentService {
     return {
       candidateName: candidate.name,
       status: newStatus,
-      dateTimeFormatted:
-        existingSchedule.dateTimeFormatted || 'Thời gian đã hẹn',
+      dateTimeFormatted: existingSchedule.dateTimeFormatted || 'Thời gian đã hẹn',
     };
   }
-}
-
-export function candidateStage(c: {
-  aiStatus: string;
-  parsedSkillsJson: unknown;
-}) {
-  const data = c.parsedSkillsJson as any;
-  if (data?.rejection?.status === 'REJECTED') return 'REJECTED';
-  const meeting = data?.interviewSchedule;
-  if (
-    meeting?.status !== 'CANCELLED' &&
-    (meeting?.googleMeetUrl || meeting?.status === 'SCHEDULED')
-  )
-    return 'INTERVIEW';
-  if (data?.talentPool?.tier) return 'TALENT_POOL';
-  if (c.aiStatus === 'PENDING') return 'PENDING';
-  if (c.aiStatus === 'FAILED') return 'FAILED';
-  if (data?.evaluation?.status === 'NEEDS_REVIEW') return 'NEEDS_REVIEW';
-  return 'EVALUATED';
 }

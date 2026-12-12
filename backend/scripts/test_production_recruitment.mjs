@@ -39,37 +39,25 @@ try {
  await request(`/recruitment/jobs/${job.id}/rubric/approve`,{method:'POST',body:{requiredSkills:['NodeJS'],weights:{skills:40,projects:30,production:20,discipline:10}},status:201});
  filename=`delivery-test-${randomUUID()}.pdf`;
  await writeFile(join(process.cwd(),'uploads','cv',filename),'%PDF-1.4\nSynthetic delivery fixture\n%%EOF');
- const schedule={interviewType:'ONLINE',start:process.env.TEST_INTERVIEW_START,interviewer:process.env.TEST_INTERVIEWER};
  const candidate=await db.candidate.create({data:{name:'TEST delivery requested by owner',email:recipient,cvUrl:filename,jobId:job.id}});
  await request(`/recruitment/candidates/${candidate.id}/cv`,{auth:false,status:401});
  const cv=await fetch(base+`/recruitment/candidates/${candidate.id}/cv`,{headers:{Authorization:`Bearer ${token}`}});assert.equal(cv.status,200);assert.ok(cv.headers.get('content-type').includes('pdf'));
  const run=await service.start(candidate.id),ctx=await service.claim(run.id);
  // Deliberately deterministic fixture: this does not claim an AI evaluation occurred.
  await service.complete(run.id,{claimToken:ctx.claimToken,status:'DONE',cvHash:ctx.cvHash,modelId:'synthetic-delivery-fixture',extraction:{claims:[{criterion:'skills',skill:'NodeJS',quote:'Developed NodeJS applications.',segmentId:'s1'}],employmentIntervals:[],missingInformation:[]},segments:[{id:'s1',text:'Developed NodeJS applications.'}]});
- await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:schedule,status:409});
+ await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:{interviewType:'ONLINE'},status:409});
  await request(`/recruitment/evaluations/${run.id}/approve`,{method:'POST',body:{},status:201});
  let interview,pool;
  if(process.env.TEST_SKIP_PROVIDER_DELIVERY!=='yes'){
- assert.ok(schedule.interviewer && Date.parse(schedule.start)>Date.now(),'Set TEST_INTERVIEWER and TEST_INTERVIEW_START for live calendar testing');
- await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:schedule,status:201});
+ await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:{interviewType:'ONLINE'},status:201});
  interview=await waitDelivery(run.id,'INTERVIEW');
  assert.ok(interview.metadata.googleCalendarEventId);assert.match(interview.metadata.googleMeetUrl,/^https:\/\/meet\.google\.com\//);assert.equal(interview.metadata.isRealGoogleMeet,true);
- const duplicate=await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:schedule,status:201});assert.equal(duplicate.delivery.data.status,'SENT');
- await request(`/recruitment/candidates/${candidate.id}/talent-pool`,{method:'POST',body:{scenario:'CV_SCREENING'},status:409});
- // WF06 must be tested on a separate application with no pending interview.
- const feedbackJob=await db.jobPost.create({data:{title:'[TEST] WF06',description:'Disposable feedback fixture',requirements:'NodeJS'}});
- try {
-  const target=await db.candidate.create({data:{name:'TEST feedback',email:recipient,cvUrl:filename,jobId:feedbackJob.id}});
-  const next=await service.start(target.id),claim=await service.claim(next.id);
-  await service.complete(next.id,{claimToken:claim.claimToken,status:'DONE',cvHash:claim.cvHash,modelId:'synthetic-delivery-fixture',extraction:{claims:[{criterion:'skills',skill:'NodeJS',quote:'Developed NodeJS applications.',segmentId:'s1'}],employmentIntervals:[],missingInformation:[]},segments:[{id:'s1',text:'Developed NodeJS applications.'}]});
-  await request(`/recruitment/evaluations/${next.id}/approve`,{method:'POST',body:{},status:201});
-  await request(`/recruitment/candidates/${target.id}/talent-pool`,{method:'POST',body:{scenario:'CV_SCREENING'},status:201});
-  pool=await waitDelivery(next.id,'TALENT_POOL');
-  assert.ok((await db.candidate.findUniqueOrThrow({where:{id:target.id}})).parsedSkillsJson.talentPool);
- } finally {await db.jobPost.delete({where:{id:feedbackJob.id}});}
+ const duplicate=await request(`/recruitment/candidates/${candidate.id}/schedule-interview`,{method:'POST',body:{interviewType:'ONLINE'},status:201});assert.equal(duplicate.delivery.data.status,'SENT');
+ await request(`/recruitment/candidates/${candidate.id}/talent-pool`,{method:'POST',body:{scenario:'CV_SCREENING'},status:201});
+ pool=await waitDelivery(run.id,'TALENT_POOL');
  const saved=await db.candidate.findUniqueOrThrow({where:{id:candidate.id}});
  assert.equal(saved.parsedSkillsJson.interviewSchedule.googleCalendarEventId,interview.metadata.googleCalendarEventId);
- assert.ok(!saved.parsedSkillsJson.talentPool);assert.equal((await service.claimDelivery(run.id,'INTERVIEW',duplicate.delivery.data.attemptId)).claimed,false);
+ assert.ok(saved.parsedSkillsJson.talentPool);assert.equal((await service.claimDelivery(run.id,'INTERVIEW')).claimed,false);
  const history=await request(`/recruitment/candidates/${candidate.id}/evaluations`);assert.ok(history[0].events.some(e=>e.type.startsWith('DELIVERY')));assert.equal('claimToken' in history[0],false);
  }
  const rsvpToken=signAction(candidate.id,run.id,'rsvp'),cxToken=signAction(candidate.id,run.id,'cx');
