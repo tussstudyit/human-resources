@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Mail, Phone, MapPin, ShieldCheck, Heart } from 'lucide-react';
+import { Mail, Phone, MapPin, Heart } from 'lucide-react';
 
 export interface FooterProps {
   onSelectSkill?: (skill: string) => void;
@@ -75,13 +75,7 @@ export const Footer: React.FC<FooterProps> = ({
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                 <span className="leading-snug">
-                  <strong>Trụ sở chính TP.HCM:</strong> Tầng 12A, Tòa nhà AP Tower, 518B Điện Biên Phủ, P. 21, Q. Bình Thạnh, TP.HCM
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                <span className="leading-snug">
-                  <strong>Chi nhánh Hà Nội:</strong> Tầng 7, Tòa nhà Diamond Flower, 48 Lê Văn Lương, Q. Thanh Xuân, Hà Nội
+                  <strong>Địa chỉ:</strong> 470 Trần Đại Nghĩa, Đà Nẵng
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -90,7 +84,7 @@ export const Footer: React.FC<FooterProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-red-500 shrink-0" />
-                <span>Email: contact@upcareer.vn</span>
+                <span>Email: upcareercvresources@gmail.com</span>
               </div>
             </div>
           </div>
@@ -170,13 +164,6 @@ export const Footer: React.FC<FooterProps> = ({
               <li><span className="text-slate-400">Giải quyết tranh chấp</span></li>
               <li><span className="text-slate-400">Liên hệ hợp tác truyền thông</span></li>
             </ul>
-
-            <div className="pt-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-[11px] text-emerald-400 font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Đã đăng ký Bộ Công Thương</span>
-              </div>
-            </div>
           </div>
 
         </div>
