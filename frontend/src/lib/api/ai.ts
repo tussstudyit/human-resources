@@ -2,7 +2,7 @@ import { api } from '@/lib/api';
 
 export interface RecommendedOpenModel {
   id: string;
-  ollamaTag: string;
+  ollamaTag?: string;
   role: 'LLM' | 'EMBEDDING' | 'RERANKER';
   license: 'Apache 2.0' | 'MIT';
   vectorDimension?: number;

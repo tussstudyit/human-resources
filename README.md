@@ -1,6 +1,6 @@
 # 🚀 UpCareer — Hệ Thống Quản Trị Nhân Sự Thông Minh (Local LLM, LangChain RAG & AI Automation Bán Tự Động)
 
-> **Kiến trúc AI Nội Bộ (Zero External API Key):** Vận hành 100% bằng mô hình ngôn ngữ lớn mã nguồn mở tự chủ (**Ollama `qwen2.5:3b` + `nomic-embed-text`**), kết hợp **LangChain Knowledge Base & FAQ (RAG Vector 768 chiều trên PostgreSQL)**, **12 Workflows tự động hóa n8n** và cơ chế **Duyệt Bán Tự Động (Human-in-the-loop)** trước khi thực thi ra bên ngoài.
+> **Kiến trúc AI Nội Bộ (Zero External API Key):** Vận hành bằng Ollama (`qwen2.5:3b` trên workstation GPU hoặc `qwen2.5:1.5b` trên VPS CPU) + `nomic-embed-text`, kết hợp **LangChain Knowledge Base & FAQ (RAG Vector 768 chiều trên PostgreSQL)**, **12 Workflows tự động hóa n8n** và cơ chế **Duyệt Bán Tự Động (Human-in-the-loop)** trước khi thực thi ra bên ngoài.
 
 ---
 
@@ -8,7 +8,8 @@
 
 1. **Loại bỏ 100% API Key AI bên ngoài (Self-Hosted Local LLM):**
    - Toàn bộ suy luận ngôn ngữ, trích xuất bằng chứng CV theo JSON Schema và phân tích cảm xúc nhân sự chạy trực tiếp trên **Ollama Server nội bộ** (`http://localhost:11434`) với 2 mô hình:
-     - **`qwen2.5:3b`**: Suy luận tiếng Việt tự nhiên, ép kiểu JSON nghiêm ngặt, tối ưu tốc độ trên cả GPU rời (RTX 3050 6GB) lẫn CPU VPS.
+     - **`qwen2.5:3b`**: Model mặc định cho workstation có RTX 3050 6GB. VPS Eco 3 (2 vCPU / 4 GB RAM) dùng `qwen2.5:1.5b` để dành RAM cho Backend, PostgreSQL và n8n.
+     - **`qwen3:4b-instruct-2507-q4_K_M`**: Ứng viên local đã qua 4 smoke tasks; chưa thay mặc định vì bộ holdout còn nhỏ.
      - **`nomic-embed-text`**: Nhúng văn bản thành vector **768 chiều** phục vụ tìm kiếm ngữ nghĩa RAG.
 2. **Kho Tri Thức & Hỏi Đáp AI — Knowledge Base & FAQ (`LangChain RAG`):**
    - Tích hợp `@langchain/ollama`, `@langchain/textsplitters`, `@langchain/core` ngay trong NestJS Backend (`backend/src/ai/`).
@@ -42,7 +43,7 @@ flowchart TD
     end
 
     subgraph LLM["Self-Hosted AI Engine (Port 11434)"]
-        OLLAMA["Ollama Server (qwen2.5:3b + nomic-embed-text)"]
+        OLLAMA["Ollama (qwen2.5:3b local / qwen2.5:1.5b VPS + nomic-embed-text)"]
     end
 
     subgraph N8N["HR n8n Automation Engine (Port 5679 - 12 Workflows)"]
@@ -104,10 +105,16 @@ cd frontend && npm test -- --run && npm run build
 
 ## ☁️ Triển Khai Lên VPS Khi Nhóm Gia Hạn Server Mới
 
+VPS Cloud VPS Eco 3 hiện có **2 vCPU, 4 GB RAM và 50 GB SSD**, chạy AI trên CPU. Script triển khai dùng `qwen2.5:1.5b` + `nomic-embed-text`, giới hạn một model và một request song song, đồng thời tạo swap 4 GB nếu máy chưa có. Ollama chỉ bind vào Docker bridge gateway để Backend trên host và n8n trong Docker gọi được; không bind lên IP public của VPS.
+
 Hệ thống đã tách sẵn `docker-compose.prod.yml` (chỉ bind cổng quản trị vào `127.0.0.1` qua Nginx Reverse Proxy) và script tự động hóa trọn gói:
 
 ```bash
 ./deploy/deploy_vps_local_llm.sh root@<IP_VPS_MOI>
 ```
+
+Fine-tuning QLoRA nên chạy trên workstation RTX 3050 hoặc GPU cloud; VPS Eco 3 chỉ phục vụ inference. Chỉ chuyển model đã lượng tử hóa lên VPS sau khi kiểm tra kết quả và dung lượng đĩa.
+
+Trước khi chạy script, tạo và cấu hình `backend/.env` trực tiếp trên VPS; script không rsync file secrets. Xem [cấu hình VPS Eco 3](docs/VPS_ECO3_AI_CONFIGURATION.md).
 
 Xem đặc tả chi tiết từng node của 12 luồng tự động hóa tại **[n8n/README_12_WORKFLOWS.md](n8n/README_12_WORKFLOWS.md)** và cơ chế chấm điểm CV có bằng chứng tại **[docs/HYBRID_RECRUITMENT.md](docs/HYBRID_RECRUITMENT.md)**.

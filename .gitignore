@@ -48,3 +48,9 @@ test_e2e_suite.sh
 
 # Local service PID files
 .local-run/
+
+# Local model training artifacts (do not commit weights/checkpoints)
+training/output/
+training/.venv/
+training/**/__pycache__/
+unsloth_compiled_cache/

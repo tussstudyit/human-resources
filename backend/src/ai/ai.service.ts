@@ -27,7 +27,7 @@ export interface CitationItem {
 
 export interface RecommendedOpenModel {
   id: string;
-  ollamaTag: string;
+  ollamaTag?: string;
   role: 'LLM' | 'EMBEDDING' | 'RERANKER';
   license: 'Apache 2.0' | 'MIT';
   vectorDimension?: number;
@@ -39,12 +39,12 @@ export interface RecommendedOpenModel {
 export const RECOMMENDED_OPEN_MODELS: RecommendedOpenModel[] = [
   {
     id: 'Qwen3-4B',
-    ollamaTag: 'qwen3:4b',
+    ollamaTag: 'qwen3:4b-instruct-2507-q4_K_M',
     role: 'LLM',
     license: 'Apache 2.0',
     sizeHint: '~2.5 GB (Q4_K_M)',
     fitFor: 'Thay thế qwen2.5:3b cho hỏi đáp RAG, tóm tắt và trích xuất CV JSON (100+ ngôn ngữ)',
-    notes: 'Rất phù hợp máy Local RTX 3050 6GB; AiService đã hỗ trợ tự lọc thẻ <think> của Qwen3.',
+    notes: 'Bản Instruct-2507 non-thinking đã qua 4 smoke tasks trên RTX 3050 6GB; cần holdout lớn hơn trước production.',
   },
   {
     id: 'Phi-4-mini-instruct',
@@ -67,7 +67,7 @@ export const RECOMMENDED_OPEN_MODELS: RecommendedOpenModel[] = [
   },
   {
     id: 'multilingual-e5-base',
-    ollamaTag: 'multilingual-e5-base',
+    ollamaTag: 'yxchia/multilingual-e5-base',
     role: 'EMBEDDING',
     license: 'MIT',
     vectorDimension: 768,
@@ -77,12 +77,11 @@ export const RECOMMENDED_OPEN_MODELS: RecommendedOpenModel[] = [
   },
   {
     id: 'BGE-reranker-v2-m3',
-    ollamaTag: 'bge-reranker-v2-m3',
     role: 'RERANKER',
     license: 'Apache 2.0',
     sizeHint: '~1.1 GB (Đa ngôn ngữ)',
     fitFor: 'Lọc và xếp hạng lại top-k đoạn KB sau truy xuất để trích dẫn đúng chính sách nhất',
-    notes: 'Có sẵn Built-in Hybrid Vietnamese Reranker trong AiService + hỗ trợ móc nối RERANKER_URL khi cần.',
+    notes: 'AiService có Hybrid Vietnamese Reranker tích hợp; BGE-reranker-v2-m3 cần service CrossEncoder riêng qua RERANKER_URL.',
   },
 ];
 

@@ -1251,7 +1251,7 @@ export default function KnowledgeBasePage() {
                   Danh Mục 5 Mô Hình Mã Nguồn Mở Khuyến Nghị Cho UpCareer (Apache 2.0 / MIT)
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Tất cả đều hỗ trợ chạy Local qua Ollama (không dùng API key bên thứ 3). Đổi model bằng biến{' '}
+                  LLM và embedding chạy local qua Ollama; reranker dùng Hybrid tích hợp hoặc service riêng. Đổi model bằng biến{' '}
                   <code className="font-mono">OLLAMA_LLM_MODEL</code> / <code className="font-mono">OLLAMA_EMBED_MODEL</code> và chạy Reindex khi đổi embedding.
                 </p>
               </div>
@@ -1277,9 +1277,15 @@ export default function KnowledgeBasePage() {
                     <p className="text-[11px] text-slate-500 leading-relaxed">{m.notes}</p>
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
                       <span>Kích thước: {m.sizeHint}</span>
-                      <code className="bg-slate-900 text-emerald-300 px-2 py-0.5 rounded">
-                        ollama pull {m.ollamaTag}
-                      </code>
+                      {m.ollamaTag ? (
+                        <code className="bg-slate-900 text-emerald-300 px-2 py-0.5 rounded">
+                          ollama pull {m.ollamaTag}
+                        </code>
+                      ) : (
+                        <code className="bg-slate-900 text-emerald-300 px-2 py-0.5 rounded">
+                          RERANKER_URL / Hybrid tích hợp
+                        </code>
+                      )}
                     </div>
                   </div>
                 ))}
