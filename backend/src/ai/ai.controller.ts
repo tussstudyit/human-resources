@@ -10,8 +10,12 @@ import {
   Query,
   Req,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
   UseGuards,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -86,6 +90,23 @@ export class AiController {
   @Roles(Role.HR, Role.MANAGER)
   createDocument(@Req() req: any, @Body() body: any) {
     return this.aiService.createDocument(body, req.user?.email);
+  }
+
+  @Post('kb/upload')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  uploadDocument(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() req: any,
+    @Body() body: any,
+  ) {
+    return this.aiService.createDocumentFromUpload(file, body, req.user?.email);
   }
 
   @Patch('kb/documents/:id')

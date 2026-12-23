@@ -86,6 +86,7 @@ export default function KnowledgeBasePage() {
   // HR Document Modal / Form state
   const [showDocForm, setShowDocForm] = useState(false);
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [selectedDocFile, setSelectedDocFile] = useState<File | null>(null);
   const [docForm, setDocForm] = useState({
     sourceCode: '',
     title: '',
@@ -150,7 +151,7 @@ export default function KnowledgeBasePage() {
       await loadAll();
       setNotice({
         type: 'success',
-        text: `Huấn luyện & đồng bộ Vector LangChain hoàn tất: ${res.documentsIndexed} tài liệu -> ${res.chunksCreated} đoạn vector (768 chiều) & ${res.faqsEmbedded} FAQ trong ${(res.durationMs / 1000).toFixed(1)}s!`,
+        text: `Huấn luyện & đồng bộ Vector LangChain hoàn tất: ${res.documentsIndexed} tài liệu -> ${res.chunksCreated} đoạn vector & ${res.faqsEmbedded} FAQ trong ${(res.durationMs / 1000).toFixed(1)}s!`,
       });
     } catch (err: any) {
       setNotice({
@@ -177,6 +178,17 @@ export default function KnowledgeBasePage() {
           type: 'success',
           text: 'Đã cập nhật tài liệu quy chế & tự động nhúng lại Vector LangChain!',
         });
+      } else if (selectedDocFile) {
+        await aiApi.uploadDocument(selectedDocFile, {
+          sourceCode: docForm.sourceCode,
+          title: docForm.title,
+          category: docForm.category,
+          audience: docForm.audience,
+        });
+        setNotice({
+          type: 'success',
+          text: `Đã trích xuất ${selectedDocFile.name}, lưu tài liệu và tạo vector RAG.`,
+        });
       } else {
         await aiApi.createDocument(docForm);
         setNotice({
@@ -186,6 +198,7 @@ export default function KnowledgeBasePage() {
       }
       setShowDocForm(false);
       setEditingDocId(null);
+      setSelectedDocFile(null);
       setDocForm({
         sourceCode: '',
         title: '',
@@ -641,20 +654,54 @@ export default function KnowledgeBasePage() {
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!selectedDocFile}
                   value={docForm.title}
                   onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
                   placeholder="Ví dụ: Chính sách Thưởng Dự Án & Phụ Cấp Chứng Chỉ AI 2026"
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               </div>
+              {!editingDocId && (
+                <div className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-4">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Hoặc tải tài liệu PDF, TXT, Markdown
+                  </label>
+                  <input
+                    key={selectedDocFile?.name || 'empty-upload'}
+                    type="file"
+                    accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] || null;
+                      if (file && file.size > 10 * 1024 * 1024) {
+                        setSelectedDocFile(null);
+                        setNotice({ type: 'error', text: 'Tệp tải lên không được vượt quá 10 MB.' });
+                        return;
+                      }
+                      setSelectedDocFile(file);
+                      if (file && !docForm.title.trim()) {
+                        const fileTitle = file.name.replace(/\.[^.]+$/, '');
+                        setDocForm((current) => ({ ...current, title: fileTitle }));
+                      }
+                    }}
+                    className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-indigo-700"
+                  />
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Tối đa 10 MB. PDF cần có lớp văn bản; PDF scan chưa được OCR sẽ báo không có nội dung.
+                  </p>
+                  {selectedDocFile && (
+                    <p className="mt-1 text-xs font-semibold text-indigo-700">
+                      Đang chọn: {selectedDocFile.name}
+                    </p>
+                  )}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Nội dung chi tiết (LangChain sẽ tự cắt nhỏ Chunk & nhúng Vector 768 chiều) *
+                  Nội dung chi tiết (LangChain sẽ tự cắt nhỏ Chunk & nhúng Vector) *
                 </label>
                 <textarea
                   rows={6}
-                  required
+                  required={!selectedDocFile}
                   value={docForm.content}
                   onChange={(e) => setDocForm({ ...docForm, content: e.target.value })}
                   placeholder="Nhập toàn văn quy định, điều khoản, mức hỗ trợ cụ thể..."
@@ -667,6 +714,7 @@ export default function KnowledgeBasePage() {
                   onClick={() => {
                     setShowDocForm(false);
                     setEditingDocId(null);
+                    setSelectedDocFile(null);
                   }}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
@@ -676,7 +724,7 @@ export default function KnowledgeBasePage() {
                   type="submit"
                   className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
                 >
-                  Lưu & Nhúng Vector Ngay
+                  {selectedDocFile ? 'Tải file & Nhúng Vector' : 'Lưu & Nhúng Vector Ngay'}
                 </button>
               </div>
             </form>

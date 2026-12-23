@@ -23,7 +23,8 @@ import {
   Compass,
   Heart,
   UserCheck,
-  BookOpen
+  BookOpen,
+  Fingerprint,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { SalaryCalculatorModal } from './SalaryCalculatorModal';
@@ -184,11 +185,11 @@ export const Header: React.FC<HeaderProps> = ({
     return getRoleBadgeInfo(role).badgeClass;
   };
 
-  const isHRPage = ['/dashboard', '/recruitment', '/performance'].some(
+  const isHRPage = ['/dashboard', '/recruitment', '/performance', '/attendance'].some(
     p => pathname === p || pathname.startsWith(p + '/')
   );
 
-  const isEmployeePage = ['/onboarding', '/training', '/engagement', '/bieu-mau-danh-gia-360'].some(
+  const isEmployeePage = ['/onboarding', '/training', '/engagement', '/attendance', '/bieu-mau-danh-gia-360'].some(
     p => pathname === p || pathname.startsWith(p + '/')
   );
 
@@ -286,6 +287,16 @@ export const Header: React.FC<HeaderProps> = ({
                         <span className="leading-tight">Quản Trị Hiệu Suất 360°</span>
                       </Link>
                       <Link
+                        href="/attendance"
+                        onClick={() => setHrDropdownOpen(false)}
+                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
+                          pathname === '/attendance' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        <Fingerprint className="w-4 h-4 text-slate-400" />
+                        <span className="leading-tight">Chấm Công AI</span>
+                      </Link>
+                      <Link
                         href="/training"
                         onClick={() => setHrDropdownOpen(false)}
                         className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
@@ -352,6 +363,16 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <Compass className="w-4 h-4 text-slate-400" />
                         <span className="leading-tight">Nhiệm Vụ Hội Nhập Của Tôi</span>
+                      </Link>
+                      <Link
+                        href="/attendance"
+                        onClick={() => setHrDropdownOpen(false)}
+                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
+                          pathname === '/attendance' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        <Fingerprint className="w-4 h-4 text-slate-400" />
+                        <span className="leading-tight">Chấm Công AI</span>
                       </Link>
                       <Link
                         href="/training"
@@ -764,6 +785,15 @@ export const Header: React.FC<HeaderProps> = ({
                 </Link>
 
                 <Link
+                  href="/attendance"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+                >
+                  <Fingerprint className="w-4 h-4 text-slate-500" />
+                  Chấm Công AI
+                </Link>
+
+                <Link
                   href="/training"
                   onClick={() => setMobileMenuOpen(false)}
                   className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
@@ -790,6 +820,15 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Compass className="w-4 h-4 text-slate-500" />
                   Nhiệm Vụ Hội Nhập Của Tôi
+                </Link>
+
+                <Link
+                  href="/attendance"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+                >
+                  <Fingerprint className="w-4 h-4 text-slate-500" />
+                  Chấm Công AI
                 </Link>
 
                 <Link

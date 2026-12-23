@@ -137,6 +137,27 @@ describe('DashboardPage - Chức Năng Bảng Điều Khiển Quản Lý', () =>
       if (url === '/recruitment/stats') {
         return { data: mockRecruitmentStats };
       }
+      if (url === '/ai/status') {
+        return {
+          data: {
+            engine: 'Self-Hosted Ollama + LangChain RAG',
+            externalApiKeysUsed: false,
+            ollamaHealthy: true,
+            ollamaBaseUrl: 'http://localhost:11434',
+            llmModel: 'qwen2.5:3b',
+            embedModel: 'nomic-embed-text',
+            availableModels: ['qwen2.5:3b', 'nomic-embed-text'],
+            knowledgeBase: {
+              documents: 6,
+              vectorChunks: 24,
+              faqs: 9,
+              embeddingDimension: 768,
+            },
+            pendingApprovals: 2,
+            ragMetrics: { completedRequests: 8, averageLatencyMs: 210 },
+          },
+        };
+      }
       return { data: [] };
     });
   });
@@ -222,7 +243,7 @@ describe('DashboardPage - Chức Năng Bảng Điều Khiển Quản Lý', () =>
       // 3 nhân sự
       expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
       // 2 phòng ban
-      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.getAllByText('2').length).toBeGreaterThanOrEqual(1);
       // 5 Agents
       expect(screen.getByText('5 Agents')).toBeInTheDocument();
     });

@@ -10,6 +10,8 @@ import { ChatOllama, OllamaEmbeddings } from '@langchain/ollama';
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import axios from 'axios';
+import { extname } from 'node:path';
+import { PDFParse } from 'pdf-parse';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { INITIAL_FAQS, INITIAL_KNOWLEDGE_DOCS } from './ai.seed.js';
 
@@ -37,6 +39,8 @@ export class AiService implements OnModuleInit {
   private readonly jsonModel: ChatOllama;
   private readonly embeddings: OllamaEmbeddings;
   private readonly splitter: RecursiveCharacterTextSplitter;
+  private ragRequestCount = 0;
+  private ragLatencyTotalMs = 0;
 
   constructor(private readonly prisma: PrismaService) {
     this.chatModel = new ChatOllama({
@@ -91,6 +95,11 @@ export class AiService implements OnModuleInit {
     }
     const denom = Math.sqrt(normA) * Math.sqrt(normB);
     return denom > 0 ? dot / denom : 0;
+  }
+
+  private recordRagLatency(latencyMs: number) {
+    this.ragRequestCount += 1;
+    this.ragLatencyTotalMs += latencyMs;
   }
 
   private async safeEmbedQuery(text: string): Promise<number[]> {
@@ -325,6 +334,12 @@ export class AiService implements OnModuleInit {
         embeddingDimension: sampleChunk?.embedding?.length || 768,
       },
       pendingApprovals: pendingProposals,
+      ragMetrics: {
+        completedRequests: this.ragRequestCount,
+        averageLatencyMs: this.ragRequestCount
+          ? Math.round(this.ragLatencyTotalMs / this.ragRequestCount)
+          : null,
+      },
     };
   }
 
@@ -429,7 +444,7 @@ export class AiService implements OnModuleInit {
 
   async createDocument(
     dto: {
-      sourceCode: string;
+      sourceCode?: string;
       title: string;
       category: string;
       audience?: string;
@@ -463,6 +478,101 @@ export class AiService implements OnModuleInit {
 
     await this.indexSingleDocument(doc.id);
     return this.prisma.knowledgeDocument.findUnique({ where: { id: doc.id } });
+  }
+
+  async createDocumentFromUpload(
+    file:
+      | {
+          originalname: string;
+          buffer: Buffer;
+          size: number;
+        }
+      | undefined,
+    dto: {
+      sourceCode?: string;
+      title?: string;
+      category?: string;
+      audience?: string;
+    },
+    createdBy?: string,
+  ) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Vui lòng chọn tệp cần nạp vào Kho tri thức');
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      throw new BadRequestException('Tệp tải lên không được vượt quá 10 MB');
+    }
+
+    const originalName = file.originalname.replace(/\\/g, '/').split('/').pop() || '';
+    const extension = extname(originalName).toLowerCase();
+    if (!['.pdf', '.txt', '.md'].includes(extension)) {
+      throw new BadRequestException('Chỉ hỗ trợ tệp PDF, TXT hoặc Markdown');
+    }
+
+    let content = '';
+    if (extension === '.pdf') {
+      const header = file.buffer.subarray(0, 1024);
+      if (!header.includes(Buffer.from('%PDF-'))) {
+        throw new BadRequestException('Tệp tải lên không có định dạng PDF hợp lệ');
+      }
+
+      const parser = new PDFParse({ data: file.buffer });
+      try {
+        content = (await parser.getText()).text;
+      } catch {
+        throw new BadRequestException('Không đọc được nội dung PDF này');
+      } finally {
+        await parser.destroy();
+      }
+    } else {
+      try {
+        content = new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
+      } catch {
+        throw new BadRequestException('Tệp TXT/Markdown phải được mã hóa UTF-8');
+      }
+    }
+
+    content = content.replace(/^\uFEFF/, '').trim();
+    if (!content) {
+      throw new BadRequestException(
+        'Không tìm thấy văn bản trong tệp; PDF scan cần OCR trước khi nạp',
+      );
+    }
+    if (content.length > 2_000_000) {
+      throw new BadRequestException('Nội dung sau khi trích xuất vượt giới hạn 2 triệu ký tự');
+    }
+
+    const title = dto.title?.trim() || originalName.slice(0, -extension.length).trim();
+    const categories = new Set([
+      'BENEFITS',
+      'ONBOARDING',
+      'TRAINING_MATRIX',
+      'TRAINING',
+      'PERFORMANCE',
+      'POLICY',
+      'RECRUITMENT_PUBLIC',
+      'GENERAL',
+    ]);
+    const audiences = new Set(['PUBLIC', 'INTERNAL', 'HR_ONLY']);
+    const category = dto.category || 'POLICY';
+    const audience = dto.audience || 'INTERNAL';
+    if (!categories.has(category)) {
+      throw new BadRequestException('Danh mục tài liệu không hợp lệ');
+    }
+    if (!audiences.has(audience)) {
+      throw new BadRequestException('Phạm vi truy cập tài liệu không hợp lệ');
+    }
+
+    return this.createDocument(
+      {
+        sourceCode: dto.sourceCode,
+        title,
+        category,
+        audience,
+        content,
+      },
+      createdBy,
+    );
   }
 
   async updateDocument(
@@ -755,6 +865,8 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         typeof response.content === 'string'
           ? response.content.trim()
           : JSON.stringify(response.content);
+      const latencyMs = Date.now() - start;
+      this.recordRagLatency(latencyMs);
 
       return {
         answer,
@@ -763,12 +875,14 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         model: this.llmModel,
         embedModel: this.embedModel,
         roleScope: role,
-        latencyMs: Date.now() - start,
+        latencyMs,
       };
     } catch (err: any) {
       this.logger.warn(`Local LLM fallback kích hoạt: ${err?.message}`);
       const topFaq = retrieved.matchedFaqs[0];
       const topCite = retrieved.citations[0];
+      const latencyMs = Date.now() - start;
+      this.recordRagLatency(latencyMs);
       return {
         answer: topFaq
           ? `${topFaq.answer}${topCite ? ` [Nguồn: ${topCite.sourceCode}]` : ''}`
@@ -780,7 +894,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         model: `${this.llmModel} (RAG Direct Fallback)`,
         embedModel: this.embedModel,
         roleScope: role,
-        latencyMs: Date.now() - start,
+        latencyMs,
       };
     }
   }

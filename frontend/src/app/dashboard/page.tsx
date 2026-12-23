@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
 import { api } from '@/lib/api';
+import { aiApi, type AiEngineStatus } from '@/lib/api/ai';
 import {
   Users,
   Briefcase,
@@ -33,6 +34,10 @@ import {
   UserPlus,
   GraduationCap,
   Lock,
+  Cpu,
+  Database,
+  HelpCircle,
+  RefreshCw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { RecruitmentDashboardStats } from '@/types/recruitment';
@@ -67,11 +72,24 @@ export default function DashboardPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [recruitmentStats, setRecruitmentStats] = useState<RecruitmentDashboardStats | null>(null);
+  const [aiEngineStatus, setAiEngineStatus] = useState<AiEngineStatus | null>(null);
+  const [aiStatusLoading, setAiStatusLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
   const [activeBottomView, setActiveBottomView] = useState<'ALL' | 'EMPLOYEES' | 'DEPARTMENTS'>('ALL');
   const [employeePage, setEmployeePage] = useState(1);
   const EMPLOYEES_PER_PAGE = 8;
+
+  const refreshAiStatus = useCallback(async () => {
+    setAiStatusLoading(true);
+    try {
+      setAiEngineStatus(await aiApi.getStatus());
+    } catch (error) {
+      console.warn('Lỗi tải trạng thái Local LLM & RAG:', error);
+    } finally {
+      setAiStatusLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     setEmployeePage(1);
@@ -89,6 +107,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
+      void refreshAiStatus();
       api
         .get('/departments')
         .then((res) => setDepartments(res.data))
@@ -104,7 +123,7 @@ export default function DashboardPage() {
         .then((res) => setRecruitmentStats(res.data))
         .catch((err) => console.error('Lỗi tải recruitment stats:', err));
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshAiStatus]);
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
@@ -466,6 +485,96 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
+
+          <section
+            aria-label="Giám sát Local LLM và RAG"
+            className="rounded-[12px] border border-indigo-200 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)]"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <Cpu className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                  Giám sát Local LLM & RAG
+                </h2>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {aiEngineStatus?.llmModel || 'Đang tải model...'}
+                  {aiEngineStatus?.embedModel ? ` · Embedding: ${aiEngineStatus.embedModel}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+                    aiEngineStatus?.ollamaHealthy
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-amber-200 bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {aiEngineStatus?.ollamaHealthy ? 'OLLAMA ONLINE' : 'OLLAMA CHƯA KẾT NỐI'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refreshAiStatus()}
+                  disabled={aiStatusLoading}
+                  aria-label="Làm mới trạng thái Local LLM và RAG"
+                  className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${aiStatusLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
+                  <Database className="h-3.5 w-3.5" /> Tài liệu
+                </p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.knowledgeBase.documents ?? '—'}
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
+                  <Layers className="h-3.5 w-3.5" /> Vector chunks
+                </p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.knowledgeBase.vectorChunks ?? '—'}
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
+                  <HelpCircle className="h-3.5 w-3.5" /> FAQ
+                </p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.knowledgeBase.faqs ?? '—'}
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Chờ HR duyệt</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.pendingApprovals ?? '—'}
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
+                  <Clock className="h-3.5 w-3.5" /> RAG trung bình
+                </p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.ragMetrics.averageLatencyMs == null
+                    ? '—'
+                    : `${aiEngineStatus.ragMetrics.averageLatencyMs} ms`}
+                </p>
+                <p className="text-[9px] text-slate-500">
+                  {aiEngineStatus?.ragMetrics.completedRequests ?? 0} lượt từ khi backend khởi động
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Vector dimension</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">
+                  {aiEngineStatus?.knowledgeBase.embeddingDimension ?? '—'}d
+                </p>
+              </div>
+            </div>
+          </section>
 
           {/* AI Agents Squad Grid (5 Agents System) */}
           <div id="ai-agents-squad" className="bg-white rounded-[12px] p-6 border border-[#ebebeb] shadow-[0px_1px_1px_rgba(0,0,0,0.04)]">

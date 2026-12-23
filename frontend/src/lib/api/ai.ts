@@ -15,6 +15,10 @@ export interface AiEngineStatus {
     embeddingDimension: number;
   };
   pendingApprovals: number;
+  ragMetrics: {
+    completedRequests: number;
+    averageLatencyMs: number | null;
+  };
 }
 
 export interface KnowledgeDocItem {
@@ -102,6 +106,23 @@ export const aiApi = {
     audience: string;
     content: string;
   }) => api.post<KnowledgeDocItem>('/ai/kb/documents', data).then((r) => r.data),
+  uploadDocument: (
+    file: File,
+    metadata: {
+      sourceCode?: string;
+      title?: string;
+      category: string;
+      audience: string;
+    },
+  ) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('sourceCode', metadata.sourceCode || '');
+    formData.append('title', metadata.title || '');
+    formData.append('category', metadata.category);
+    formData.append('audience', metadata.audience);
+    return api.post<KnowledgeDocItem>('/ai/kb/upload', formData).then((r) => r.data);
+  },
   updateDocument: (id: string, data: Partial<KnowledgeDocItem>) =>
     api.patch<KnowledgeDocItem>(`/ai/kb/documents/${id}`, data).then((r) => r.data),
   deleteDocument: (id: string) =>
