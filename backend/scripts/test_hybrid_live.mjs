@@ -35,11 +35,19 @@ try {
  let started;const acceptanceDeadline=Date.now()+10000;
  while(Date.now()<acceptanceDeadline){const c=await db.candidate.findUniqueOrThrow({where:{id:candidate.id}});if(c.latestEvaluationId){started={id:c.latestEvaluationId};break;}await new Promise(r=>setTimeout(r,100));}
  assert.ok(started,'Application must create a versioned evaluation');
+ const track=await fetch(api+'/recruitment/applications/'+candidate.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:candidate.trackingToken})});
+ assert.equal(track.status,201);
+ const publicStatus=await track.json();
+ assert.ok(publicStatus.title&&!('matchScore' in publicStatus)&&!('email' in publicStatus));
  const result=await waitRun(started);
  console.log('PASS: live auth guard, input rejection, public PDF upload and configured backend dispatcher');
  if(ai) {
   const rubric=await service.rubric(job.id);assert.equal(rubric.approved,null);assert.equal(rubric.source,'AUTOMATIC');assert.ok(result.rubricId);
   const report=result.report;
+  const timeline=await service.timeline(candidate.id);
+  const steps=timeline.events.map(event=>event.data.step);
+  console.log('WF04 steps',steps);
+  assert.deepEqual(steps.filter(s=>s!=='REPAIR'),['PDF','JD','EXTRACT','VERIFY','FEEDBACK']);
   console.log(JSON.stringify({liveAI:{status:result.status,errorCode:result.errorCode,model:result.modelId,matchScore:report?.matchScore,criteria:report?.criteria?.length||0,reviewReasons:report?.reviewReasons}}));
   assert.ok(['DONE','NEEDS_REVIEW'].includes(result.status),'Pipeline should finish or request review');
   assert.equal(typeof report?.matchScore,'number','A live AI test must produce a score, not merely finish with provider failure');

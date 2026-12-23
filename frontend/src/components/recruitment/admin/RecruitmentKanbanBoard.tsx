@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import {stage} from './stage';
 import {
   Clock,
   Sparkles,
@@ -42,34 +43,11 @@ export default function RecruitmentKanbanBoard({
     return { skills, interviewSchedule, talentPool };
   };
 
-  // Delivery stage is independent of the latest AI review status.
-  const pendingCol: Candidate[] = [];
-  const evaluatedCol: Candidate[] = [];
-  const reviewCol: Candidate[] = [];
-  const interviewCol: Candidate[] = [];
-  const talentPoolCol: Candidate[] = [];
-  const rejectedCol: Candidate[] = [];
-  const declinedCol: Candidate[] = [];
-
-  candidates.forEach((c) => {
-    const { interviewSchedule, talentPool } = getParsedData(c);
-
-    if (c.parsedSkillsJson && !Array.isArray(c.parsedSkillsJson) && c.parsedSkillsJson.rejection?.status==='REJECTED') {
-      declinedCol.push(c);
-    } else if (interviewSchedule && interviewSchedule.status !== 'CANCELLED' && (interviewSchedule.googleMeetUrl || interviewSchedule.status === 'SCHEDULED')) {
-      interviewCol.push(c);
-    } else if (talentPool && talentPool.tier) {
-      talentPoolCol.push(c);
-    } else if (c.aiStatus === 'PENDING') {
-      pendingCol.push(c);
-    } else if (c.aiStatus === 'FAILED') {
-      rejectedCol.push(c);
-    } else if (c.parsedSkillsJson && !Array.isArray(c.parsedSkillsJson) && c.parsedSkillsJson.evaluation?.status === 'NEEDS_REVIEW') {
-      reviewCol.push(c);
-    } else {
-      evaluatedCol.push(c);
-    }
-  });
+  const groups: Record<ReturnType<typeof stage>,Candidate[]> = {
+    pending:[],review:[],evaluated:[],interview:[],talentPool:[],rejected:[],declined:[]
+  };
+  candidates.forEach(row=>groups[stage(row)].push(row));
+  const {pending:pendingCol,review:reviewCol,evaluated:evaluatedCol,interview:interviewCol,talentPool:talentPoolCol,rejected:rejectedCol,declined:declinedCol}=groups;
 
   const columns = [
     {
@@ -122,7 +100,7 @@ export default function RecruitmentKanbanBoard({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-7 gap-3.5 h-full min-h-[600px] select-none font-sans">
+    <div className="grid grid-flow-col auto-cols-[min(80vw,285px)] overflow-x-auto overscroll-x-contain gap-3.5 pb-4 min-h-[420px] font-sans">
       {columns.map((col) => {
         const IconComponent = col.icon;
         return (
@@ -140,7 +118,7 @@ export default function RecruitmentKanbanBoard({
                   {col.title}
                 </span>
               </div>
-              <span className="font-mono text-[10px] font-medium px-1.5 py-0.5 rounded-[4px] bg-white border border-[#ebebeb] text-[#4d4d4d]">
+              <span className=" text-xs font-medium px-1.5 py-0.5 rounded-[4px] bg-white border border-[#ebebeb] text-[#4d4d4d]">
                 {String(col.count).padStart(2, '0')}
               </span>
             </div>
@@ -148,11 +126,9 @@ export default function RecruitmentKanbanBoard({
             {/* Column Body / Candidate Cards */}
             <div className="flex-1 p-2.5 space-y-2.5 overflow-y-auto max-h-[calc(100vh-270px)] bg-[#fafafa]/50">
               {col.items.length === 0 ? (
-                <div className="h-32 flex flex-col items-center justify-center text-[#8f8f8f] text-[11px] font-mono border border-dashed border-[#ebebeb] rounded-[8px] p-4 text-center space-y-1">
-                  <span className="text-[#a1a1a1]">Chưa có ứng viên</span>
-                  <span className="text-[10px] text-[#8f8f8f] font-sans">
-                    Kéo thả hoặc chuyển giai đoạn để thêm vào đây
-                  </span>
+                <div className="h-32 flex flex-col items-center justify-center text-slate-600 text-xs  border border-dashed border-[#ebebeb] rounded-[8px] p-4 text-center space-y-1">
+                  <span className="text-slate-500">Chưa có ứng viên</span>
+
                 </div>
               ) : (
                 col.items.map((candidate) => {
@@ -175,26 +151,26 @@ export default function RecruitmentKanbanBoard({
                       aria-label={`Xem chi tiết hồ sơ ${candidate.name}, ${candidate.matchScore == null ? 'chưa có điểm' : `điểm tương thích ${candidate.matchScore == null ? 'Chưa có điểm' : `${score}%`}`}`}
                     >
                       {/* Name & Score */}
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h4 className="text-xs font-semibold text-slate-900 group-hover:text-red-600 transition-colors truncate">
+                          <h4 className="text-xs font-semibold text-slate-900 group-hover:text-red-600 transition-colors break-words">
                             {candidate.name}
                           </h4>
-                          <p className="text-[11px] font-mono text-[#8f8f8f] truncate flex items-center mt-0.5">
-                            <Mail className="w-3 h-3 mr-1 shrink-0 text-[#a1a1a1]" aria-hidden="true" />
-                            <span className="truncate">{candidate.email}</span>
+                          <p className="text-xs  text-slate-600 truncate flex items-center mt-0.5">
+                            <Mail className="w-3 h-3 mr-1 shrink-0 text-slate-500" aria-hidden="true" />
+                            <span className="break-all">{candidate.email}</span>
                           </p>
-                          {jobTitles?.[candidate.jobId] && <p className="mt-1 truncate text-[10px] text-slate-600" title={jobTitles[candidate.jobId]}>{jobTitles[candidate.jobId]}</p>}
+                          {jobTitles?.[candidate.jobId] && <p className="mt-1 truncate text-xs text-slate-600" title={jobTitles[candidate.jobId]}>{jobTitles[candidate.jobId]}</p>}
                         </div>
 
                         {candidate.aiStatus === 'PENDING' ? (
-                          <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-medium border bg-[#fffbeb] text-[#b45309] border-[#fde68a] shrink-0">
+                          <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-[4px] text-xs  font-medium border bg-[#fffbeb] text-[#b45309] border-[#fde68a] shrink-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b] animate-ping" />
                             <span>Đang chấm...</span>
                           </span>
                         ) : candidate.aiStatus === 'DONE' ? (
                           <span
-                            className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-semibold border shrink-0 ${getScoreBadge(
+                            className={`px-1.5 py-0.5 rounded-[4px] text-xs  font-semibold border shrink-0 ${getScoreBadge(
                               score
                             )}`}
                           >
@@ -205,14 +181,14 @@ export default function RecruitmentKanbanBoard({
 
                       {/* Google Meet Info Badge */}
                       {interviewSchedule?.googleMeetUrl && (
-                        <div className="p-2 rounded-[6px] bg-emerald-50/80 border border-emerald-200 text-[11px] text-emerald-900 space-y-0.5">
+                        <div className="p-2 rounded-[6px] bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-0.5">
                           <div className="flex items-center space-x-1.5 font-medium">
                             <Video className="w-3 h-3 text-emerald-600 shrink-0" />
                             <span className="truncate font-semibold">Google Meet Phỏng Vấn</span>
                           </div>
                           {interviewSchedule.time && (
-                            <div className="text-[10px] font-mono text-emerald-700 truncate">
-                              {interviewSchedule.time}
+                            <div className="text-xs  text-emerald-700 truncate">
+                              {new Date(interviewSchedule.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'})} (UTC+7)
                             </div>
                           )}
                         </div>
@@ -220,7 +196,7 @@ export default function RecruitmentKanbanBoard({
 
                       {/* Talent Pool Tier Badge */}
                       {talentPool && (
-                        <div className="px-2 py-1 rounded-[6px] bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-700 flex items-center justify-between">
+                        <div className="px-2 py-1 rounded-[6px] bg-slate-50 border border-slate-200 text-xs  text-slate-700 flex items-center justify-between">
                           <span className="truncate font-medium">{talentPool.tier || 'POOL'}</span>
                           <span className="text-slate-400">Lưu trữ</span>
                         </div>
@@ -232,13 +208,13 @@ export default function RecruitmentKanbanBoard({
                           {skills.slice(0, 3).map((sk, idx) => (
                             <span
                               key={idx}
-                              className="px-1.5 py-0.5 rounded-[4px] bg-slate-100 border border-slate-200 text-[10px] font-mono text-slate-700"
+                              className="px-1.5 py-0.5 rounded-[4px] bg-slate-100 border border-slate-200 text-xs  text-slate-700"
                             >
                               {sk}
                             </span>
                           ))}
                           {skills.length > 3 && (
-                            <span className="px-1 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[10px] font-mono text-slate-400">
+                            <span className="px-1 py-0.5 rounded-[4px] bg-white border border-slate-200 text-xs  text-slate-400">
                               +{skills.length - 3}
                             </span>
                           )}
@@ -246,12 +222,12 @@ export default function RecruitmentKanbanBoard({
                       )}
 
                       {/* Card Footer */}
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px] text-slate-400 font-mono">
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs text-slate-400 ">
                         <span>
                           {candidate.experienceYears !== null &&
                           candidate.experienceYears !== undefined
-                            ? `${candidate.experienceYears}Y EXP`
-                            : 'N/A EXP'}
+                            ? `${candidate.experienceYears} năm`
+                            : 'Chưa rõ kinh nghiệm'}
                         </span>
                         <span className="group-hover:text-red-600 flex items-center transition-colors font-medium">
                           Chi tiết <ChevronRight className="w-3 h-3 ml-0.5" />

@@ -4,7 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 export function signAction(
   candidateId: string,
   evaluationId: string,
-  purpose: 'rsvp' | 'cx',
+  purpose: 'rsvp' | 'cx' | 'track',
 ) {
   const secret = process.env.JWT_SECRET;
   if (!secret)
@@ -14,7 +14,7 @@ export function signAction(
       candidateId,
       evaluationId,
       purpose,
-      exp: Date.now() + 14 * 86400000,
+      exp: Date.now() + (purpose === 'track' ? 60 : 14) * 86400000,
     }),
   ).toString('base64url');
   return (
@@ -26,7 +26,7 @@ export function signAction(
 export function verifyAction(
   token: string,
   candidateId: string,
-  purpose: 'rsvp' | 'cx',
+  purpose: 'rsvp' | 'cx' | 'track',
 ) {
   try {
     const secret = process.env.JWT_SECRET;

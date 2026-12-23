@@ -4,9 +4,10 @@ import RecruitmentAdminClient from '../RecruitmentAdminClient';
 import { getAdminJobs, getAllCandidates, getJobCandidates } from '@/lib/api/recruitment';
 const { showToast }=vi.hoisted(()=>({showToast:vi.fn()}));
 vi.mock('@/store/useToastStore',()=>({useToastStore:()=>({showToast})}));
-vi.mock('@/lib/api/recruitment',()=>({getAdminJobs:vi.fn(),getAllCandidates:vi.fn(),getJobCandidates:vi.fn(),updateJob:vi.fn()}));
+vi.mock('@/lib/api/recruitment',()=>({getAutomationHealth:vi.fn(async()=>({ready:false})),getAdminJobs:vi.fn(),getAllCandidates:vi.fn(),getJobCandidates:vi.fn(),updateJob:vi.fn()}));
 vi.mock('../CandidateDetailModal',()=>({default:()=>null}));
 vi.mock('../JobManageModal',()=>({default:()=>null}));
+vi.mock('../CandidateList',()=>({default:()=>null}));
 vi.mock('../RecruitmentKanbanBoard',()=>({default:({candidates}:{candidates:{aiStatus:string;matchScore:number|null}[]})=><div data-testid="candidate-result">{candidates.map(c=>`${c.aiStatus}:${c.matchScore??'pending'}`).join(',')}</div>}));
 afterEach(()=>{vi.useRealTimers();vi.clearAllMocks();});
 it('combines every job by default and switches between one job and all jobs',async()=>{
@@ -15,14 +16,17 @@ it('combines every job by default and switches between one job and all jobs',asy
  vi.mocked(getJobCandidates).mockImplementation(async id=>[{id,jobId:id,name:id,email:'test@example.invalid',aiStatus:'DONE',matchScore:id==='mobile'?30:70}] as never);
  vi.mocked(getAllCandidates).mockResolvedValue([{id:'backend',jobId:'backend',aiStatus:'DONE',matchScore:70},{id:'mobile',jobId:'mobile',aiStatus:'DONE',matchScore:30}] as never);
  await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
  expect(screen.getByTestId('candidate-result')).toHaveTextContent('DONE:70,DONE:30');
  expect(getAllCandidates).toHaveBeenCalledTimes(1);
  expect(getJobCandidates).not.toHaveBeenCalled();
- expect(screen.getByRole('button',{name:/^Tất cả vị trí/})).toHaveAttribute('aria-pressed','true');
+ expect(screen.getByRole('button',{name:/^Tất cả vị trí/})).toHaveAttribute('aria-expanded','false');
  expect(screen.queryByRole('button',{name:'Chỉnh sửa tin tuyển dụng'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/^Tất cả vị trí/}));
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/^Mobile/}));});
  expect(screen.getByTestId('candidate-result')).toHaveTextContent(/^DONE:30$/);
  expect(screen.getByRole('button',{name:'Chỉnh sửa tin tuyển dụng'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/^Mobile/}));
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/^Tất cả vị trí/}));});
  expect(screen.getByTestId('candidate-result')).toHaveTextContent('DONE:70,DONE:30');
 });
@@ -33,6 +37,8 @@ it('ignores a late all-jobs response after switching to a specific job',async()=
  vi.mocked(getAllCandidates).mockReturnValue(late);
  vi.mocked(getJobCandidates).mockResolvedValue([{id:'b',jobId:'backend',aiStatus:'DONE',matchScore:70}] as never);
  await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
+ fireEvent.click(screen.getByRole('button',{name:/^Tất cả vị trí/}));
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/^Backend/}));});
  expect(screen.getByTestId('candidate-result')).toHaveTextContent(/^DONE:70$/);
  await act(async()=>{resolveMobile([{id:'m',jobId:'mobile',aiStatus:'DONE',matchScore:30}] as never);});
@@ -44,6 +50,7 @@ it('refreshes a scoring result arriving after one minute and stops when complete
  vi.mocked(getAdminJobs).mockResolvedValue([{id:'job',title:'TEST',status:'OPEN',_count:{candidates:1}}] as never);
  vi.mocked(getAllCandidates).mockResolvedValue([pending] as never);
  await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
  expect(screen.getByTestId('candidate-result')).toHaveTextContent('PENDING:pending');
  await act(async()=>{await vi.advanceTimersByTimeAsync(65000);});
  const calls=vi.mocked(getAllCandidates).mock.calls.length;
@@ -61,6 +68,7 @@ it('uses one request per refresh for eleven jobs and keeps loaded candidates aft
  vi.mocked(getAdminJobs).mockResolvedValue(Array.from({length:11},(_,i)=>({id:`job-${i}`,title:`Job ${i}`,status:'OPEN'})) as never);
  vi.mocked(getAllCandidates).mockResolvedValue([{id:'pending',name:'TEST',email:'test@example.invalid',jobId:'job-0',aiStatus:'PENDING',matchScore:null}] as never);
  await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
  expect(getAllCandidates).toHaveBeenCalledTimes(1);
  await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
  expect(getAllCandidates).toHaveBeenCalledTimes(25);
@@ -68,4 +76,36 @@ it('uses one request per refresh for eleven jobs and keeps loaded candidates aft
  vi.mocked(getAllCandidates).mockRejectedValue({response:{status:429}});
  await act(async()=>{await vi.advanceTimersByTimeAsync(2500);});
  expect(screen.getByTestId('candidate-result')).toHaveTextContent('PENDING:pending');
+});
+it('distinguishes missing scores and years from zero, including boundary years',async()=>{
+ vi.mocked(getAdminJobs).mockResolvedValue([{id:'a',title:'Backend',status:'OPEN'}] as never);
+ vi.mocked(getAllCandidates).mockResolvedValue([null,0,80,100].map((matchScore,i)=>({id:String(i),name:'Test',email:'test@example.invalid',jobId:'a',aiStatus:'DONE',matchScore,experienceYears:[null,1,2,5][i]})) as never);
+ await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
+ expect(screen.getByText('Mất kết nối n8n')).toBeInTheDocument();
+ expect(screen.getByText('60%')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Bộ lọc'}));
+ fireEvent.click(screen.getByRole('button',{name:'< 50%'}));
+ expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:0');
+ fireEvent.click(screen.getByRole('button',{name:'Chưa có điểm'}));
+ expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:pending');
+ fireEvent.click(screen.getByRole('button',{name:'Chưa có điểm'}));
+ fireEvent.click(screen.getByRole('button',{name:/Middle/}));
+ expect(screen.getByTestId('candidate-result').textContent).toBe('DONE:80,DONE:100');
+});
+
+it('keeps job counts in sync and never hides interviews under a board score filter',async()=>{
+  vi.mocked(getAdminJobs).mockResolvedValue([{id:'job',title:'Backend',status:'OPEN',_count:{candidates:0}}] as never);
+  const time=new Date().toISOString();
+  vi.mocked(getAllCandidates).mockResolvedValue([{id:'a',jobId:'job',name:'Interview Test',aiStatus:'DONE',matchScore:35,parsedSkillsJson:{interviewSchedule:{time,status:'SCHEDULED'}}}] as never);
+  await act(async()=>{render(<RecruitmentAdminClient/>);});
+ fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
+  expect(screen.getByRole('button',{name:/^Tất cả vị trí/})).toHaveTextContent('1 CV');
+  fireEvent.click(screen.getByRole('button',{name:'Bộ lọc'}));
+ fireEvent.click(screen.getByRole('button',{name:/Xuất sắc/}));
+  expect(screen.getByTestId('candidate-result')).toBeEmptyDOMElement();
+  fireEvent.click(screen.getByRole('button',{name:'Lịch phỏng vấn'}));
+  expect(screen.getByRole('button',{name:'Interview Test'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Bảng tuyển dụng'}));
+  expect(screen.getByTestId('candidate-result')).toBeEmptyDOMElement();
 });

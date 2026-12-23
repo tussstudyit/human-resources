@@ -15,24 +15,35 @@ for(const [number,file,action,route] of [[5,'WF_05_interview_scheduler.json','IN
   headerParameters:{parameters:[{name:'x-api-key',value:"={{ $('Receive Approved Action').first().json.headers['x-api-key'] }}"}]},
   sendBody:true,specifyBody:'json',jsonBody:body,options:{timeout:15000}},extra);
  add('Receive Approved Action','webhook',{httpMethod:'POST',path:route,authentication:'headerAuth',responseMode:'responseNode',options:{}},{credentials:{httpHeaderAuth:{id:'FAph8kba5iEDxNvF',name:'Backend API Key'}}});
- code('Validate Request',`const id=$json.body?.evaluationId;return [{json:{evaluationId:id,valid:typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)&&typeof $json.headers?.['x-api-key']==='string'}}];`);
+ code('Validate Request',`const id=$json.body?.evaluationId;return [{json:{evaluationId:id,attemptId:$json.body?.attemptId,valid:typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)&&typeof $json.headers?.['x-api-key']==='string'}}];`);
  iff('Request Valid?','={{ $json.valid }}');
  response('Reject Request',400,'={{ {error:"INVALID_ACTION_REQUEST"} }}');
- api('Claim Approved Delivery',"/recruitment/evaluations/{{ $json.evaluationId }}/delivery/claim",`={{ {action:${JSON.stringify(action)}} }}`,{onError:'continueErrorOutput'});
+ api('Claim Approved Delivery',"/recruitment/evaluations/{{ $json.evaluationId }}/delivery/claim",`={{ {action:${JSON.stringify(action)},attemptId:$json.attemptId} }}`,{onError:'continueErrorOutput'});
  iff('Delivery Claimed?','={{ $json.claimed === true }}');
  response('Already Handled',200,'={{ {duplicate:true,status:$json.status} }}');
  response('Accept Delivery',202,'={{ {evaluationId:$json.evaluationId,status:"ACCEPTED"} }}');
  const esc=`const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));`;
  if(number===5) {
   code('Plan Interview',`const ctx=$('Claim Approved Delivery').first().json;const type=ctx.options.interviewType||'ONLINE';if(!['ONLINE','OFFLINE'].includes(type))throw Error('INVALID_INTERVIEW_TYPE');
-const local=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const date=new Date(local+'T02:30:00.000Z');let days=3;while(days){date.setUTCDate(date.getUTCDate()+1);if(![0,6].includes(date.getUTCDay()))days--;}
-return [{json:{ctx,type,start:date.toISOString(),end:new Date(date.getTime()+3600000).toISOString(),online:type==='ONLINE'}}];`,{onError:'continueErrorOutput'});
+const {start,end,interviewer}=ctx.options;
+if(!(Date.parse(start)>Date.now())||Date.parse(end)-Date.parse(start)!==3600000||!interviewer)throw Error('INVALID_SLOT');
+return [{json:{ctx,type,start,end,interviewer,online:type==='ONLINE'}}];`,{onError:'continueErrorOutput'});
   iff('Online Interview?','={{ $json.online }}');
+  add('Check Calendar Availability','httpRequest',{
+    method:'POST',url:'https://www.googleapis.com/calendar/v3/freeBusy',
+    authentication:'predefinedCredentialType',nodeCredentialType:'googleCalendarOAuth2Api',
+    sendBody:true,specifyBody:'json',jsonBody:"={{ JSON.stringify({timeMin:$json.start,timeMax:$json.end,items:[{id:'primary'},{id:$json.interviewer}]}) }}",options:{timeout:15000}
+  },{credentials:calendar?.credentials,onError:'continueRegularOutput'});
+  code('Check Busy Intervals',`const plan=$('Plan Interview').first().json;
+const calendars=$json.calendars||{};
+const results=['primary',plan.interviewer].map(key=>calendars[key]);
+const errorCode=results.some(r=>!r||r.errors?.length||!Array.isArray(r.busy))?'CALENDAR_UNAVAILABLE':results.some(r=>r.busy.length)?'SLOT_BUSY':null;
+return [{json:{...plan,errorCode,available:!errorCode}}];`);
+  iff('Slot Available?','={{ $json.available === true }}');
   add('Create Google Calendar and Meet','googleCalendar',{calendar:{__rl:true,value:'primary',mode:'list'},
    start:"={{ $('Plan Interview').first().json.start }}",end:"={{ $('Plan Interview').first().json.end }}",
    additionalFields:{summary:"={{ 'Phỏng vấn ' + $('Plan Interview').first().json.ctx.jobTitle }}",
-    description:'Phỏng vấn đã được HR duyệt.',attendees:["={{ $('Plan Interview').first().json.ctx.candidateEmail }}"],conferenceDataUi:{conferenceDataValues:{conferenceSolution:'hangoutsMeet'}}}},
+    description:'Phỏng vấn đã được HR duyệt.',attendees:["={{ $('Plan Interview').first().json.ctx.candidateEmail }}","={{ $('Plan Interview').first().json.interviewer }}"],conferenceDataUi:{conferenceDataValues:{conferenceSolution:'hangoutsMeet'}}}},
    {credentials:calendar?.credentials,onError:'continueRegularOutput'});
   code('Validate Calendar Result',`const plan=$('Plan Interview').first().json;const url=$json.hangoutLink||$json.conferenceData?.entryPoints?.find(p=>p.entryPointType==='video')?.uri;
 return [{json:{...plan,eventId:$json.id||null,meetUrl:url||null,calendarValid:!!$json.id&&typeof url==='string'&&url.startsWith('https://meet.google.com/')&&/^[a-z0-9-]+$/i.test(url.slice(24))}}];`);
@@ -118,23 +129,35 @@ const html='<div style="font-family:-apple-system,BlinkMacSystemFont,\\\'Segoe U
   +'<div style="background:#f1f5f9;padding:16px 24px;text-align:center;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">'
   +'Cảm ơn Anh/Chị. Kính chúc Anh/Chị nhiều thành công trong công việc và định hướng nghề nghiệp.'
   +'</div></div>';
-return [{json:{ctx,subject:'[UpCareer] Thông báo kết quả ứng tuyển | '+ctx.jobTitle,html,metadata:{scenario,...(isRejection?{status:'REJECTED'}:{tier:'RETAINED_TALENT_POOL',reEngagementDate})}}}];`);
+return [{json:{ctx,subject:'[UpCareer] Thông báo kết quả ứng tuyển | '+ctx.jobTitle,html,metadata:{scenario,...(isRejection?{status:'REJECTED'}:{tier:'RETAINED_TALENT_POOL',reEngagementDate})}}}];`,{onError:'continueErrorOutput'});
  }
  const build=number===5?'Build Invitation and ICS':'Build Talent Pool Feedback';
  add('Send Candidate Email','emailSend',{fromEmail:mail.parameters.fromEmail,toEmail:'={{ $json.ctx.candidateEmail }}',subject:'={{ $json.subject }}',emailFormat:'html',html:'={{ $json.html }}',options:number===5?{attachments:'calendar'}:{}},
   {credentials:mail.credentials,onError:'continueRegularOutput'});
- code('Inspect SMTP Outcome',`const packet=$('${build}').first().json;const accepted=$json.accepted;const ok=!$json.error&&Array.isArray(accepted)&&accepted.some(e=>String(e).toLowerCase()===packet.ctx.candidateEmail.toLowerCase());return [{json:{ctx:packet.ctx,status:ok?'SENT':'FAILED',metadata:packet.metadata}}];`);
- code('Prepare Delivery Failure',`const ctx=$('Claim Approved Delivery').first().json;return [{json:{ctx,status:'FAILED',metadata:{errorCode:'PROVIDER_OR_PROCESSING_FAILED'}}}];`);
- api('Record Actual Delivery',"/recruitment/evaluations/{{ $json.ctx.evaluationId }}/delivery",`={{ {action:${JSON.stringify(action)},status:$json.status,metadata:$json.metadata} }}`,{retryOnFail:true,maxTries:3,waitBetweenTries:2000});
+ code('Inspect SMTP Outcome',`const packet=$('${build}').first().json;const email=packet.ctx.candidateEmail;
+const includesRecipient=list=>Array.isArray(list)&&list.some(e=>String(e).toLowerCase()===email?.toLowerCase());
+const accepted=!$json.error&&includesRecipient($json.accepted);
+const refused=includesRecipient($json.rejected)||/refused|rejected|EAUTH|EENVELOPE|ECONNREFUSED/i.test(JSON.stringify($json.error||''));
+const status=accepted?'SENT':refused&&!packet.metadata.googleCalendarEventId?'FAILED':'UNKNOWN';
+return [{json:{ctx:packet.ctx,status,metadata:packet.metadata}}];`);
+ code('Prepare Delivery Failure',`const ctx=$('Claim Approved Delivery').first().json;const code=$json.errorCode;
+const metadata={errorCode:code||'PROVIDER_OR_PROCESSING_FAILED',googleCalendarEventId:$json.eventId||null,time:ctx.options.start};
+if(!code&&ctx.options.interviewType==='ONLINE'){
+  try {metadata.googleCalendarEventId=$('Validate Calendar Result').first().json.eventId||metadata.googleCalendarEventId;} catch {}
+}
+return [{json:{ctx,status:code||!ctx.options.start?'FAILED':'UNKNOWN',metadata}}];`);
+ api('Record Actual Delivery',"/recruitment/evaluations/{{ $json.ctx.evaluationId }}/delivery",`={{ {action:${JSON.stringify(action)},status:$json.status,attemptId:$json.ctx.attemptId,metadata:$json.metadata} }}`,{retryOnFail:true,maxTries:3,waitBetweenTries:2000});
  response('Reject Unauthorized or Unavailable',503,'={{ {error:"DELIVERY_CLAIM_REJECTED_OR_UNAVAILABLE"} }}');
  for(const [a,b] of [['Receive Approved Action','Validate Request'],['Validate Request','Request Valid?'],['Request Valid?','Claim Approved Delivery'],['Claim Approved Delivery','Delivery Claimed?'],['Delivery Claimed?','Accept Delivery']])edge(a,b);
  edge('Request Valid?','Reject Request',1);edge('Claim Approved Delivery','Reject Unauthorized or Unavailable',1);edge('Delivery Claimed?','Already Handled',1);
  if(number===5){edge('Accept Delivery','Plan Interview');edge('Plan Interview','Online Interview?');edge('Plan Interview','Prepare Delivery Failure',1);
-  edge('Online Interview?','Create Google Calendar and Meet');edge('Online Interview?',build,1);edge('Create Google Calendar and Meet','Validate Calendar Result');edge('Validate Calendar Result','Calendar Confirmed?');edge('Calendar Confirmed?',build);edge('Calendar Confirmed?','Prepare Delivery Failure',1);edge(build,'Prepare Delivery Failure',1);
- } else edge('Accept Delivery',build);
+  edge('Online Interview?','Check Calendar Availability');
+  edge('Check Calendar Availability','Check Busy Intervals');edge('Check Busy Intervals','Slot Available?');
+  edge('Slot Available?','Create Google Calendar and Meet');edge('Slot Available?','Prepare Delivery Failure',1);edge('Online Interview?',build,1);edge('Create Google Calendar and Meet','Validate Calendar Result');edge('Validate Calendar Result','Calendar Confirmed?');edge('Calendar Confirmed?',build);edge('Calendar Confirmed?','Prepare Delivery Failure',1);edge(build,'Prepare Delivery Failure',1);
+ } else {edge('Accept Delivery',build);edge(build,'Prepare Delivery Failure',1);}
  edge(build,'Send Candidate Email');edge('Send Candidate Email','Inspect SMTP Outcome');edge('Inspect SMTP Outcome','Record Actual Delivery');edge('Prepare Delivery Failure','Record Actual Delivery');
  const wf={id:old.id,name:`[HR] WF_0${number} - Approved ${action} & Verified Delivery`,active:false,nodes,connections,
-  settings:{executionOrder:'v1',saveDataErrorExecution:'all',saveDataSuccessExecution:'all',saveManualExecutions:true,saveExecutionProgress:true,executionTimeout:180}};
+  settings:{executionOrder:'v1',saveDataErrorExecution:'none',saveDataSuccessExecution:'none',saveManualExecutions:false,saveExecutionProgress:false,executionTimeout:180}};
  for(const folder of ['n8n/workflows','workflows'])fs.writeFileSync(path.join(root,folder,file),JSON.stringify(wf,null,2)+'\n');
  console.log(`Generated WF_0${number}: ${nodes.length} nodes`);
 }

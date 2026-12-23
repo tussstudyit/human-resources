@@ -118,7 +118,7 @@ describe('ApplicationModal Component', () => {
     const fileInput = screen.getByLabelText(/Tải lên tệp CV PDF/i);
     fireEvent.change(fileInput, { target: { files: [invalidFile] } });
 
-    expect(screen.getByText(/Vui lòng chọn file CV định dạng PDF để AI Agent có thể phân tích chính xác/i)).toBeInTheDocument();
+    expect(screen.getByText(/Vui lòng chọn file CV định dạng PDF/i)).toBeInTheDocument();
   });
 
   it('gọi API applyJob thành công và hiển thị màn hình xác nhận', async () => {
@@ -128,6 +128,7 @@ describe('ApplicationModal Component', () => {
     vi.mocked(recruitmentApi.applyJob).mockResolvedValueOnce({
       success: true,
       id: 'app-success-789',
+      trackingToken: 'synthetic-link',
     });
 
     render(
@@ -166,6 +167,7 @@ describe('ApplicationModal Component', () => {
       expect(screen.getByText('Nộp Hồ Sơ Ứng Tuyển Thành Công!')).toBeInTheDocument();
     });
 
+    expect(screen.getByRole('link', { name: /Theo dõi hồ sơ/ })).toHaveAttribute('href', '/theo-doi-ho-so#app-success-789/synthetic-link');
     // Bấm nút Đóng trên màn hình thành công
     const closeBtn = screen.getByRole('button', { name: /Hoàn tất & Quay lại xem việc làm/i });
     fireEvent.click(closeBtn);

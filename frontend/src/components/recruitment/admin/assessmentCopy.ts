@@ -1,0 +1,20 @@
+export const labels: Record<string,string> = {skills:'Kỹ năng phù hợp JD',projects:'Dự án và giải quyết vấn đề',production:'Vận hành hệ thống',discipline:'Chất lượng kỹ thuật'};
+export const reasons: Record<string,string> = {
+  WORKFLOW_UNAVAILABLE:'Không kết nối được WF04. Kiểm tra n8n trước khi chấm lại.',
+  RUBRIC_APPROVAL_REQUIRED:'Lượt chấm cũ bị dừng vì thiếu rubric. Bấm Chấm lại để dùng rubric tự động.',
+  JD_REQUIREMENTS_REQUIRED:'JD chưa có kỹ năng đủ rõ để tạo rubric. Bổ sung yêu cầu công việc rồi chấm lại.',
+  DOCUMENT_UNREADABLE_OR_OCR_REQUIRED:'Không đọc được văn bản PDF. Cần bản CV có chữ hoặc HR đọc thủ công.',
+  UNSUPPORTED_OR_DUPLICATE_EVIDENCE:'Có bằng chứng không khớp hoặc bị lặp.',
+  NO_VERIFIED_EVIDENCE:'Chưa có bằng chứng hợp lệ để chấm.',
+  EMPLOYMENT_DATES_UNVERIFIED:'Chưa xác minh được mốc thời gian kinh nghiệm.',
+  AI_REPORTED_MISSING_INFORMATION:'Hồ sơ thiếu thông tin cần xem xét.',
+  NEAR_DECISION_THRESHOLD:'Điểm gần ngưỡng phân loại, cần người đánh giá.',
+  POSSIBLE_PROMPT_INJECTION:'Tài liệu có nội dung chỉ dẫn bất thường.',
+  JD_CHANGED_DURING_EVALUATION:'JD đã đổi trong lúc chấm. Cần đánh giá lại.',
+  PROCESSING_TIMEOUT:'Quá thời gian xử lý. Kiểm tra dịch vụ rồi chấm lại.',
+  JD_ANALYSIS_FAILED:'Dịch vụ AI không phân tích được JD. Chờ một lúc rồi chấm lại; rubric vị trí vẫn được giữ.',
+  AI_RATE_LIMITED:'Dịch vụ AI đang giới hạn yêu cầu. Chờ ít phút rồi bấm Chấm lại, tránh bấm liên tục.',
+  AI_PROVIDER_UNAVAILABLE:'Dịch vụ AI đang quá tải hoặc tạm ngừng. Vui lòng chấm lại sau.',
+  AI_AUTH_FAILED:'Dịch vụ AI từ chối xác thực. Quản trị viên cần kiểm tra cấu hình kết nối.',
+  AI_REQUEST_FAILED:'Không gọi được dịch vụ AI. Quản trị viên cần kiểm tra kết nối và lịch sử workflow.',
+};

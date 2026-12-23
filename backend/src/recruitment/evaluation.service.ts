@@ -15,6 +15,8 @@ import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   DEFAULT_WEIGHTS,
+  SCORING_VERSION,
+  requirementGroups,
   normalizeSkill,
   validateExtraction,
   scoreExtraction,
@@ -26,7 +28,14 @@ import {
 } from './dto/evaluation.dto.js';
 import { signAction, verifyAction } from './action-links.js';
 import { cleanJsonText } from './document-text.js';
-import { automaticRequiredSkills } from './automatic-rubric.js';
+import { automaticRequiredSkills, RUBRIC_VERSION } from './automatic-rubric.js';
+
+import {
+  ensureNoPendingDelivery,
+  ensureOpenForAction,
+  reserveSlot,
+  scheduleOptions,
+} from './delivery-policy.js';
 
 const asJson = (value: unknown) =>
   cleanJsonText(value) as Prisma.InputJsonValue;
@@ -75,6 +84,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       this.reconciling = true;
       try {
         await this.expireStaleRuns();
+        await this.expireStaleDeliveries();
       } catch {
         Logger.warn('Evaluation reconciliation failed', 'EvaluationService');
       } finally {
@@ -88,22 +98,49 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
   }
   constructor(private readonly prisma: PrismaService) {}
 
-  private async selectRubric(tx: Prisma.TransactionClient, job: {id:string;title:string;description:string;requirements:string}) {
-    const snapshot = jobSnapshot(job), sourceHash = hash(JSON.stringify(snapshot));
-    const versions = await tx.jobRubricVersion.findMany({where:{jobId:job.id,sourceHash},orderBy:{createdAt:'desc'}});
-    const existing = versions.find(v=>v.approvedAt) || versions[0];
+  private async selectRubric(
+    tx: Prisma.TransactionClient,
+    job: {
+      id: string;
+      title: string;
+      description: string;
+      requirements: string;
+    },
+  ) {
+    const snapshot = jobSnapshot(job),
+      sourceHash = hash(JSON.stringify(snapshot));
+    const versions = await tx.jobRubricVersion.findMany({
+      where: { jobId: job.id, sourceHash },
+      orderBy: { createdAt: 'desc' },
+    });
+    const existing =
+      versions.find((v) => v.approvedAt) ||
+      versions.find((v) => object(v.snapshot).rubricVersion === RUBRIC_VERSION);
     if (existing) return existing;
     const requiredSkills = automaticRequiredSkills(job);
-    if (!requiredSkills.length) return null;
-    return tx.jobRubricVersion.create({data:{jobId:job.id,sourceHash,snapshot:asJson(snapshot),requiredSkills,weights:DEFAULT_WEIGHTS}});
+    if (
+      !requirementGroups(requiredSkills).some(
+        (g) => !g.optional && g.choices.length,
+      )
+    )
+      return null;
+    return tx.jobRubricVersion.create({
+      data: {
+        jobId: job.id,
+        sourceHash,
+        snapshot: asJson({ ...snapshot, rubricVersion: RUBRIC_VERSION }),
+        requiredSkills,
+        weights: DEFAULT_WEIGHTS,
+      },
+    });
   }
 
   async ensureRubric(jobId: string) {
-    return this.prisma.$transaction(async tx=>{
+    return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM job_posts WHERE id=${jobId} FOR UPDATE`;
-      const job=await tx.jobPost.findUnique({where:{id:jobId}});
-      if(!job)throw new NotFoundException('Job not found');
-      return this.selectRubric(tx,job);
+      const job = await tx.jobPost.findUnique({ where: { id: jobId } });
+      if (!job) throw new NotFoundException('Job not found');
+      return this.selectRubric(tx, job);
     });
   }
 
@@ -116,13 +153,16 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       where: { jobId, sourceHash },
       orderBy: { createdAt: 'desc' },
     });
+    const active =
+      versions.find((v) => v.approvedAt) ||
+      versions.find((v) => object(v.snapshot).rubricVersion === RUBRIC_VERSION);
     return {
       jobId,
       sourceHash,
       snapshot,
       approved: versions.find((r) => r.approvedAt) || null,
-      active: versions.find((r) => r.approvedAt) || versions[0] || null,
-      source: versions.some(r=>r.approvedAt) ? 'HR' : versions.length ? 'AUTOMATIC' : null,
+      active: active || null,
+      source: active?.approvedAt ? 'HR' : active ? 'AUTOMATIC' : null,
       suggestedSkills: automaticRequiredSkills(job),
       defaultWeights: DEFAULT_WEIGHTS,
     };
@@ -131,7 +171,10 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
   async approveRubric(jobId: string, dto: ApproveRubricDto, actorId: string) {
     const context = await this.rubric(jobId);
     const skills = [...new Set(dto.requiredSkills.map(normalizeSkill))];
-    if (!skills.length || skills.some((s) => !s))
+    if (
+      !requirementGroups(skills).some((g) => !g.optional) ||
+      requirementGroups(skills).some((g) => !g.choices.length)
+    )
       throw new BadRequestException('Required skills cannot be empty');
     if (
       Object.keys(dto.weights).sort().join(',') !==
@@ -163,8 +206,12 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         include: { job: true },
       });
       if (!candidate) throw new NotFoundException('Candidate not found');
+      await ensureNoPendingDelivery(tx, candidateId);
       await tx.$queryRaw`SELECT id FROM job_posts WHERE id=${candidate.jobId} FOR UPDATE`;
-      candidate = await tx.candidate.findUniqueOrThrow({where:{id:candidateId},include:{job:true}});
+      candidate = await tx.candidate.findUniqueOrThrow({
+        where: { id: candidateId },
+        include: { job: true },
+      });
       const snapshot = jobSnapshot(candidate.job),
         sourceHash = hash(JSON.stringify(snapshot));
       const rubric = await this.selectRubric(tx, candidate.job);
@@ -174,6 +221,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       const run = await tx.evaluationRun.create({
         data: {
           candidateId,
+          promptVersion: SCORING_VERSION,
           rubricId: rubric?.id,
           cvHash: hash(bytes),
           snapshot: asJson({
@@ -246,6 +294,69 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         promptVersion: run.promptVersion,
         modelId: process.env.OLLAMA_LLM_MODEL || 'qwen2.5:3b',
       };
+    });
+  }
+
+  async progress(id: string, step: string, claimToken: string) {
+    if (
+      !['PDF', 'JD', 'EXTRACT', 'REPAIR', 'VERIFY', 'FEEDBACK'].includes(step)
+    )
+      throw new BadRequestException('Invalid processing step');
+    return this.prisma.$transaction(async (tx) => {
+      const run = await tx.evaluationRun.findUnique({
+        where: { id },
+        select: { candidateId: true, claimToken: true, status: true },
+      });
+      if (!run || !claimToken || run.claimToken !== claimToken)
+        throw new ConflictException('Invalid workflow claim');
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${run.candidateId} FOR UPDATE`;
+      const current = await tx.evaluationRun.findFirst({
+        where: {
+          id,
+          status: 'PROCESSING',
+          candidate: { latestEvaluationId: id },
+        },
+        select: { id: true },
+      });
+      if (!current) return { accepted: false };
+      const deduplicationKey = id + ':STEP:' + step;
+      await tx.evaluationEvent.upsert({
+        where: { deduplicationKey },
+        create: {
+          evaluationId: id,
+          type: 'PROGRESS',
+          deduplicationKey,
+          data: { step },
+        },
+        update: {},
+      });
+      return { accepted: true };
+    });
+  }
+
+  async timeline(candidateId: string) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { latestEvaluationId: true, aiStatus: true },
+    });
+    if (!candidate) throw new NotFoundException('Candidate not found');
+    if (!candidate.latestEvaluationId)
+      return { id: null, status: candidate.aiStatus, events: [] };
+    return this.prisma.evaluationRun.findUniqueOrThrow({
+      where: { id: candidate.latestEvaluationId },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        claimedAt: true,
+        finishedAt: true,
+        errorCode: true,
+        events: {
+          where: { type: 'PROGRESS' },
+          orderBy: { createdAt: 'asc' },
+          select: { createdAt: true, data: true },
+        },
+      },
     });
   }
 
@@ -324,6 +435,13 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         ].filter((id) => id in focusQuestions);
         report = {
           ...scored,
+          missingRequirements: requirementGroups(rubric.requiredSkills)
+            .filter(
+              (g) =>
+                !g.optional &&
+                !g.choices.some((c) => scored.skills.includes(c)),
+            )
+            .map((g) => g.choices.join(' hoặc ')),
           interviewFocusPoints: focus.map((id) => focusQuestions[id]),
           recommendation: versionChanged
             ? 'MANUAL_REVIEW'
@@ -371,7 +489,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
               evaluation: {
                 id,
                 status,
-                scoringVersion: 'hybrid-v1',
+                scoringVersion: SCORING_VERSION,
                 criteria: report.criteria || [],
                 evidenceCoverage: report.evidenceCoverage ?? 0,
                 reviewReasons: report.reviewReasons,
@@ -395,6 +513,25 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         projectionUpdated: current,
         matchScore: report.matchScore,
       };
+    });
+  }
+
+  async failBeforeClaim(id: string, candidateId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+      const changed = await tx.evaluationRun.updateMany({
+        where: { id, status: 'PENDING' },
+        data: {
+          status: 'FAILED',
+          finishedAt: new Date(),
+          errorCode: 'WORKFLOW_UNAVAILABLE',
+        },
+      });
+      if (changed.count)
+        await tx.candidate.updateMany({
+          where: { id: candidateId, latestEvaluationId: id },
+          data: { aiStatus: 'FAILED' },
+        });
     });
   }
 
@@ -424,6 +561,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         promptVersion: true,
         createdAt: true,
         finishedAt: true,
+        claimedAt: true,
         events: {
           orderBy: { createdAt: 'asc' },
           select: { id: true, type: true, data: true, createdAt: true },
@@ -508,39 +646,74 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       const prior = await tx.evaluationEvent.findUnique({
         where: { deduplicationKey: key },
       });
-      if (prior) {
-        if(action==='TALENT_POOL'){
-          const priorData=object(prior.data), priorDecision=object(priorData.options).decision || (object(priorData.metadata).status==='REJECTED'?'REJECT':'TALENT_POOL');
-          if(priorDecision!==(options.decision||'TALENT_POOL'))throw new ConflictException('Hồ sơ đã có yêu cầu phản hồi WF_06 khác. Kiểm tra lịch sử để tránh gửi thư trùng.');
-        }
+      const previous = object(prior?.data);
+      if (
+        prior &&
+        action === 'TALENT_POOL' &&
+        (object(previous.options).decision || 'TALENT_POOL') !==
+          (options.decision || 'TALENT_POOL')
+      )
+        throw new ConflictException(
+          'Đã có yêu cầu phản hồi khác cho hồ sơ này.',
+        );
+      if (prior && previous.status === 'SENT')
         return { duplicate: true as const, event: prior };
+      if (prior && previous.status !== 'FAILED')
+        throw new ConflictException(
+          'Chưa xác nhận kết quả gửi. Vui lòng đối chiếu lịch sử, hệ thống chưa gửi lại.',
+        );
+      ensureOpenForAction(candidate.parsedSkillsJson, action);
+      await ensureNoPendingDelivery(tx, candidateId);
+      if (action === 'INTERVIEW') {
+        const schedule = scheduleOptions(options);
+        if (schedule.interviewer === candidate.email.toLowerCase())
+          throw new BadRequestException(
+            'Email người phỏng vấn trùng với ứng viên.',
+          );
+        await reserveSlot(tx, schedule.start, schedule.end);
+        options = schedule;
       }
-      await tx.evaluationEvent.create({
-        data: {
-          evaluationId: run.id,
-          type: 'DELIVERY_REQUESTED',
-          deduplicationKey: key,
-          data: asJson({ action, status: 'PENDING', options }),
-        },
+      const attemptId = randomUUID();
+      // n8n limits these workflows to 180s. Allow another two minutes for callbacks.
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+      const data = asJson({
+        action,
+        status: 'PENDING',
+        options,
+        attemptId,
+        requestedAt: new Date().toISOString(),
+        expiresAt,
       });
-      return {
-        duplicate: false as const,
-        evaluationId: run.id,
-        candidateId,
-        name: candidate.name,
-        email: candidate.email,
-        jobTitle: candidate.job.title,
-        matchScore: candidate.matchScore,
-        parsedSkillsJson: candidate.parsedSkillsJson,
-        idempotencyKey: key,
-        hrApproved: true,
-        ...options,
-      };
+      if (prior) {
+        await tx.evaluationEvent.create({
+          data: {
+            evaluationId: run.id,
+            type: 'DELIVERY_ATTEMPT',
+            createdAt: prior.createdAt,
+            data: asJson(previous),
+          },
+        });
+        await tx.evaluationEvent.update({
+          where: { id: prior.id },
+          data: { data, createdAt: new Date() },
+        });
+      } else {
+        await tx.evaluationEvent.create({
+          data: {
+            evaluationId: run.id,
+            type: 'DELIVERY_REQUESTED',
+            deduplicationKey: key,
+            data,
+          },
+        });
+      }
+      return { duplicate: false as const, evaluationId: run.id, attemptId };
     });
     if (payload.duplicate)
       return {
         success: true,
-        message: 'Yêu cầu này đã được tiếp nhận; không gửi lặp.',
+        duplicate: true,
+        message: 'Đã gửi trước đó. Không tạo yêu cầu mới.',
         delivery: payload.event,
       };
     const url =
@@ -548,7 +721,8 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         ? process.env.N8N_SCHEDULE_WEBHOOK
         : process.env.N8N_REJECTION_WEBHOOK;
     if (!url) {
-      await this.delivery(payload.evaluationId!, {
+      await this.delivery(payload.evaluationId, {
+        attemptId: payload.attemptId,
         action,
         status: 'FAILED',
         metadata: { errorCode: 'WEBHOOK_NOT_CONFIGURED' },
@@ -566,21 +740,27 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
           'Workflow đã tiếp nhận yêu cầu. Trạng thái gửi được theo dõi riêng.',
         evaluationId: payload.evaluationId,
       };
-    } catch {
-      await this.delivery(payload.evaluationId!, {
+    } catch (error) {
+      const offline =
+        axios.isAxiosError(error) &&
+        (error.code === 'ECONNREFUSED' ||
+          [401, 403, 404].includes(error.response?.status ?? 0));
+      await this.delivery(payload.evaluationId, {
+        attemptId: payload.attemptId,
         action,
-        status: 'UNKNOWN',
+        status: offline ? 'FAILED' : 'UNKNOWN',
         metadata: { errorCode: 'DELIVERY_NOT_ACKNOWLEDGED' },
       });
       return {
         success: false,
-        message:
-          'Chưa xác nhận kết quả workflow. Kiểm tra lịch sử trước khi thử lại.',
+        message: offline
+          ? 'Không kết nối được workflow. Vui lòng thử lại sau.'
+          : 'Chưa xác nhận kết quả workflow. Kiểm tra lịch sử trước khi thử lại.',
       };
     }
   }
 
-  async claimDelivery(id: string, action: string) {
+  async claimDelivery(id: string, action: string, attemptId?: string) {
     if (!['INTERVIEW', 'TALENT_POOL'].includes(action))
       throw new BadRequestException('Invalid action');
     return this.prisma.$transaction(async (tx) => {
@@ -600,17 +780,22 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         object(run.report).approvalStatus !== 'APPROVED'
       )
         throw new ConflictException('Delivery is not approved');
+      if (object(event.data).attemptId !== attemptId)
+        throw new ConflictException('Yêu cầu gửi đã thay đổi.');
       if (object(event.data).status !== 'PENDING')
         return { claimed: false, status: object(event.data).status };
-      await tx.evaluationEvent.update({
-        where: { id: event.id },
+      ensureOpenForAction(candidate.parsedSkillsJson, action);
+      const claimed = await tx.evaluationEvent.updateMany({
+        where: { id: event.id, data: { equals: asJson(event.data) } },
         data: { data: asJson({ ...object(event.data), status: 'PROCESSING' }) },
       });
+      if (!claimed.count) return { claimed: false, status: 'EXPIRED' };
       const publicBase = (
         process.env.PUBLIC_BACKEND_URL || 'http://localhost:3001'
       ).replace(/\/$/, '');
       return {
         claimed: true,
+        attemptId,
         evaluationId: id,
         candidateId: candidate.id,
         candidateName: candidate.name,
@@ -649,32 +834,56 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         where: { deduplicationKey: `${id}:${dto.action}` },
       });
       if (!event) throw new ConflictException('Unrequested delivery');
-      if (object(event.data).status === 'SENT')
-        return { duplicate: true, status: 'SENT' };
+      const request = object(event.data);
+      if (request.attemptId !== dto.attemptId)
+        throw new ConflictException('Lượt gửi cũ.');
+      if (
+        dto.metadata?.errorCode === 'DELIVERY_NOT_ACKNOWLEDGED' &&
+        request.status !== 'PENDING'
+      )
+        return { status: request.status };
+      if (request.status === 'FAILED' || request.status === 'SENT')
+        return { duplicate: true, status: request.status };
       const metadata = object(dto.metadata);
-      const rejection = dto.action==='TALENT_POOL' && object(object(event.data).options).decision==='REJECT';
+      const rejection =
+        dto.action === 'TALENT_POOL' &&
+        object(object(event.data).options).decision === 'REJECT';
       const safe =
         dto.action === 'INTERVIEW'
           ? {
+              evaluationId: id,
               time: metadata.time,
               googleMeetUrl: metadata.googleMeetUrl,
               isRealGoogleMeet: !!metadata.isRealGoogleMeet,
               googleCalendarEventId: metadata.googleCalendarEventId,
               type: metadata.type,
-              interviewer: metadata.interviewer,
+              interviewer: request.options?.interviewer
+                ? {
+                    email: request.options.interviewer,
+                    name: request.options.interviewer,
+                    role: 'Phỏng vấn',
+                  }
+                : metadata.interviewer,
               status: dto.status === 'SENT' ? 'SCHEDULED' : 'DELIVERY_FAILED',
             }
-          : rejection ? {
-              status:'REJECTED', rejectedAt:new Date().toISOString(),
-              emailSent:dto.status==='SENT', scenario:metadata.scenario || object(object(event.data).options).stage || 'CV_SCREENING',
-            } : {
-              tier: metadata.tier || 'RETAINED_TALENT_POOL',
-              status: 'ARCHIVED',
-              archivedAt: new Date().toISOString(),
-              emailSent: dto.status === 'SENT',
-              reEngagementDate: metadata.reEngagementDate,
-              scenario: metadata.scenario,
-            };
+          : rejection
+            ? {
+                status: 'REJECTED',
+                rejectedAt: new Date().toISOString(),
+                emailSent: dto.status === 'SENT',
+                scenario:
+                  metadata.scenario ||
+                  object(object(event.data).options).stage ||
+                  'CV_SCREENING',
+              }
+            : {
+                tier: metadata.tier || 'RETAINED_TALENT_POOL',
+                status: 'ARCHIVED',
+                archivedAt: new Date().toISOString(),
+                emailSent: dto.status === 'SENT',
+                reEngagementDate: metadata.reEngagementDate,
+                scenario: metadata.scenario,
+              };
       if (
         safe.googleMeetUrl &&
         (!safe.isRealGoogleMeet ||
@@ -692,7 +901,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
             ...object(event.data),
             action: dto.action,
             status: dto.status,
-            metadata: safe,
+            metadata: { ...safe, errorCode: metadata.errorCode },
           }),
         },
       });
@@ -707,15 +916,21 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         where: { id: run.candidateId },
       });
       if (c.latestEvaluationId === id && dto.status === 'SENT') {
+        ensureOpenForAction(c.parsedSkillsJson, dto.action);
         const previous = object(c.parsedSkillsJson),
-          key = dto.action === 'INTERVIEW' ? 'interviewSchedule' : rejection ? 'rejection' : 'talentPool';
+          key =
+            dto.action === 'INTERVIEW'
+              ? 'interviewSchedule'
+              : rejection
+                ? 'rejection'
+                : 'talentPool';
         await tx.candidate.update({
           where: { id: c.id },
           data: {
             parsedSkillsJson: asJson({
               ...previous,
-              rejection: undefined,
-              ...(rejection ? {talentPool:undefined} : {}),
+
+              ...(rejection ? { talentPool: undefined } : {}),
               [key]: { ...object(previous[key]), ...safe },
             }),
           },
@@ -723,6 +938,65 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       }
       return { status: dto.status };
     });
+  }
+
+  async deliveries() {
+    const rows = await this.prisma.evaluationEvent.findMany({
+      where: { type: { in: ['DELIVERY_REQUESTED', 'DELIVERY_ATTEMPT'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        createdAt: true,
+        data: true,
+        evaluation: { select: { candidateId: true } },
+      },
+    });
+    return rows.map((row) => {
+      const data = object(row.data);
+      return {
+        id: row.id,
+        candidateId: row.evaluation.candidateId,
+        createdAt: data.requestedAt || row.createdAt,
+        kind:
+          data.action === 'INTERVIEW'
+            ? 'INTERVIEW'
+            : object(data.options).decision === 'REJECT'
+              ? 'REJECT'
+              : 'POOL',
+        status: data.status,
+      };
+    });
+  }
+
+  async expireStaleDeliveries() {
+    const now = new Date().toISOString();
+    const overdue = await this.prisma.evaluationEvent.findMany({
+      where: {
+        type: 'DELIVERY_REQUESTED',
+        data: { path: ['expiresAt'], lt: now },
+        OR: ['PENDING', 'PROCESSING'].map((status) => ({
+          data: { path: ['status'], equals: status },
+        })),
+      },
+      select: { id: true, data: true },
+      take: 100,
+    });
+    for (const event of overdue) {
+      const request = object(event.data);
+      if (!request.attemptId || !request.expiresAt) continue;
+      // Compare the entire request so a concurrent callback or retry always wins.
+      await this.prisma.evaluationEvent.updateMany({
+        where: { id: event.id, data: { equals: asJson(request) } },
+        data: {
+          data: asJson({
+            ...request,
+            status: request.status === 'PENDING' ? 'FAILED' : 'UNKNOWN',
+            metadata: { errorCode: 'DELIVERY_TIMEOUT' },
+          }),
+        },
+      });
+    }
   }
 
   async expireStaleRuns() {

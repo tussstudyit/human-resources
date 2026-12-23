@@ -77,7 +77,7 @@ export async function getJobs(): Promise<JobPost[]> {
  */
 export async function applyJob(
   payload: ApplyJobPayload
-): Promise<{ success: boolean; id?: string }> {
+): Promise<{ success: boolean; trackingToken?:string; id?: string }> {
   const formData = new FormData();
   formData.append('jobId', payload.jobId);
   formData.append('name', payload.name.trim());
@@ -87,6 +87,8 @@ export async function applyJob(
     formData.append('phone', payload.phone.trim());
   }
 
+  if(payload.salaryExpectation?.trim()) formData.append('salaryExpectation',payload.salaryExpectation.trim());
+  if(payload.coverNote?.trim()) formData.append('coverNote',payload.coverNote.trim());
   formData.append('file_cv', payload.file_cv);
 
   try {
@@ -102,6 +104,7 @@ export async function applyJob(
     return {
       success: true,
       id: response.data?.id,
+      trackingToken:response.data?.trackingToken,
     };
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -176,14 +179,19 @@ export async function deleteJob(id: string): Promise<{ message: string }> {
 /**
  * Lấy danh sách ứng viên của một tin tuyển dụng (đã sắp xếp theo matchScore)
  */
-export async function getAllCandidates(): Promise<Candidate[]> {
-  const res = await api.get<Candidate[]>('/recruitment/candidates');
+async function fetchCandidateList(path: string, signal?: AbortSignal): Promise<Candidate[]> {
+  const res = signal
+    ? await api.get<Candidate[]>(path, { signal })
+    : await api.get<Candidate[]>(path);
   return res.data;
 }
 
-export async function getJobCandidates(jobId: string): Promise<Candidate[]> {
-  const res = await api.get<Candidate[]>(`/recruitment/jobs/${jobId}/candidates`);
-  return res.data;
+export function getAllCandidates(signal?: AbortSignal) {
+  return fetchCandidateList('/recruitment/candidates', signal);
+}
+
+export function getJobCandidates(jobId: string, signal?: AbortSignal) {
+  return fetchCandidateList(`/recruitment/jobs/${jobId}/candidates`, signal);
 }
 
 /**
@@ -215,6 +223,10 @@ export async function fetchCandidateCvBlob(candidateId: string): Promise<Blob> {
 /**
  * Lấy số liệu thống kê tuyển dụng & đồng bộ n8n cho Dashboard
  */
+export async function getAutomationHealth():Promise<{ready:boolean}> {
+  return (await api.get('/recruitment/automation-health')).data;
+}
+
 export async function getRecruitmentStats(): Promise<RecruitmentDashboardStats> {
   const res = await api.get<RecruitmentDashboardStats>('/recruitment/stats');
   return res.data;
@@ -225,7 +237,8 @@ export async function getRecruitmentStats(): Promise<RecruitmentDashboardStats> 
  */
 export async function scheduleCandidateInterview(
   candidateId: string,
-  interviewType: 'ONLINE' | 'OFFLINE' = 'ONLINE'
+  interviewType: 'ONLINE' | 'OFFLINE',
+  slot: {start:string; interviewer:string}
 ): Promise<{
   success: boolean;
   message: string;
@@ -234,7 +247,7 @@ export async function scheduleCandidateInterview(
   interviewerPanel?: any;
 }> {
   const res = await api.post(`/recruitment/candidates/${candidateId}/schedule-interview`, {
-    interviewType,
+    interviewType, ...slot,
   });
   return res.data;
 }

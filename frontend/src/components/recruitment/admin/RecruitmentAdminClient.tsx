@@ -1,6 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
+import { isAxiosError } from 'axios';
+import { RecruitmentWorkspace, views, type View } from './RecruitmentWorkspace';
+import CandidateList from './CandidateList';
+import { stage, stages } from './stage';
+import { useAuthStore } from '@/store/useAuthStore';
+import './recruitment.css';
 import Link from 'next/link';
 import {
   Briefcase,
@@ -11,11 +23,28 @@ import {
   SlidersHorizontal,
   ExternalLink,
   Download,
-  Filter,
+  Menu,
+  X,
+  ScanText,
+  ChartNoAxesColumn,
+  CalendarCheck,
+  ClipboardCheck,
+  Columns3,
+  List,
+  Archive,
+  LayoutDashboard,
+  Sun,
+  Moon,
+  ChevronRight,
+  ChevronDown,
+  Users,
+  LogOut,
+  CodeXml,
   Globe,
 } from 'lucide-react';
 import { JobPost, Candidate } from '@/types/recruitment';
 import {
+  getAutomationHealth,
   getAdminJobs,
   getAllCandidates,
   getJobCandidates,
@@ -27,92 +56,139 @@ import JobManageModal from './JobManageModal';
 import { useToastStore } from '@/store/useToastStore';
 
 export default function RecruitmentAdminClient() {
+  const [view, setView] = useState<View>('board');
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>('ALL');
   const candidateRequest = useRef(0);
+  const [loadedJobId, setLoadedJobId] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [jobQuery, setJobQuery] = useState('');
+  useEffect(() => {
+    let active = true;
+    async function check() {
+      try {
+        const { ready } = await getAutomationHealth();
+        if (active) setOnline(ready);
+      } catch {
+        if (active) setOnline(null);
+      }
+    }
+    void check();
+    const timer = setInterval(check, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [scoreFilter, setScoreFilter] = useState<'ALL' | 'TOP' | 'MEDIUM' | 'LOW'>('ALL');
-  const [expFilter, setExpFilter] = useState<'ALL' | 'JUNIOR' | 'MIDDLE' | 'SENIOR'>('ALL');
+  const [scoreFilter, setScoreFilter] = useState<
+    'ALL' | 'TOP' | 'MEDIUM' | 'LOW' | 'UNSCORED'
+  >('ALL');
+  const [expFilter, setExpFilter] = useState<
+    'ALL' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'UNKNOWN'
+  >('ALL');
+  const [jobError, setJobError] = useState(false);
   const [loadingJobs, setLoadingJobs] = useState(true);
-  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [loadingCandidates, setLoadingCandidates] = useState(true);
 
   // Modals state
-  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
+  const [plannedSlot, setPlannedSlot] = useState<string>();
+  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(
+    null,
+  );
   const [isJobModalOpen, setIsJobModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobPost | null>(null);
 
   const { showToast } = useToastStore();
 
   // Load Admin Jobs
-  const fetchJobs = useCallback(async () => {
-    try {
-      setLoadingJobs(true);
-      const data = await getAdminJobs();
-      setJobs(data);
-      setSelectedJobId(current => current === 'ALL' || data.some(job => job.id === current) ? current : 'ALL');
-    } catch (err: any) {
-      console.error('Lỗi tải danh sách việc làm:', err);
-      showToast({
-        type: 'error',
-        title: 'Lỗi nạp dữ liệu',
-        message: 'Không thể tải danh sách việc làm quản trị.',
-      });
-    } finally {
-      setLoadingJobs(false);
-    }
+  const fetchJobs = useCallback(() => {
+    return getAdminJobs()
+      .then((data) => {
+        setJobError(false);
+        setJobs(data);
+        setSelectedJobId((current) =>
+          current === 'ALL' || data.some((job) => job.id === current)
+            ? current
+            : 'ALL',
+        );
+      })
+      .catch(() => {
+        setJobError(true);
+        showToast({
+          type: 'error',
+          title: 'Lỗi nạp dữ liệu',
+          message: 'Không thể tải danh sách việc làm quản trị.',
+        });
+      })
+      .finally(() => setLoadingJobs(false));
   }, [showToast]);
 
   // Load Candidates for Selected Job
-  const fetchCandidates = useCallback(async (jobId: string, silent = false) => {
-    const request = ++candidateRequest.current;
-    if (!jobId) {
-      setCandidates([]);
-      return;
-    }
-    try {
-      if (!silent) {
-        setLoadingCandidates(true);
-      }
-      const data = jobId === 'ALL'
-        ? await getAllCandidates()
-        : await getJobCandidates(jobId);
-      if (request !== candidateRequest.current) return;
-      setCandidates(data);
-      // Cập nhật cả modal chi tiết nếu đang mở ứng viên đó
-      setSelectedCandidate((curr) => {
-        if (!curr) return null;
-        const found = data.find((c) => c.id === curr.id);
-        return found || curr;
-      });
-    } catch (err: any) {
-      if (request !== candidateRequest.current) return;
-      if (!silent && request === candidateRequest.current) {
-        console.error('Lỗi tải danh sách ứng viên:', err);
-        showToast({
-          type: 'error',
-          title: 'Lỗi nạp ứng viên',
-          message: err?.response?.status === 429
-            ? 'Đang tải quá nhiều lần. Vui lòng chờ một phút rồi thử lại.'
-            : 'Không thể tải danh sách ứng viên. Vui lòng thử làm mới.',
+  const fetchCandidates = useCallback(
+    (jobId: string, silent = false, signal?: AbortSignal) => {
+      const request = ++candidateRequest.current;
+      const pending =
+        jobId === 'ALL'
+          ? getAllCandidates(signal)
+          : getJobCandidates(jobId, signal);
+      return pending
+        .then((data) => {
+          if (signal?.aborted || request !== candidateRequest.current) return;
+          setLoadError(false);
+          setCandidates(data);
+          setLoadedJobId(jobId);
+          // Cập nhật cả modal chi tiết nếu đang mở ứng viên đó
+          setSelectedCandidate((curr) => {
+            if (!curr) return null;
+            const found = data.find((c) => c.id === curr.id);
+            return found || curr;
+          });
+        })
+        .catch((err: unknown) => {
+          if (signal?.aborted || request !== candidateRequest.current) return;
+          if (!silent && request === candidateRequest.current) {
+            setLoadError(true);
+            console.error('Lỗi tải danh sách ứng viên:', err);
+            showToast({
+              type: 'error',
+              title: 'Lỗi nạp ứng viên',
+              message:
+                isAxiosError(err) && err.response?.status === 429
+                  ? 'Đang tải quá nhiều lần. Vui lòng chờ một phút rồi thử lại.'
+                  : 'Không thể tải danh sách ứng viên. Vui lòng thử làm mới.',
+            });
+          }
+        })
+        .finally(() => {
+          if (!signal?.aborted && request === candidateRequest.current)
+            setLoadingCandidates(false);
         });
-      }
-    } finally {
-      if (request === candidateRequest.current) {
-        setLoadingCandidates(false);
-      }
-    }
-  }, [showToast]);
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
 
   useEffect(() => {
-    if (selectedJobId) {
-      fetchCandidates(selectedJobId);
-    }
+    const controller = new AbortController();
+    void fetchCandidates(selectedJobId, false, controller.signal);
+    return () => controller.abort();
   }, [selectedJobId, fetchCandidates]);
+
+  const chooseJob = (id: string) => {
+    if (id === selectedJobId) return;
+    setLoadedJobId(null);
+    setCandidates([]);
+    setSelectedCandidate(null);
+    setLoadError(false);
+    setLoadingCandidates(true);
+    setSelectedJobId(id);
+  };
 
   const hasPending = candidates.some((c) => c.aiStatus === 'PENDING');
   // Auto-polling theo thời gian thực khi có hồ sơ đang ở trạng thái PENDING (AI đang chấm)
@@ -136,8 +212,35 @@ export default function RecruitmentAdminClient() {
     return () => clearInterval(interval);
   }, [hasPending, selectedJobId, fetchCandidates]);
 
+  useEffect(() => {
+    if (view === 'board' || hasPending) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void fetchCandidates(selectedJobId, true);
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [view, hasPending, selectedJobId, fetchCandidates]);
+
+  // Jobs and profiles load independently. Prefer the current profile snapshot
+  // when it covers the position, even if the jobs response arrives last.
+  const jobCounts = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const row of candidates)
+      totals.set(row.jobId, (totals.get(row.jobId) ?? 0) + 1);
+    return new Map(
+      jobs.map((job) => [
+        job.id,
+        loadedJobId === 'ALL' || job.id === loadedJobId
+          ? (totals.get(job.id) ?? 0)
+          : (job._count?.candidates ?? 0),
+      ]),
+    );
+  }, [jobs, candidates, loadedJobId]);
+
   const currentJob = jobs.find((j) => j.id === selectedJobId);
-  const jobTitles = useMemo(() => Object.fromEntries(jobs.map(job => [job.id, job.title])), [jobs]);
+  const jobTitles = useMemo(
+    () => Object.fromEntries(jobs.map((job) => [job.id, job.title])),
+    [jobs],
+  );
 
   // Toggle Job status OPEN / CLOSED
   const handleToggleJobStatus = async () => {
@@ -160,21 +263,26 @@ export default function RecruitmentAdminClient() {
     }
   };
 
+  const showScoringFilters = view !== 'calendar' && view !== 'mail';
   // Filter candidates by search query, AI score and experience
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return candidates.filter((c) => {
       // 1. Text Search
       if (q) {
-        const nameMatch = c.name.toLowerCase().includes(q);
-        const emailMatch = c.email.toLowerCase().includes(q);
+        const nameMatch = (c.name || '').toLowerCase().includes(q);
+        const emailMatch = (c.email || '').toLowerCase().includes(q);
         const phoneMatch = c.phone?.toLowerCase().includes(q);
         let skillsMatch = false;
 
         const parsed = c.parsedSkillsJson;
         if (Array.isArray(parsed)) {
           skillsMatch = parsed.some((s) => s.toLowerCase().includes(q));
-        } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.skills)) {
+        } else if (
+          parsed &&
+          typeof parsed === 'object' &&
+          Array.isArray(parsed.skills)
+        ) {
           skillsMatch = parsed.skills.some((s) => s.toLowerCase().includes(q));
         }
 
@@ -183,29 +291,37 @@ export default function RecruitmentAdminClient() {
         }
       }
 
+      if (!showScoringFilters) return true;
       // 2. Score Filter
+      if (scoreFilter === 'UNSCORED' && c.matchScore != null) return false;
+      if (!['ALL', 'UNSCORED'].includes(scoreFilter) && c.matchScore == null)
+        return false;
       const score = c.matchScore ?? 0;
       if (scoreFilter === 'TOP' && score < 80) return false;
       if (scoreFilter === 'MEDIUM' && (score < 50 || score >= 80)) return false;
       if (scoreFilter === 'LOW' && score >= 50) return false;
 
       // 3. Experience Filter
+      if (expFilter === 'UNKNOWN' && c.experienceYears != null) return false;
+      if (!['ALL', 'UNKNOWN'].includes(expFilter) && c.experienceYears == null)
+        return false;
       const exp = c.experienceYears ?? 0;
-      if (expFilter === 'JUNIOR' && exp > 2) return false;
+      if (expFilter === 'JUNIOR' && exp >= 2) return false;
       if (expFilter === 'MIDDLE' && (exp < 2 || exp > 5)) return false;
-      if (expFilter === 'SENIOR' && exp < 5) return false;
+      if (expFilter === 'SENIOR' && exp <= 5) return false;
 
       return true;
     });
-  }, [candidates, searchQuery, scoreFilter, expFilter]);
+  }, [candidates, searchQuery, scoreFilter, expFilter, showScoringFilters]);
 
   // Xuất dữ liệu ứng viên ra định dạng CSV chuẩn UTF-8 BOM cho Excel
   const handleExportCsv = () => {
-    if (filteredCandidates.length === 0) {
+    if (visible.length === 0) {
       showToast({
         type: 'warning',
         title: 'Chưa có dữ liệu',
-        message: 'Không có ứng viên nào phù hợp với bộ lọc hiện tại để xuất file.',
+        message:
+          'Không có ứng viên nào phù hợp với bộ lọc hiện tại để xuất file.',
       });
       return;
     }
@@ -223,11 +339,15 @@ export default function RecruitmentAdminClient() {
       'Ngày nộp',
     ];
 
-    const rows = filteredCandidates.map((c, idx) => {
+    const rows = visible.map((c, idx) => {
       let skills = '';
       const parsed = c.parsedSkillsJson;
       if (Array.isArray(parsed)) skills = parsed.join('; ');
-      else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.skills)) {
+      else if (
+        parsed &&
+        typeof parsed === 'object' &&
+        Array.isArray(parsed.skills)
+      ) {
         skills = parsed.skills.join('; ');
       }
 
@@ -237,9 +357,11 @@ export default function RecruitmentAdminClient() {
         `"${c.email}"`,
         `"${c.phone || ''}"`,
         `"${(jobTitles[c.jobId] || '').replace(/"/g, '""')}"`,
-        c.matchScore ?? 0,
+        c.matchScore ?? '',
         c.aiStatus,
-        c.experienceYears !== null && c.experienceYears !== undefined ? c.experienceYears : '',
+        c.experienceYears !== null && c.experienceYears !== undefined
+          ? c.experienceYears
+          : '',
         `"${skills.replace(/"/g, '""')}"`,
         `"${new Date(c.createdAt).toLocaleDateString('vi-VN')}"`,
       ].join(',');
@@ -250,7 +372,10 @@ export default function RecruitmentAdminClient() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `ung_vien_${(currentJob?.title || 'tat_ca_vi_tri').replace(/\s+/g, '_')}.csv`);
+    link.setAttribute(
+      'download',
+      `ung_vien_${(currentJob?.title || 'tat_ca_vi_tri').replace(/\s+/g, '_')}.csv`,
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -259,429 +384,534 @@ export default function RecruitmentAdminClient() {
     showToast({
       type: 'success',
       title: 'Xuất file thành công',
-      message: `Đã xuất ${filteredCandidates.length} hồ sơ ứng viên ra file CSV.`,
+      message: `Đã xuất ${visible.length} hồ sơ ứng viên ra file CSV.`,
     });
   };
 
   const handleCandidateUpdated = (updated: Candidate) => {
     setCandidates((prev) =>
-      prev.map((c) => (c.id === updated.id ? updated : c))
+      prev.map((c) => (c.id === updated.id ? updated : c)),
     );
     setSelectedCandidate(updated);
   };
 
   const statsSummary = useMemo(() => {
     const total = candidates.length;
-    const evaluated = candidates.filter((c) => c.aiStatus === 'DONE').length;
-    const interview = candidates.filter((c) => {
-      const parsed = c.parsedSkillsJson;
-      return (
-        parsed &&
-        !Array.isArray(parsed) &&
-        typeof parsed === 'object' &&
-        parsed.interviewSchedule?.googleMeetUrl
-      );
-    }).length;
-    const talentPool = candidates.filter((c) => {
-      const parsed = c.parsedSkillsJson;
-      return (
-        parsed &&
-        !Array.isArray(parsed) &&
-        typeof parsed === 'object' &&
-        parsed.talentPool?.tier
-      );
-    }).length;
-    const avgScore =
-      total > 0
-        ? Math.round(
-            candidates.reduce((acc, c) => acc + (c.matchScore ?? 0), 0) / total
-          )
-        : 0;
+    const scores = candidates.flatMap((c) =>
+      typeof c.matchScore === 'number' ? [c.matchScore] : [],
+    );
+    const evaluated = scores.length;
+    const interview = candidates.filter((c) => stage(c) === 'interview').length;
+    const avgScore = evaluated
+      ? Math.round((scores.reduce((sum, n) => sum + n, 0) * 10) / evaluated) /
+        10
+      : null;
 
-    return { total, evaluated, interview, talentPool, avgScore };
+    return { total, interview, avgScore };
   }, [candidates]);
 
+  const [layout, setLayout] = useState<'list' | 'columns'>('list');
+  const [filters, setFilters] = useState(false);
+  const [phase, setPhase] = useState<'' | keyof typeof stages>('');
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem('uc-hr-theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const [menu, setMenu] = useState(false);
+  const [positions, setPositions] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const activeFilters =
+    Number(scoreFilter !== 'ALL') +
+    Number(expFilter !== 'ALL') +
+    Number(!!phase);
+  const visible =
+    showScoringFilters && phase
+      ? filteredCandidates.filter((row) => stage(row) === phase)
+      : filteredCandidates;
+  const reset = () => {
+    setPhase('');
+    setScoreFilter('ALL');
+    setExpFilter('ALL');
+    setSearchQuery('');
+  };
+  const openCandidate = (row: Candidate, slot?: string) => {
+    setPlannedSlot(slot);
+    setSelectedCandidate(row);
+  };
+  const navigate = (next: View) => {
+    setView(next);
+    setMenu(false);
+    setPositions(false);
+  };
+  const shortcuts = [
+    ['Hồ sơ', statsSummary.total, Users, 'blue', ''],
+    [
+      'Cần xem xét',
+      candidates.filter((c) => stage(c) === 'review').length,
+      ClipboardCheck,
+      'amber',
+      'review',
+    ],
+    [
+      'Đang chấm',
+      candidates.filter((c) => stage(c) === 'pending').length,
+      ScanText,
+      'purple',
+      'pending',
+    ],
+    [
+      'Đã hẹn lịch',
+      statsSummary.interview,
+      CalendarCheck,
+      'green',
+      'interview',
+    ],
+  ] as const;
+  const title = views.find(([key]) => key === view)?.[1];
+  const fresh = () => {
+    setLoadingJobs(true);
+    setLoadingCandidates(true);
+    void fetchJobs();
+    void fetchCandidates(selectedJobId);
+  };
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#fafafa] font-sans">
-      {/* Top Banner Header - Vercel Spec */}
-      <div className="bg-white border-b border-[#ebebeb] px-6 md:px-8 py-5">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#8f8f8f] uppercase tracking-wider mb-1">
-              <span>QUY TRÌNH TUYỂN DỤNG ATS</span>
-              <span>•</span>
-              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 mr-0.5 animate-pulse" />
-                HỆ THỐNG TỰ ĐỘNG ĐÃ KẾT NỐI
-              </span>
-              {candidates.some((c) => c.aiStatus === 'PENDING') && (
-                <span className="inline-flex items-center gap-1 text-[#0070f3] bg-[#d3e5ff] px-1.5 py-0.5 rounded border border-[#0070f3]/20 font-semibold animate-pulse">
-                  <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                  ĐANG CHẤM ĐIỂM AI...
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl font-semibold text-[#171717] tracking-tight">
-              Quản Trị Tuyển Dụng & Phân Tích Hồ Sơ AI
-            </h1>
-            <p className="text-xs text-[#4d4d4d] mt-0.5">
-              Theo dõi tiến độ chấm điểm CV từ Local LLM + LangChain Rubric, lịch họp Google Meet và kho hồ sơ lưu trữ
-            </p>
-          </div>
-
-          {/* Primary Action Buttons */}
-          <div className="flex items-center space-x-2.5 shrink-0 flex-wrap gap-y-2">
+    <div className="uc-admin" data-theme={dark ? 'dark' : 'light'}>
+      <aside className="uc-rail">
+        <div className="uc-brandline">
+          <Link href="/careers" className="uc-logo">
+            <CodeXml aria-hidden />
+            <span>
+              <em>Up</em>Career
+            </span>
+          </Link>
+          <button
+            className="uc-btn uc-menu"
+            aria-expanded={menu}
+            aria-label="Menu tuyển dụng"
+            onClick={() => setMenu(!menu)}
+          >
+            {menu ? <X /> : <Menu />}
+          </button>
+        </div>
+        <div className="uc-railbody" data-open={menu}>
+          <nav aria-label="Không gian tuyển dụng">
+            <p>Tuyển dụng</p>
+            {views.map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={
+                  view === key && (view !== 'board' || phase !== 'talentPool')
+                }
+                onClick={() => {
+                  if (key === 'board' && phase === 'talentPool') setPhase('');
+                  navigate(key);
+                }}
+              >
+                <Icon size={18} aria-hidden />
+                {label}
+                {key === 'score' && hasPending && <span className="uc-pulse" />}
+              </button>
+            ))}
             <button
-              onClick={handleExportCsv}
-              disabled={filteredCandidates.length === 0}
-              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs border border-slate-200 transition-colors shadow-xs disabled:opacity-50 cursor-pointer focus-ring"
-              title="Xuất danh sách ứng viên của vị trí hiện tại ra file CSV/Excel"
+              aria-pressed={view === 'board' && phase === 'talentPool'}
+              onClick={() => {
+                navigate('board');
+                reset();
+                setPhase('talentPool');
+                setFilters(true);
+              }}
             >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>Xuất CSV ({filteredCandidates.length})</span>
+              <Archive size={18} />
+              Kho nhân tài
             </button>
-
-            <Link
-              href="/"
-              target="_blank"
-              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-white hover:bg-red-50/70 text-slate-700 hover:text-red-600 font-medium text-xs border border-slate-200 transition-colors shadow-xs focus-ring"
-              title="Xem Cổng Việc Làm UpCareer công khai"
-            >
-              <Globe className="w-3.5 h-3.5 text-red-600" />
-              <span>Xem Cổng Việc Làm</span>
-              <ExternalLink className="w-3 h-3 text-slate-400" />
+            <p>Liên kết</p>
+            <Link href="/dashboard">
+              <LayoutDashboard size={18} />
+              Tổng quan HR
             </Link>
-
+            <Link href="/careers">
+              <Globe size={18} />
+              Trang việc làm
+              <ExternalLink className="ml-auto" size={14} />
+            </Link>
+          </nav>
+          <div className="uc-railfoot">
             <button
+              onClick={() => {
+                setDark(!dark);
+                try {
+                  localStorage.setItem('uc-hr-theme', dark ? 'light' : 'dark');
+                } catch {}
+              }}
+            >
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+              {dark ? 'Giao diện sáng' : 'Giao diện tối'}
+            </button>
+            <div className="uc-user">
+              <span className="uc-avatar" data-color="blue">
+                {user?.fullName?.slice(0, 1) || 'H'}
+              </span>
+              <div>
+                <strong>{user?.fullName || 'Nhân sự'}</strong>
+                <div className="uc-muted">
+                  {user?.role === 'MANAGER' ? 'Quản lý' : 'Quản trị HR'}
+                </div>
+              </div>
+              <button aria-label="Đăng xuất" title="Đăng xuất" onClick={logout}>
+                <LogOut size={17} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <main className="uc-content">
+        <header className="uc-titlebar">
+          <div>
+            <div className="uc-breadcrumb">
+              Tuyển dụng <ChevronRight size={14} /> {title}
+            </div>
+            <h1>{view === 'board' ? 'Hồ sơ ứng tuyển' : title}</h1>
+          </div>
+          <div className="uc-actions">
+            <span
+              role="status"
+              className="uc-health"
+              data-color={online === null ? 'gray' : online ? 'green' : 'red'}
+            >
+              {online === null
+                ? 'Đang kiểm tra n8n'
+                : online
+                  ? 'n8n sẵn sàng'
+                  : 'Mất kết nối n8n'}
+            </span>
+            <button
+              className="uc-btn"
+              onClick={handleExportCsv}
+              disabled={!visible.length}
+            >
+              <Download size={16} />
+              Xuất CSV ({visible.length})
+            </button>
+            <button
+              className="uc-btn uc-primary"
               onClick={() => {
                 setEditingJob(null);
                 setIsJobModalOpen(true);
               }}
-              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold text-xs transition-all shadow-xs focus-ring cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Đăng Tin Tuyển Dụng</span>
+              <Plus size={17} />
+              Đăng tin
             </button>
           </div>
-        </div>
-      </div>
-
-      {/* Control Bar: Job Selector, Segmented Pills, Status, Search */}
-      <div className="bg-white/95 border-b border-slate-200 px-6 md:px-8 py-3 backdrop-blur-md sticky top-0 z-20 space-y-2.5">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Job Post Selector */}
-          <div className="flex items-center space-x-3 flex-wrap gap-y-2">
-            <div className="flex items-center space-x-1.5 shrink-0">
-              <Briefcase className="w-3.5 h-3.5 text-red-600" />
-              <span className="font-mono text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Vị trí:
+        </header>
+        {showScoringFilters && !loadError && (
+          <div className="uc-stats">
+            {shortcuts.map(([text, count, Icon, color, key]) => (
+              <button
+                key={text}
+                className="uc-sheet"
+                aria-label={'Lọc ' + text.toLowerCase()}
+                aria-pressed={phase === key}
+                onClick={() => {
+                  reset();
+                  setPhase(key);
+                  navigate('board');
+                }}
+              >
+                <span className="uc-stat-icon" data-color={color}>
+                  <Icon size={21} />
+                </span>
+                <span>
+                  <span className="uc-muted">{text}</span>
+                  <strong>{loadingCandidates ? '…' : count}</strong>
+                </span>
+              </button>
+            ))}
+            <div className="uc-sheet">
+              <span className="uc-stat-icon" data-color="blue">
+                <ChartNoAxesColumn size={21} />
+              </span>
+              <span>
+                <span className="uc-muted">Điểm TB</span>
+                <strong>
+                  {loadingCandidates
+                    ? '…'
+                    : statsSummary.avgScore == null
+                      ? '—'
+                      : statsSummary.avgScore + '%'}
+                </strong>
               </span>
             </div>
-
-            {loadingJobs ? (
-              <div className="h-8 w-48 bg-slate-100 rounded-lg animate-pulse"></div>
-            ) : jobs.length === 0 ? (
-              <span className="text-xs text-slate-400">Chưa có tin tuyển dụng nào</span>
-            ) : (
-              <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
-                {/* Segmented Job Pills */}
-                <div className="flex items-center space-x-1.5 overflow-x-auto max-w-full py-0.5">
+          </div>
+        )}
+        <div className="uc-toolbar">
+          <label className="uc-search">
+            <Search size={17} />
+            <input
+              type="search"
+              aria-label="Tìm ứng viên"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tên, email, kỹ năng…"
+            />
+          </label>
+          <div
+            className="uc-picker"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPositions(false);
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget))
+                setPositions(false);
+            }}
+          >
+            <button
+              className="uc-btn"
+              aria-expanded={positions}
+              onClick={() => setPositions(!positions)}
+            >
+              <span className="truncate">
+                {currentJob?.title || 'Tất cả vị trí'}
+              </span>
+              <span className="uc-muted">
+                {currentJob
+                  ? jobCounts.get(currentJob.id)
+                  : Array.from(jobCounts.values()).reduce(
+                      (a, b) => a + b,
+                      0,
+                    )}{' '}
+                CV
+              </span>
+              <ChevronDown size={16} />
+            </button>
+            {positions && (
+              <div className="uc-options uc-sheet">
+                <input
+                  type="search"
+                  className="uc-btn"
+                  aria-label="Tìm vị trí"
+                  placeholder="Tìm vị trí"
+                  value={jobQuery}
+                  onChange={(e) => setJobQuery(e.target.value)}
+                />
+                {[
+                  { id: 'ALL', title: 'Tất cả vị trí' },
+                  ...jobs.filter((j) =>
+                    j.title
+                      .toLowerCase()
+                      .includes(jobQuery.trim().toLowerCase()),
+                  ),
+                ].map((job) => (
                   <button
-                    type="button"
-                    aria-pressed={selectedJobId === 'ALL'}
-                    onClick={() => setSelectedJobId('ALL')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center space-x-2 shrink-0 cursor-pointer ${selectedJobId === 'ALL' ? 'bg-red-600 text-white shadow-xs font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'}`}
-                  >
-                    <span>Tất cả vị trí</span>
-                    <span className={`px-1.5 py-0.2 rounded font-mono text-[10px] ${selectedJobId === 'ALL' ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                      {jobs.reduce((total, job) => total + (job._count?.candidates ?? 0), 0)} CV
-                    </span>
-                  </button>
-                  {jobs.map((job) => {
-                    const isSelected = job.id === selectedJobId;
-                    return (
-                      <button
-                        key={job.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => setSelectedJobId(job.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center space-x-2 shrink-0 cursor-pointer ${
-                          isSelected
-                            ? 'bg-red-600 text-white shadow-xs font-semibold'
-                            : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-                        }`}
-                      >
-                        <span className="truncate max-w-[180px]">{job.title}</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded font-mono text-[10px] ${
-                            isSelected
-                              ? 'bg-white/25 text-white font-bold'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {job._count?.candidates ?? 0} CV
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {currentJob && (
-                  <button
+                    key={job.id}
+                    aria-pressed={job.id === selectedJobId}
                     onClick={() => {
-                      setEditingJob(currentJob);
-                      setIsJobModalOpen(true);
+                      chooseJob(job.id);
+                      setPositions(false);
+                      setJobQuery('');
                     }}
-                    className="p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition-colors shadow-xs cursor-pointer"
-                    title="Chỉnh sửa tin tuyển dụng"
-                    aria-label="Chỉnh sửa tin tuyển dụng"
                   >
-                    <Edit className="w-3.5 h-3.5" />
+                    {job.title}
+                    {job.id !== 'ALL' && (
+                      <span className="uc-muted">
+                        {jobCounts.get(job.id)} CV
+                      </span>
+                    )}
                   </button>
-                )}
-
-                {currentJob && (
-                  <button
-                    onClick={handleToggleJobStatus}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-mono font-medium border transition-colors shadow-xs cursor-pointer ${
-                      currentJob.status === 'OPEN'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                        : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-                    }`}
-                  >
-                    {currentJob.status === 'OPEN' ? '● ĐANG MỞ' : '○ ĐÃ ĐÓNG'}
-                  </button>
-                )}
+                ))}
               </div>
             )}
           </div>
-
-          {/* Search Candidate Input & Refresh */}
-          <div className="flex items-center space-x-2 shrink-0">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm ứng viên, email, kỹ năng..."
-                className="pl-8 pr-7 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 text-xs focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors w-52 md:w-64 shadow-xs"
-                aria-label="Tìm kiếm ứng viên"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Xóa từ khóa tìm kiếm"
-                >
-                  <span className="text-xs">×</span>
-                </button>
-              )}
-            </div>
-
+          {showScoringFilters && (
             <button
-              onClick={() => {
-                if (selectedJobId) fetchCandidates(selectedJobId);
-              }}
-              disabled={loadingCandidates}
-              className="p-2 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs transition-colors disabled:opacity-50 shadow-xs cursor-pointer focus-ring"
-              title="Làm mới danh sách ứng viên"
-              aria-label="Làm mới danh sách ứng viên"
+              className="uc-btn"
+              aria-expanded={filters}
+              onClick={() => setFilters(!filters)}
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${loadingCandidates ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Multi-dimensional Filter Bar (Score & Experience) */}
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <Filter className="w-3 h-3 text-red-500" />
-              ĐIỂM AI:
-            </span>
-            <button
-              onClick={() => setScoreFilter('ALL')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                scoreFilter === 'ALL'
-                  ? 'bg-slate-900 text-white font-medium'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Tất cả
-            </button>
-            <button
-              onClick={() => setScoreFilter(scoreFilter === 'TOP' ? 'ALL' : 'TOP')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                scoreFilter === 'TOP'
-                  ? 'bg-emerald-600 text-white font-medium'
-                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-              }`}
-            >
-              ⭐ Xuất sắc (≥ 80%)
-            </button>
-            <button
-              onClick={() => setScoreFilter(scoreFilter === 'MEDIUM' ? 'ALL' : 'MEDIUM')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                scoreFilter === 'MEDIUM'
-                  ? 'bg-amber-600 text-white font-medium'
-                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-              }`}
-            >
-              Tiềm năng (50-79%)
-            </button>
-            <button
-              onClick={() => setScoreFilter(scoreFilter === 'LOW' ? 'ALL' : 'LOW')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                scoreFilter === 'LOW'
-                  ? 'bg-rose-600 text-white font-medium'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
-              }`}
-            >
-              &lt; 50%
-            </button>
-
-            <span className="text-slate-300 mx-1">|</span>
-
-            <span className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-wider">
-              KINH NGHIỆM:
-            </span>
-            <button
-              onClick={() => setExpFilter(expFilter === 'JUNIOR' ? 'ALL' : 'JUNIOR')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                expFilter === 'JUNIOR'
-                  ? 'bg-slate-900 text-white font-medium'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Junior (&lt; 2Y)
-            </button>
-            <button
-              onClick={() => setExpFilter(expFilter === 'MIDDLE' ? 'ALL' : 'MIDDLE')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                expFilter === 'MIDDLE'
-                  ? 'bg-slate-900 text-white font-medium'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Middle (2-5Y)
-            </button>
-            <button
-              onClick={() => setExpFilter(expFilter === 'SENIOR' ? 'ALL' : 'SENIOR')}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
-                expFilter === 'SENIOR'
-                  ? 'bg-slate-900 text-white font-medium'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Senior (&gt; 5Y)
-            </button>
-          </div>
-
-          {(scoreFilter !== 'ALL' || expFilter !== 'ALL' || searchQuery) && (
-            <button
-              onClick={() => {
-                setScoreFilter('ALL');
-                setExpFilter('ALL');
-                setSearchQuery('');
-              }}
-              className="text-[11px] font-mono text-red-600 hover:underline cursor-pointer"
-            >
-              Đặt lại bộ lọc
+              <SlidersHorizontal size={16} />
+              Bộ lọc{activeFilters ? ' (' + activeFilters + ')' : ''}
             </button>
           )}
+          <button
+            aria-label="Làm mới danh sách"
+            title="Làm mới"
+            className="uc-btn"
+            onClick={fresh}
+            disabled={loadingCandidates || loadingJobs}
+          >
+            <RefreshCw
+              size={16}
+              className={loadingCandidates ? 'animate-spin' : ''}
+            />
+          </button>
+          {view === 'board' && (
+            <div className="uc-segment">
+              <button
+                aria-pressed={layout === 'list'}
+                onClick={() => setLayout('list')}
+              >
+                <List size={16} />
+                Danh sách
+              </button>
+              <button
+                aria-pressed={layout === 'columns'}
+                onClick={() => setLayout('columns')}
+              >
+                <Columns3 size={16} />
+                Theo cột
+              </button>
+            </div>
+          )}
         </div>
-      </div>
-
-      {/* Main Kanban Content Area */}
-      <div className="flex-1 max-w-7xl w-full mx-auto p-6 md:p-8 space-y-4">
-        {/* Real-time Candidate Pipeline Stats Ribbon */}
-        {jobs.length > 0 && !loadingCandidates && (
-          <div className="bg-white rounded-[10px] p-3.5 border border-[#ebebeb] shadow-[0px_1px_1px_rgba(0,0,0,0.04)] flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-[#8f8f8f] uppercase tracking-wider">CHỈ SỐ PIPELINE:</span>
-              <span className="font-semibold text-[#171717]">
-                {currentJob?.title || 'Tất cả vị trí'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:gap-4 font-mono text-[11px]">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#fafafa] border border-[#ebebeb] text-[#4d4d4d]">
-                <span>TỔNG HỒ SƠ:</span>
-                <strong className="text-[#171717]">{statsSummary.total}</strong>
-              </span>
-
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
-                <span>AI ĐÃ CHẤM:</span>
-                <strong>{statsSummary.evaluated}</strong>
-              </span>
-
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#d3e5ff] border border-[#0070f3]/20 text-[#0761d1]">
-                <span>LỊCH MEET:</span>
-                <strong>{statsSummary.interview}</strong>
-              </span>
-
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800">
-                <span>KHO NHÂN TÀI:</span>
-                <strong>{statsSummary.talentPool}</strong>
-              </span>
-
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#f2f2f2] border border-[#ebebeb] text-[#171717] font-semibold">
-                <span>ĐIỂM TB:</span>
-                <strong>{statsSummary.avgScore}%</strong>
-              </span>
-            </div>
-          </div>
-        )}
-
-        {loadingCandidates ? (
-          <div className="h-96 flex flex-col items-center justify-center space-y-2 text-[#8f8f8f] text-xs font-mono">
-            <div className="h-5 w-5 border-2 border-[#171717] border-t-transparent rounded-full animate-spin"></div>
-            <span>LOADING_CANDIDATE_PIPELINE...</span>
-          </div>
-        ) : jobs.length === 0 ? (
-          <div className="h-96 flex flex-col items-center justify-center space-y-3 text-center border border-[#ebebeb] bg-white rounded-[12px] p-8 shadow-[0px_1px_1px_rgba(0,0,0,0.04)]">
-            <div className="w-10 h-10 rounded-[6px] bg-[#fafafa] border border-[#ebebeb] flex items-center justify-center mx-auto text-[#8f8f8f]">
-              <Briefcase className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[#171717]">
-                Chưa có vị trí tuyển dụng nào
-              </h3>
-              <p className="text-xs text-[#8f8f8f] mt-1 max-w-md">
-                Tạo một tin tuyển dụng mới để tiếp nhận CV từ ứng viên và kích hoạt quy trình thẩm định tự động bằng Local LLM + LangChain Rubric.
-              </p>
-            </div>
+        {currentJob && (
+          <div className="uc-actions">
+            <strong>{currentJob.title}</strong>
             <button
+              className="uc-btn"
+              aria-label="Chỉnh sửa tin tuyển dụng"
               onClick={() => {
-                setEditingJob(null);
+                setEditingJob(currentJob);
                 setIsJobModalOpen(true);
               }}
-              className="px-3.5 py-1.5 rounded-[6px] bg-[#171717] hover:bg-[#333333] text-white font-medium text-xs transition-colors shadow-[0px_1px_1px_rgba(0,0,0,0.04)]"
             >
-              Tạo Tin Đầu Tiên
+              <Edit size={15} />
+              Sửa tin
+            </button>
+            <button className="uc-btn" onClick={handleToggleJobStatus}>
+              {currentJob.status === 'OPEN' ? 'Đóng tuyển' : 'Mở lại tin'}
             </button>
           </div>
-        ) : (
+        )}
+        {showScoringFilters && (filters || phase) && (
+          <div className="uc-sheet uc-filters">
+            <div>
+              <label htmlFor="uc-stage">Trạng thái</label>
+              <select
+                id="uc-stage"
+                value={phase}
+                onChange={(e) => setPhase(e.target.value as typeof phase)}
+              >
+                <option value="">Tất cả</option>
+                {Object.entries(stages).map(([key, [text]]) => (
+                  <option key={key} value={key}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+              <button className="uc-btn" onClick={reset}>
+                Đặt lại bộ lọc
+              </button>
+            </div>
+            {filters && (
+              <>
+                <div>
+                  <span>Điểm AI</span>
+                  {(
+                    [
+                      ['ALL', 'Tất cả'],
+                      ['TOP', 'Xuất sắc (≥ 80%)'],
+                      ['MEDIUM', 'Tiềm năng (50–79%)'],
+                      ['LOW', '< 50%'],
+                      ['UNSCORED', 'Chưa có điểm'],
+                    ] as const
+                  ).map(([key, text]) => (
+                    <button
+                      key={key}
+                      aria-pressed={scoreFilter === key}
+                      onClick={() =>
+                        setScoreFilter(scoreFilter === key ? 'ALL' : key)
+                      }
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <span>Kinh nghiệm</span>
+                  {(
+                    [
+                      ['ALL', 'Tất cả'],
+                      ['JUNIOR', 'Junior (< 2 năm)'],
+                      ['MIDDLE', 'Middle (2–5 năm)'],
+                      ['SENIOR', 'Senior (> 5 năm)'],
+                      ['UNKNOWN', 'Chưa rõ kinh nghiệm'],
+                    ] as const
+                  ).map(([key, text]) => (
+                    <button
+                      key={key}
+                      aria-pressed={expFilter === key}
+                      onClick={() =>
+                        setExpFilter(expFilter === key ? 'ALL' : key)
+                      }
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {loadingCandidates || loadingJobs ? (
+          <div
+            role="status"
+            className="uc-sheet uc-empty motion-safe:animate-pulse"
+          >
+            Đang tải hồ sơ…
+          </div>
+        ) : loadError || jobError ? (
+          <div role="alert" className="uc-sheet uc-empty">
+            Không tải được dữ liệu tuyển dụng.{' '}
+            <button className="uc-btn" onClick={fresh}>
+              Thử lại
+            </button>
+          </div>
+        ) : !jobs.length ? (
+          <div className="uc-sheet uc-empty">
+            <Briefcase />
+            Chưa có vị trí tuyển dụng nào. Hãy đăng tin đầu tiên để nhận CV.
+          </div>
+        ) : view !== 'board' ? (
+          <RecruitmentWorkspace
+            view={view}
+            rows={visible}
+            titles={jobTitles}
+            open={openCandidate}
+          />
+        ) : layout === 'columns' ? (
           <RecruitmentKanbanBoard
-            candidates={filteredCandidates}
+            candidates={visible}
             jobTitles={selectedJobId === 'ALL' ? jobTitles : undefined}
-            onSelectCandidate={(cand) => setSelectedCandidate(cand)}
+            onSelectCandidate={openCandidate}
+          />
+        ) : (
+          <CandidateList
+            candidates={visible}
+            jobTitles={jobTitles}
+            onSelectCandidate={openCandidate}
           />
         )}
-      </div>
-
+      </main>
       {/* Split-View Candidate Detail Modal */}
       <CandidateDetailModal
+        key={selectedCandidate?.id}
+        initialSlot={plannedSlot}
+        jobTitle={
+          selectedCandidate ? jobTitles[selectedCandidate.jobId] : undefined
+        }
         candidate={selectedCandidate}
         onClose={() => setSelectedCandidate(null)}
         onCandidateUpdated={handleCandidateUpdated}
         onCandidateDeleted={(id) => {
           candidateRequest.current++;
-          setCandidates(current=>current.filter(candidate=>candidate.id!==id));
+          setCandidates((current) =>
+            current.filter((candidate) => candidate.id !== id),
+          );
           setSelectedCandidate(null);
           setLoadingCandidates(false);
           fetchJobs();
@@ -698,7 +928,7 @@ export default function RecruitmentAdminClient() {
         }}
         onSuccess={(savedJob) => {
           fetchJobs();
-          setSelectedJobId(savedJob.id);
+          chooseJob(savedJob.id);
         }}
       />
     </div>
