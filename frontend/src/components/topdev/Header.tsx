@@ -22,7 +22,8 @@ import {
   ShieldCheck,
   Compass,
   Heart,
-  UserCheck
+  UserCheck,
+  BookOpen
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { SalaryCalculatorModal } from './SalaryCalculatorModal';
@@ -304,6 +305,16 @@ export const Header: React.FC<HeaderProps> = ({
                         <Heart className="w-4 h-4 text-slate-400" />
                         <span className="leading-tight">Quản Trị Gắn Kết & Phúc Lợi</span>
                       </Link>
+                      <Link
+                        href="/knowledge-base"
+                        onClick={() => setHrDropdownOpen(false)}
+                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
+                          pathname === '/knowledge-base' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        <BookOpen className="w-4 h-4 text-indigo-500" />
+                        <span className="leading-tight">Quản Trị Kho Tri Thức & FAQ AI</span>
+                      </Link>
                     </div>
                   )}
                 </div>
@@ -372,10 +383,30 @@ export const Header: React.FC<HeaderProps> = ({
                         <FileText className="w-4 h-4 text-slate-400" />
                         <span className="leading-tight">Biểu Mẫu Tự Đánh Giá 360°</span>
                       </Link>
+                      <Link
+                        href="/knowledge-base"
+                        onClick={() => setHrDropdownOpen(false)}
+                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
+                          pathname === '/knowledge-base' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        <BookOpen className="w-4 h-4 text-indigo-500" />
+                        <span className="leading-tight">Cẩm Nang Chính Sách & Hỏi Đáp AI</span>
+                      </Link>
                     </div>
                   )}
                 </div>
               )}
+
+              <Link
+                href="/knowledge-base"
+                className={`hover:text-red-600 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 py-1.5 px-1 cursor-pointer ${
+                  pathname === '/knowledge-base' ? 'text-red-600 font-bold' : ''
+                }`}
+              >
+                <BookOpen className={`w-3.5 h-3.5 xl:w-4 xl:h-4 ${pathname === '/knowledge-base' ? 'text-red-600' : 'text-indigo-500'}`} />
+                <span>Kho Tri Thức & Hỏi Đáp AI</span>
+              </Link>
 
               <button
                 onClick={() => handleNavClick('companies-section')}
@@ -551,6 +582,15 @@ export const Header: React.FC<HeaderProps> = ({
                               <Heart className="w-4 h-4 text-slate-400" />
                               <span>Quản Trị Gắn Kết & Phúc Lợi</span>
                             </Link>
+
+                            <Link
+                              href="/knowledge-base"
+                              onClick={() => setProfileDropdownOpen(false)}
+                              className="flex items-center gap-2.5 px-4 py-2 hover:bg-red-50/60 hover:text-red-600 transition-colors"
+                            >
+                              <BookOpen className="w-4 h-4 text-indigo-500" />
+                              <span>Quản Trị Kho Tri Thức & FAQ AI</span>
+                            </Link>
                           </>
                         ) : (
                           <>
@@ -588,6 +628,15 @@ export const Header: React.FC<HeaderProps> = ({
                             >
                               <FileText className="w-4 h-4 text-slate-400" />
                               <span>Biểu Mẫu Tự Đánh Giá 360°</span>
+                            </Link>
+
+                            <Link
+                              href="/knowledge-base"
+                              onClick={() => setProfileDropdownOpen(false)}
+                              className="flex items-center gap-2.5 px-4 py-2 hover:bg-red-50/60 hover:text-red-600 transition-colors"
+                            >
+                              <BookOpen className="w-4 h-4 text-indigo-500" />
+                              <span>Cẩm Nang Chính Sách & Hỏi Đáp AI</span>
                             </Link>
                           </>
                         )}
@@ -771,6 +820,15 @@ export const Header: React.FC<HeaderProps> = ({
                 </Link>
               </>
             ) : null}
+
+            <Link
+              href="/knowledge-base"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full text-left py-2.5 px-3 text-indigo-700 hover:bg-indigo-50 rounded-md flex items-center gap-2"
+            >
+              <BookOpen className="w-4 h-4 text-indigo-600" />
+              Kho Tri Thức & Hỏi Đáp AI (FAQ)
+            </Link>
 
             <button
               onClick={() => { setMobileMenuOpen(false); handleReportModalClick(); }}

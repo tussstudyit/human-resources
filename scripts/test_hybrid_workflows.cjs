@@ -7,7 +7,7 @@ async function run(w,name,input,previous={},helpers={}){
   $:name=>({first:()=>({json:previous[name]})}),Buffer,URL};
  return (await vm.runInNewContext('(async function(){'+source+'}).call(thisArg)',{...context,thisArg:{helpers}},{timeout:1000}))[0];
 }
-test('exports contain executable, connected nodes and no literal API keys',()=>{
+test('exports contain executable, connected nodes and zero external AI API keys or Gemini URLs',()=>{
  for(const w of [wf,interview,reject]){
   const names=new Set(w.nodes.map(n=>n.name));assert.equal(names.size,w.nodes.length);
   for(const n of w.nodes){
@@ -19,6 +19,10 @@ test('exports contain executable, connected nodes and no literal API keys',()=>{
   for(const [source,outs] of Object.entries(w.connections)){assert.ok(names.has(source));for(const edges of Object.values(outs).flat())for(const e of edges)assert.ok(names.has(e.node));}
  }
  assert.ok(wf.nodes.length>=45&&wf.nodes.length<=55);assert.ok(!wf.nodes.some(n=>n.type.endsWith('.stickyNote')));
+ const serialized=JSON.stringify(wf).toLowerCase();
+ assert.ok(!serialized.includes('gemini'));
+ assert.ok(!serialized.includes('generativelanguage'));
+ assert.ok(!serialized.includes('googlepalmapi'));
 });
 test('WF04 accepts any valid versioned rubric, without requiring HR approval',()=>{
  const gate=wf.nodes.find(n=>n.name==='Rubric Available?');
@@ -27,17 +31,17 @@ test('WF04 accepts any valid versioned rubric, without requiring HR approval',()
  assert.ok(!JSON.stringify(wf).includes('RUBRIC_APPROVAL_REQUIRED'));
  assert.ok(wf.nodes.find(n=>n.name==='Missing Rubric Review').parameters.jsCode.includes('JD_REQUIREMENTS_REQUIRED'));
 });
-test('upstream error and truncated AI output never become valid scored extractions',async()=>{
+test('upstream error and truncated Local LLM output never become valid scored extractions',async()=>{
  const previous={'Canonical Context':{ctx:{evaluationId:'synthetic'}}};
- for(const response of [{error:'rate limited'},{candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{}'}]}}]},
-  {candidates:[{finishReason:'STOP',content:{parts:[{text:'{"matchScore":95}'}]}}]}]){
+ for(const response of [{error:'rate limited'},{done:true,done_reason:'length',message:{content:'{}'}},
+  {done:true,done_reason:'stop',message:{content:'{"matchScore":95}'}}]){
   const output=await run(wf,'Validate AI Extraction',response,previous);assert.equal(output.json.valid,false);assert.equal(output.json.matchScore,undefined);
  }
 });
 test('document evidence drives score; repair and initial validation use the same schema',async()=>{
  const ctx={evaluationId:'synthetic',rubric:{requiredSkills:['Node.js'],weights:{skills:40,projects:30,production:20,discipline:10}},referenceDate:'2026-10-30'};
  const extraction={claims:[{criterion:'skills',skill:'NodeJS',quote:'Developed a NodeJS application.',segmentId:'s1'}],employmentIntervals:[],missingInformation:[]};
- const response={candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(extraction)}]}}]};
+ const response={done:true,done_reason:'stop',message:{role:'assistant',content:JSON.stringify(extraction)}};
  for(const name of ['Validate AI Extraction','Validate Repaired Extraction'])assert.equal((await run(wf,name,response,{'Canonical Context':{ctx}})).json.valid,true);
  const scored=await run(wf,'Compute Deterministic Rubric',{ctx,extraction,segments:[{id:'s1',text:'Developed a NodeJS application.'}]});
  assert.equal(scored.json.report.matchScore,40);
@@ -49,7 +53,7 @@ test('JD enrichment failure uses only the approved rubric, without inventing ski
  assert.equal(out.json.jdAnalysisWarning,'JD_ENRICHMENT_UNAVAILABLE');
  const missing=await run(wf,'Validate JD Analysis',{error:{status:429}},{'Canonical Context':{ctx:{}}});
  assert.equal(missing.json.valid,false);
- const fenced=await run(wf,'Validate JD Analysis',{candidates:[{finishReason:'STOP',content:{parts:[{text:'```json\n{"requiredSkills":["NodeJS"]}\n```'}]}}]},{'Canonical Context':{ctx}});
+ const fenced=await run(wf,'Validate JD Analysis',{done:true,done_reason:'stop',message:{content:'```json\n{"requiredSkills":["NodeJS"]}\n```'}},{'Canonical Context':{ctx}});
  assert.equal(fenced.json.jdAnalysis.requiredSkills[0],'NodeJS');assert.equal(fenced.json.jdAnalysisWarning,null);
 });
 test('provider failures are classified and never sent to schema repair or scoring',async()=>{

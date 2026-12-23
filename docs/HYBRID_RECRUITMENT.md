@@ -16,7 +16,7 @@
 4. Webhook n8n xác thực Header Auth trước; WF_04 tiếp tục chuyển header x-api-key đến API claim. Backend xác thực và claim nguyên tử **trước khi tải file hoặc gọi AI**. Yêu cầu sai bị từ chối; yêu cầu trùng không chạy lại.
 5. Sau khi claim, webhook phản hồi 202. Kết quả cuối được cập nhật qua callback riêng.
 6. JD thiếu kỹ năng đủ rõ để tạo rubric (`JD_REQUIREMENTS_REQUIRED`) hoặc PDF không đọc được: chuyển `NEEDS_REVIEW`, điểm `null`. Rubric tự động hợp lệ được dùng ngay, không chặn vì chưa duyệt.
-7. Gemini phân tích JD, trích xuất claims và đoạn dẫn chứng. Schema/type/finishReason phải hợp lệ. Output CV được sửa tối đa một lần; không fallback điểm 75.
+7. Local LLM Ollama (`qwen2.5:3b`) phân tích JD, trích xuất claims và đoạn dẫn chứng theo JSON Schema. Schema/type/done_reason phải hợp lệ. Output CV được sửa tối đa một lần; không fallback điểm 75.
 8. Chuẩn hóa kỹ năng, đối chiếu đoạn trích, tính điểm theo quy tắc và tạo báo cáo giải thích.
 9. Backend **tự tính lại** bằng cùng scoring engine, lưu lịch sử và chỉ cập nhật projection nếu đây là phiên mới nhất.
 10. HR duyệt kết quả trên modal ứng viên. Sau đó HR/MANAGER mới có thể yêu cầu WF_05/06. Chấm điểm không tự gửi thư từ chối.
@@ -44,7 +44,7 @@ Trọng số mặc định: kỹ năng 40, dự án 30, production 20, kỷ lu�
 - Điểm = tổng `weight × level / 4`, làm tròn hai chữ số.
 - Kinh nghiệm: hợp các khoảng tháng có mốc thời gian trong trích dẫn, không cộng trùng. Không suy số năm từ số keyword.
 - Dẫn chứng không khớp, trùng, thiếu thông tin, ngày chưa xác minh, nội dung chỉ dẫn bất thường hoặc gần ngưỡng điểm → người đánh giá.
-- Gemini chỉ chọn hướng cần hỏi sâu trong feedback; câu hỏi được dựng từ mẫu kiểm soát. Gemini không thay điểm/rubric.
+- Local LLM chỉ chọn hướng cần hỏi sâu trong feedback; câu hỏi được dựng từ mẫu kiểm soát. Local LLM không thay điểm/rubric.
 
 **Document-supported không phải externally-verified.** CV có thể tự khai sai. Điểm phản ánh mức phù hợp có căn cứ trong tài liệu, cần phỏng vấn hoặc kiểm tra thực hành để xác nhận ngoài đời. Bộ quy tắc v1 cần tiếp tục hiệu chỉnh trên bộ CV–JD có nhãn của HR; chưa công bố độ chính xác định lượng.
 
@@ -85,9 +85,9 @@ RSVP/CX: GET chỉ hiện form, POST mới ghi dữ liệu; link có HMAC, hết
 - `N8N_API_KEY`: backend và service handshake.
 - `JWT_SECRET`: bắt buộc ít nhất 32 ký tự; không có fallback hardcode.
 - `N8N_CV_WEBHOOK`, `N8N_SCHEDULE_WEBHOOK`, `N8N_REJECTION_WEBHOOK`: production webhooks của hr_n8n, cổng host 5679.
-- `GEMINI_MODEL`: fallback trong source là `gemini-3.5-flash`; production hiện pin `gemini-3.1-flash-lite` sau khi model 3.5 trả 429/503. Flash Lite đã chấm CV mẫu và hồ sơ thật thành công. `gemini-2.5-flash` được liệt kê nhưng đã trả NOT_FOUND khi generate trong môi trường kiểm tra. Xem [báo cáo sửa lỗi production 31/10/2026](PRODUCTION_RECRUITMENT_CHECK_2026-10-31.md).
+- `OLLAMA_BASE_URL` & `OLLAMA_LLM_MODEL` (`qwen2.5:3b`) + `OLLAMA_EMBED_MODEL` (`nomic-embed-text`): cấu hình Self-Hosted Local LLM & LangChain RAG nội bộ, loại bỏ hoàn toàn API Key AI bên ngoài.
 - `PUBLIC_BACKEND_URL`: URL mà ứng viên thực sự truy cập được; localhost chỉ phù hợp demo cùng máy.
-- Credential n8n: Gemini HTTP Header Auth, Google Calendar OAuth2 và SMTP được giữ bằng tham chiếu; không xuất credential đã giải mã.
+- Credential n8n: HTTP Header Auth nội bộ (`x-api-key`), Google Calendar OAuth2 và SMTP được giữ bằng tham chiếu; không sử dụng khóa AI bên ngoài.
 - URL nội bộ từ n8n tới API hiện là `http://host.docker.internal:3001`, tương thích extra_hosts trong Compose.
 
 Workflow không lưu payload execution thành công/lỗi hoặc tiến trình trung gian; log dữ liệu tuyển dụng dài hạn nằm ở backend có phân quyền. CV gốc vẫn là file ở uploads/cv; cần chính sách lưu giữ/xóa phù hợp trước khi dùng dữ liệu thật ngoài demo.

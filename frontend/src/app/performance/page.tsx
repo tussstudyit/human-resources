@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
   TrendingUp,
@@ -246,8 +247,13 @@ export default function PerformancePage() {
   const pendingCount = employees.filter(e => !e.completed).length;
 
   return (
-    <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
-      <Header />
+    <RoleGuard
+      allowedRoles={['HR', 'MANAGER']}
+      pageTitle="Quản Trị Hiệu Suất & Đánh Giá 360°"
+      employeeRedirectMessage="Bảng giám sát tiến độ đánh giá toàn công ty và phát hành Magic Link chỉ dành cho Quản trị HR. Nhân viên vui lòng thực hiện tự đánh giá tại mục Biểu Mẫu Tự Đánh Giá 360°."
+    >
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+        <Header />
 
       <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
           {/* Hero Banner Header */}
@@ -483,7 +489,8 @@ export default function PerformancePage() {
               </div>
           </div>
         </main>
-      <Footer />
-    </div>
+        <Footer />
+      </div>
+    </RoleGuard>
   );
 }

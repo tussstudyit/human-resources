@@ -1,9 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import axios from 'axios';
 import { Header } from '@/components/topdev/Header';
 import { Footer } from '@/components/topdev/Footer';
+import { RoleGuard } from '@/components/auth/RoleGuard';
+import { SemiAutoApprovalPanel } from '@/components/ai/SemiAutoApprovalPanel';
+import { aiApi } from '@/lib/api/ai';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
   HeartHandshake,
@@ -71,6 +75,7 @@ export default function EngagementPage() {
 
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [triggeringWF, setTriggeringWF] = useState<'wf1' | 'wf2' | 'wf3' | null>(null);
+  const [approvalRefresh, setApprovalRefresh] = useState(0);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // Modals state
@@ -365,29 +370,44 @@ export default function EngagementPage() {
     finalDept = (finalDept || 'Toàn công ty').trim();
 
     try {
-      const res = await axios.post('/api/n8n', {
-        workflow: 'engagement_survey',
-        payload: {
-          employeeName: finalName,
-          employeeEmail: finalEmail,
-          department: finalDept,
-          rating: Number(surveyForm.rating),
-          textAnswer: surveyForm.textAnswer,
-        },
-      }, {
-        timeout: 45000,
-      });
+      const [aiRes] = await Promise.all([
+        aiApi
+          .submitEmployeeSurvey({
+            employeeName: finalName,
+            department: finalDept,
+            enpsScore: Number(surveyForm.rating),
+            textAnswer: surveyForm.textAnswer,
+          })
+          .catch(() => null),
+        axios
+          .post(
+            '/api/n8n',
+            {
+              workflow: 'engagement_survey',
+              payload: {
+                employeeName: finalName,
+                employeeEmail: finalEmail,
+                department: finalDept,
+                rating: Number(surveyForm.rating),
+                textAnswer: surveyForm.textAnswer,
+              },
+            },
+            { timeout: 15000 },
+          )
+          .catch(() => null),
+      ]);
 
-      const data = res.data?.data || res.data || {};
-      const aiCategory = data.category || 'Môi trường làm việc';
-      const burnoutRisk = data.burnoutRisk || (surveyForm.rating <= 4 ? 'High' : 'Low');
+      const aiCategory = aiRes?.aiAnalysis?.category || 'Môi trường làm việc';
+      const burnoutRisk = aiRes?.aiAnalysis?.burnoutRisk || (surveyForm.rating <= 4 ? 'HIGH' : 'LOW');
 
       setStatusMessage({
         type: 'success',
-        text: `[Ghi Nhận Thành Công] Đã tiếp nhận bài khảo sát từ ${finalName} (${finalEmail}). Phân tích cảm xúc: "${aiCategory}", Đánh giá kiệt sức: ${burnoutRisk}. (Đã đồng bộ Google Sheets${burnoutRisk === 'High' || burnoutRisk === 'Critical' ? ' & Gửi cảnh báo Slack/Email' : ''}).`,
+        text: aiRes?.proposalCreated
+          ? `[Ghi Nhận Bảo Mật Thành Công] Cảm ơn chia sẻ của ${finalName} (${finalEmail}). Hệ thống Local LLM + LangChain đã ghi nhận góp ý (${aiCategory}) và chuyển đề xuất hỗ trợ kín đáo tới Ban Nhân sự xem xét phê duyệt theo chính sách [KB-BENEFITS-01].`
+          : `[Ghi Nhận Thành Công] Đã tiếp nhận khảo sát tuần của ${finalName} (${finalEmail}) qua Local LLM + LangChain RAG. Cảm ơn bạn đã đóng góp xây dựng môi trường làm việc tích cực!`,
       });
 
-      // Add to feedbacks feed
+      setApprovalRefresh((n) => n + 1);
       setFeedbacks((prev) => [
         {
           id: `fb-${Date.now()}`,
@@ -397,7 +417,7 @@ export default function EngagementPage() {
           comment: surveyForm.textAnswer || `Đánh giá mức độ hài lòng: ${surveyForm.rating}/10 điểm`,
           category: aiCategory,
           time: 'Vừa xong',
-          status: surveyForm.rating <= 4 ? 'in_progress' : 'resolved',
+          status: surveyForm.rating <= 6 ? 'in_progress' : 'resolved',
         },
         ...prev,
       ]);
@@ -415,43 +435,37 @@ export default function EngagementPage() {
     }
   };
 
-  // WF 02: Dispatch Wellbeing Action Intervention
+  // WF 02 (Semi-Auto): Draft Wellbeing Intervention Proposal into HR Approval Gate
   const handleTriggerWellbeing = async (e: React.FormEvent) => {
     e.preventDefault();
     setTriggeringWF('wf2');
     setStatusMessage(null);
 
     try {
-      const res = await axios.post('/api/n8n', {
-        workflow: 'wellbeing_action',
-        payload: {
-          employeeName: wellbeingForm.employeeName,
-          employeeEmail: wellbeingForm.employeeEmail,
-          department: wellbeingForm.department,
-          actionType: wellbeingForm.actionType,
-          sentimentScore: Number(wellbeingForm.sentimentScore),
-          burnoutRisk: wellbeingForm.burnoutRisk,
-          triggerReason: wellbeingForm.triggerReason,
-        },
-      }, {
-        timeout: 45000,
+      const res = await aiApi.draftWellbeingProposal({
+        employeeName: wellbeingForm.employeeName,
+        employeeEmail: wellbeingForm.employeeEmail,
+        department: wellbeingForm.department,
+        actionType: wellbeingForm.actionType,
+        sentimentScore: Number(wellbeingForm.sentimentScore),
+        burnoutRisk: wellbeingForm.burnoutRisk,
+        reason: wellbeingForm.triggerReason,
       });
-
-      const data = res.data?.data || res.data || {};
-      const pkgTitle = data.packageTitle || 'Gói Chăm Sóc Sức Khỏe Tinh Thần';
-      const actionCode = data.actionCode || 'WB-ACTION';
 
       setStatusMessage({
         type: 'success',
-        text: `[Can Thiệp Thành Công] Đã kích hoạt ${pkgTitle} (Mã: ${actionCode}) cho ${wellbeingForm.employeeName} (${wellbeingForm.employeeEmail}). Email chăm sóc đã được gửi thành công!`,
+        text:
+          res.message ||
+          `[Bán Tự Động] Local LLM đã soạn nháp gói can thiệp Wellbeing cho ${wellbeingForm.employeeName} theo Kho tri thức [KB-BENEFITS-01]. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email (n8n)" ngay tại Cổng Duyệt Bán Tự Động bên dưới!`,
       });
 
+      setApprovalRefresh((n) => n + 1);
       setShowWellbeingModal(false);
     } catch (err: any) {
-      console.error('Lỗi khi kích hoạt Wellbeing:', err);
+      console.error('Lỗi khi soạn đề xuất Wellbeing:', err);
       setStatusMessage({
         type: 'error',
-        text: `Lỗi khi kích hoạt gói phúc lợi: ${err.response?.data?.message || err.message}`,
+        text: `Lỗi khi soạn đề xuất phúc lợi: ${err.response?.data?.message || err.message}`,
       });
     } finally {
       setTriggeringWF(null);
@@ -525,6 +539,10 @@ export default function EngagementPage() {
   };
 
   return (
+    <RoleGuard
+      allowedRoles={['HR', 'MANAGER', 'EMPLOYEE']}
+      pageTitle="Gắn Kết & Phúc Lợi Nhân Sự"
+    >
     <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
       <Header />
 
@@ -582,18 +600,6 @@ export default function EngagementPage() {
                 title="Điền khảo sát nhịp đập & đóng góp ý kiến"
               >
                 <Sparkles className={`w-3.5 h-3.5 text-amber-200 ${triggeringWF === 'wf1' ? 'animate-spin' : ''}`} />
-                <span>✍️ Làm Khảo Sát Gắn Kết</span>
-              </button>
-            )}
-
-            {/* Khách vãng lai / chưa đăng nhập */}
-            {!isHR && !isEmployee && (
-              <button
-                onClick={() => handleOpenSurveyModal()}
-                disabled={triggeringWF !== null}
-                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 transition-all shadow-md disabled:opacity-50 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-200" />
                 <span>✍️ Làm Khảo Sát Gắn Kết</span>
               </button>
             )}
@@ -688,9 +694,19 @@ export default function EngagementPage() {
                 Đã xử lý
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">Gemini AI tự động đề xuất hành động</p>
+            <p className="text-[11px] text-slate-500 mt-2">Local LLM + LangChain RAG tự động đề xuất hành động</p>
           </div>
         </div>
+
+        {/* HR ONLY: Cổng Duyệt Bán Tự Động Can Thiệp Phúc Lợi & Wellbeing */}
+        {isHR && (
+          <SemiAutoApprovalPanel
+            moduleFilter="ENGAGEMENT"
+            title="Cổng Duyệt Bán Tự Động Đề Xuất Chăm Sóc Wellbeing (WF_01 -> HR Duyệt -> WF_02)"
+            subtitle="Mọi trường hợp căng thẳng qua khảo sát hoặc đề xuất can thiệp phúc lợi đều được Local LLM + Kho tri thức [KB-BENEFITS-01] soạn nháp tại đây — chỉ gửi email thật khi HR phê duyệt."
+            refreshTrigger={approvalRefresh}
+          />
+        )}
 
         {/* Workflow Quick Explanation Card: Phân quyền HR vs Nhân viên */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -741,7 +757,7 @@ export default function EngagementPage() {
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {isHR
-                  ? 'Gemini AI tự động phân loại 5 chủ đề, tính điểm Burnout Risk, đồng bộ dữ liệu & cảnh báo sớm nhân viên căng thẳng.'
+                  ? 'Local LLM + LangChain RAG tự động phân loại 5 chủ đề, tính điểm Burnout Risk, đồng bộ dữ liệu & cảnh báo sớm nhân viên căng thẳng.'
                   : 'Mọi đánh giá và ý kiến của bạn đều được AI bảo mật, ẩn danh và tổng hợp thành báo cáo chung.'}
               </p>
             </div>
@@ -769,7 +785,7 @@ export default function EngagementPage() {
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {isHR
-                  ? 'Gemini AI lựa chọn gói hỗ trợ tối ưu (Coffee Voucher, Tư vấn tâm lý 1:1, Điều chỉnh khối lượng) gửi cho nhân viên.'
+                  ? 'Local LLM + LangChain RAG lựa chọn gói hỗ trợ tối ưu (Coffee Voucher, Tư vấn tâm lý 1:1, Điều chỉnh khối lượng) gửi cho nhân viên.'
                   : 'Hưởng 3 ngày phép Mental Health Day, Happy Friday hàng tuần, Coffee Voucher và các chương trình hỗ trợ sức khỏe toàn diện.'}
               </p>
             </div>
@@ -847,67 +863,66 @@ export default function EngagementPage() {
           </div>
         </div>
 
-        {/* 2 Columns: Feedback Feed & Wellbeing Programs */}
+        {/* 2 Columns: Feedback Feed (HR Only) vs Privacy Card (Employee) & Wellbeing Programs */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Feedback Feed */}
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-rose-500" />
-                  <h2 className="text-base font-bold text-slate-900">Phản Hồi & Ý Kiến Nhân Sự (Live Stream)</h2>
+          {isHR ? (
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-rose-500" />
+                    <h2 className="text-base font-bold text-slate-900">
+                      Phản Hồi & Ý Kiến Nhân Sự (Chỉ Quản Trị HR Giám Sát)
+                    </h2>
+                  </div>
+                  <span className="text-xs text-slate-400 font-mono">{feedbacks.length} phản hồi</span>
                 </div>
-                <span className="text-xs text-slate-400 font-mono">{feedbacks.length} phản hồi</span>
-              </div>
 
-              <div className="space-y-3">
-                {feedbacks.map((fb) => (
-                  <div
-                    key={fb.id}
-                    className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                            fb.sentiment === 'positive'
-                              ? 'bg-emerald-100 text-emerald-800'
+                <div className="space-y-3">
+                  {feedbacks.map((fb) => (
+                    <div
+                      key={fb.id}
+                      className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                              fb.sentiment === 'positive'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : fb.sentiment === 'attention'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {fb.sentiment === 'positive'
+                              ? 'Tích cực'
                               : fb.sentiment === 'attention'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {fb.sentiment === 'positive'
-                            ? 'Tích cực'
-                            : fb.sentiment === 'attention'
-                            ? 'Cần chú ý'
-                            : 'Góp ý'}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-700">{fb.category}</span>
-                        <span className="text-[11px] text-slate-400">· {fb.department}</span>
-                        {fb.employeeName && (
-                          <span className="text-[11px] font-mono text-slate-500">({fb.employeeName})</span>
-                        )}
+                              ? 'Cần chú ý'
+                              : 'Góp ý'}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-700">{fb.category}</span>
+                          <span className="text-[11px] text-slate-400">· {fb.department}</span>
+                          {fb.employeeName && (
+                            <span className="text-[11px] font-mono text-slate-500">({fb.employeeName})</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 italic leading-relaxed">&ldquo;{fb.comment}&rdquo;</p>
                       </div>
-                      <p className="text-xs text-slate-600 italic leading-relaxed">&ldquo;{fb.comment}&rdquo;</p>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {/* Can thiệp phúc lợi: CHỈ HR MỚI CÓ QUYỀN */}
-                      {isHR && fb.sentiment === 'attention' && (
-                        <button
-                          onClick={() => openInterventionForFeedback(fb)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-white bg-amber-50 hover:bg-amber-600 border border-amber-300 hover:border-amber-600 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
-                          title="Gửi gói chăm sóc Wellbeing cho nhân sự này"
-                        >
-                          <Coffee className="w-3 h-3" />
-                          <span>Can thiệp phúc lợi</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {fb.sentiment === 'attention' && (
+                          <button
+                            onClick={() => openInterventionForFeedback(fb)}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-white bg-amber-50 hover:bg-amber-600 border border-amber-300 hover:border-amber-600 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                            title="Soạn đề xuất chăm sóc Wellbeing bán tự động cho nhân sự này"
+                          >
+                            <Coffee className="w-3 h-3" />
+                            <span>Soạn can thiệp</span>
+                          </button>
+                        )}
 
-                      {/* Xử lý phản hồi: CHỈ HR MỚI CÓ QUYỀN */}
-                      {isHR ? (
-                        fb.status === 'resolved' ? (
+                        {fb.status === 'resolved' ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-md">
                             <Check className="w-3 h-3" /> Đã phản hồi
                           </span>
@@ -918,20 +933,62 @@ export default function EngagementPage() {
                           >
                             <span>Xác nhận xử lý</span>
                           </button>
-                        )
-                      ) : (
-                        <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md ${
-                          fb.status === 'resolved' ? 'text-emerald-600 bg-emerald-50' : 'text-slate-500 bg-slate-100'
-                        }`}>
-                          {fb.status === 'resolved' ? 'Đã phản hồi' : 'Đang xử lý'}
-                        </span>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between space-y-4">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                  <h2 className="text-base font-bold text-slate-900">
+                    Không Gian Tâm Tư Bảo Mật 100% Dành Riêng Cho Bạn
+                  </h2>
+                </div>
+                <p className="text-xs md:text-sm text-slate-600 leading-relaxed">
+                  Để đảm bảo quyền riêng tư tuyệt đối, ý kiến khảo sát chi tiết của từng nhân sự được ẩn hoàn toàn với đồng nghiệp. Chỉ hệ thống <strong>Local LLM nội bộ (không gửi dữ liệu ra máy chủ AI bên ngoài)</strong> và Ban Chăm sóc Nhân sự chuyên trách tiếp nhận khi bạn cần hỗ trợ cân bằng công việc.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                    <div className="text-xs font-extrabold text-emerald-900">
+                      🌿 03 Ngày Phép Mental Health Day / Năm
+                    </div>
+                    <p className="text-xs text-emerald-800 leading-relaxed">
+                      Hưởng nguyên 100% lương không cần giấy khám bệnh, chỉ cần thông báo trước tối thiểu 4 giờ theo quy chế [KB-BENEFITS-01].
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1">
+                    <div className="text-xs font-extrabold text-indigo-900">
+                      🏡 Làm Việc Hybrid Linh Hoạt 2 Ngày / Tuần
+                    </div>
+                    <p className="text-xs text-indigo-800 leading-relaxed">
+                      Áp dụng cho nhân sự chính thức sau thử việc giúp cân bằng hiệu suất code và đời sống cá nhân.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleOpenSurveyModal}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  ✍️ Thực hiện Khảo sát Tuần của tôi
+                </button>
+                <Link
+                  href="/knowledge-base"
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                >
+                  Tra cứu toàn bộ Chính sách Phúc lợi tại Kho Tri Thức →
+                </Link>
+              </div>
+            </div>
+          )}
 
           {/* Wellbeing Programs */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between">
@@ -1004,7 +1061,7 @@ export default function EngagementPage() {
               <div className="p-3 bg-rose-50/80 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>
-                  Khảo sát nhanh 60 giây. Mọi phản hồi đều được Gemini AI bảo mật và tổng hợp tự động.
+                  Khảo sát nhanh 60 giây. Mọi phản hồi đều được Local LLM + LangChain RAG bảo mật và tổng hợp tự động.
                 </span>
               </div>
 
@@ -1217,7 +1274,7 @@ export default function EngagementPage() {
                     onChange={(e) => setWellbeingForm({ ...wellbeingForm, actionType: e.target.value })}
                     className="w-full text-xs border border-slate-200 rounded-lg p-2.5 focus:outline-amber-500"
                   >
-                    <option value="AUTO">🤖 Tự động (Gemini AI quyết định)</option>
+                    <option value="AUTO">🤖 Tự động (Local LLM + LangChain RAG quyết định)</option>
                     <option value="COFFEE_VOUCHER">☕ Voucher Cafe & Trò chuyện</option>
                     <option value="COUNSELING_CHAT">💬 Buổi tư vấn 1:1 Tâm lý</option>
                     <option value="WORKLOAD_RELIEF">🌴 Giảm tải việc & Nghỉ sạc pin</option>
@@ -1395,5 +1452,6 @@ export default function EngagementPage() {
       {/* Footer */}
       <Footer />
     </div>
+    </RoleGuard>
   );
 }

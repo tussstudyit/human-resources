@@ -217,7 +217,7 @@ export default function DashboardPage() {
       count: pipeline.evaluated.toString(),
       rate: formatRate(pipeline.evaluated),
       color: 'bg-sky-500',
-      desc: 'Gemini AI đã đánh giá năng lực',
+      desc: 'Local LLM + Rubric đã thẩm định năng lực',
     },
     {
       name: '4. Lịch Phỏng vấn (Meet)',
@@ -238,7 +238,7 @@ export default function DashboardPage() {
   const agents = [
     {
       title: 'AI Recruitment Agent',
-      desc: 'Phân tích CV, chấm điểm tương thích bằng Gemini AI & xếp lịch Google Meet tự động.',
+      desc: 'Phân tích CV, chấm điểm bằng Local LLM + LangChain Rubric & duyệt bán tự động trước khi xếp lịch Meet.',
       icon: Briefcase,
       tag: 'Cốt lõi',
       href: '/recruitment',
@@ -507,9 +507,9 @@ export default function DashboardPage() {
                 </div>
               </Link>
 
-              {/* Agent 2: Onboarding */}
+              {/* Agent 2: Onboarding Policy & Knowledge Base */}
               <Link
-                href="/onboarding"
+                href="/knowledge-base"
                 className="group p-4 bg-[#fafafa] rounded-[8px] border border-[#ebebeb] hover:border-[#171717]/40 transition-all hover-lift block"
               >
                 <div className="flex items-center justify-between mb-2.5">
@@ -517,7 +517,7 @@ export default function DashboardPage() {
                     <Compass className="h-4 w-4" />
                   </div>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-100/70 text-cyan-800 border border-cyan-200">
-                    Hội nhập
+                    Kho Tri Thức & FAQ
                   </span>
                 </div>
                 <h4 className="text-xs font-semibold text-[#171717] group-hover:text-[#0070f3] transition-colors flex items-center justify-between">
@@ -525,11 +525,11 @@ export default function DashboardPage() {
                   <ArrowRight className="h-3 w-3 text-[#8f8f8f] group-hover:translate-x-0.5 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-[#4d4d4d] mt-1 line-clamp-2 leading-relaxed">
-                  Checklist nhận việc cho nhân viên mới & kích hoạt cấp tài khoản IT.
+                  Quản trị cẩm nang hội nhập [KB-ONBOARD-01], tài liệu quy chế & huấn luyện LangChain RAG.
                 </p>
                 <div className="mt-3 pt-2 border-t border-[#ebebeb] flex items-center justify-between text-[10px] font-mono text-emerald-600">
                   <span>TRẠNG THÁI</span>
-                  <span className="font-semibold">Hoạt động (Checklist)</span>
+                  <span className="font-semibold">LangChain Vector KB</span>
                 </div>
               </Link>
 
@@ -603,7 +603,7 @@ export default function DashboardPage() {
                   <ArrowRight className="h-3 w-3 text-[#8f8f8f] group-hover:translate-x-0.5 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-[#4d4d4d] mt-1 line-clamp-2 leading-relaxed">
-                  Khảo sát định kỳ, phân tích cảm xúc Gemini 1.5, đề xuất Wellbeing & theo dõi eNPS.
+                  Khảo sát định kỳ, phân tích cảm xúc bằng Local LLM + LangChain RAG, duyệt bán tự động Wellbeing & eNPS.
                 </p>
                 <div className="mt-3 pt-2 border-t border-[#ebebeb] flex items-center justify-between text-[10px] font-mono text-emerald-600">
                   <span>TRẠNG THÁI</span>
@@ -707,7 +707,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <p className="text-xs text-[#4d4d4d] mt-1.5 max-w-2xl leading-relaxed">
-                      Phân tích CV ứng viên, trích xuất kỹ năng bằng Gemini AI, chấm điểm tương thích chính xác theo tiêu chí từng vị trí và tự động hóa xếp lịch phỏng vấn Google Meet.
+                      Phân tích CV ứng viên, trích xuất bằng chứng bằng Local LLM (Ollama Qwen2.5), chấm điểm Rubric minh bạch và duyệt bán tự động trước khi xếp lịch phỏng vấn Google Meet.
                     </p>
                     <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-mono text-[#8f8f8f]">
                       <span>Tác vụ:</span>
@@ -742,7 +742,7 @@ export default function DashboardPage() {
                     </div>
                     <p className="text-xs font-medium text-[#171717]">Trích xuất & Chấm điểm CV</p>
                     <p className="text-[11px] text-[#8f8f8f] mt-1 leading-snug">
-                      Gemini 2.5 Flash phân tích PDF, trích xuất kỹ năng & cho điểm tương thích (0-100%).
+                      Local LLM (Qwen2.5) phân tích PDF, trích xuất dẫn chứng & chấm điểm Rubric (0-100%) không dùng API ngoài.
                     </p>
                   </div>
 
@@ -799,10 +799,10 @@ export default function DashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#ebebeb]">
                 <div>
                   <div className="font-mono text-[10px] font-medium text-[#8f8f8f] uppercase tracking-wider">
-                    ĐÁNH GIÁ TRỰC TIẾP QUA GEMINI AI
+                    THẨM ĐỊNH TRỰC TIẾP QUA LOCAL LLM + RUBRIC
                   </div>
                   <h3 className="text-sm font-semibold text-[#171717] tracking-tight mt-0.5">
-                    Hồ Sơ Được Thẩm Định Gần Nhất Qua Gemini AI
+                    Hồ Sơ Được Thẩm Định Gần Nhất (Bán Tự Động)
                   </h3>
                 </div>
                 <Link

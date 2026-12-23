@@ -145,13 +145,13 @@ export const Footer: React.FC<FooterProps> = ({
                 </button>
               </li>
               <li>
-                <Link href="/engagement" className="hover:text-red-400 transition-colors text-left block">
-                  Khảo Sát Gắn Kết & Phúc Lợi
+                <Link href="/knowledge-base" className="hover:text-red-400 transition-colors text-left block">
+                  Kho Tri Thức & Hỏi Đáp AI (FAQ)
                 </Link>
               </li>
               <li>
-                <Link href="/training" className="hover:text-red-400 transition-colors text-left block">
-                  Lộ Trình Đào Tạo Kỹ Năng
+                <Link href="/careers" className="hover:text-red-400 transition-colors text-left block">
+                  Cổng Cơ Hội Việc Làm IT
                 </Link>
               </li>
             </ul>

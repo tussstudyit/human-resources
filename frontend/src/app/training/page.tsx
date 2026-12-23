@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import axios from 'axios';
 import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
+import { RoleGuard } from '@/components/auth/RoleGuard';
+import { SemiAutoApprovalPanel } from '@/components/ai/SemiAutoApprovalPanel';
+import { useAuthStore } from '@/store/useAuthStore';
+import { aiApi } from '@/lib/api/ai';
 import {
-  ArrowLeft,
   GraduationCap,
   BookOpen,
   Award,
@@ -19,8 +21,8 @@ import {
   Sparkles,
   RefreshCw,
   ExternalLink,
-  Target,
-  TrendingUp,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react';
 
 type Skill = {
@@ -38,12 +40,12 @@ type Certification = {
 };
 
 const initialSkills: Skill[] = [
-  { name: 'Technical', current: 65, target: 85 },
-  { name: 'Communication', current: 70, target: 80 },
-  { name: 'Leadership', current: 45, target: 75 },
-  { name: 'Problem Solving', current: 60, target: 85 },
-  { name: 'Teamwork', current: 80, target: 85 },
-  { name: 'Adaptability', current: 55, target: 80 },
+  { name: 'Kỹ thuật cốt lõi', current: 65, target: 85 },
+  { name: 'Giao tiếp nhóm', current: 70, target: 80 },
+  { name: 'Tư duy hệ thống', current: 55, target: 80 },
+  { name: 'Giải quyết vấn đề', current: 60, target: 85 },
+  { name: 'Phối hợp Agile', current: 80, target: 85 },
+  { name: 'AI & Tự động hóa', current: 55, target: 85 },
 ];
 
 const initialCertifications: Certification[] = [
@@ -63,10 +65,10 @@ const initialCertifications: Certification[] = [
   },
   {
     id: 3,
-    name: 'Google Data Analytics',
-    issuer: 'Google',
-    issueDate: '2024-11-20',
-    expirationDate: '2026-11-20',
+    name: 'Certified Kubernetes Administrator (CKA)',
+    issuer: 'Cloud Native Computing Foundation',
+    issueDate: '2025-01-10',
+    expirationDate: '2027-01-10',
   },
 ];
 
@@ -89,7 +91,7 @@ function RadarChart({ skills }: { skills: Skill[] }) {
     <svg
       viewBox="0 0 360 360"
       role="img"
-      aria-label="Radar chart comparing current skills with target skills"
+      aria-label="Biểu đồ Radar đối chiếu kỹ năng hiện tại và mục tiêu"
       className="mx-auto w-full max-w-[380px]"
     >
       {grid.map((level) => (
@@ -161,7 +163,7 @@ function getStatus(expirationDate: string) {
 
   const expiry = new Date(`${expirationDate}T00:00:00`);
   const daysLeft = Math.ceil(
-    (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+    (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
   );
 
   if (daysLeft < 0) {
@@ -179,6 +181,15 @@ function getStatus(expirationDate: string) {
 }
 
 export default function TrainingPage() {
+  const { user, initAuth } = useAuthStore();
+
+  useEffect(() => {
+    initAuth();
+  }, [initAuth]);
+
+  const isHR = Boolean(user && (user.role === 'HR' || user.role === 'MANAGER'));
+  const isEmployee = Boolean(user && user.role === 'EMPLOYEE');
+
   const [skills, setSkills] = useState(initialSkills);
   const [certifications, setCertifications] = useState(initialCertifications);
   const [search, setSearch] = useState('');
@@ -189,56 +200,63 @@ export default function TrainingPage() {
   const [issueDate, setIssueDate] = useState('');
   const [expirationDate, setExpirationDate] = useState('');
 
-  // Tan's training reminder workflow state
+  // HR Semi-Auto Training Reminder Form
   const [reminderData, setReminderData] = useState({
     employeeName: 'Trần Anh Tân',
     employeeEmail: 'anhtanht1905@gmail.com',
     courseName: 'AWS Solutions Architect & Next.js Microservices',
-    dueDate: '30/10/2026',
+    dueDate: '30/12/2026',
     progress: 85,
   });
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [status, setStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [approvalRefresh, setApprovalRefresh] = useState(0);
 
-  // WF_11 AI Course Recommendations state
+  // LangChain RAG Skill Gap Recommendations
   const [courseRecs, setCourseRecs] = useState<any[]>([]);
   const [fetchingRecs, setFetchingRecs] = useState(false);
 
-  const fetchRecommendations = async () => {
+  const fetchRecommendations = useCallback(async (createDrafts = false) => {
     setFetchingRecs(true);
     try {
-      const res = await axios.post('/api/n8n', {
-        workflow: 'course_recommender',
-      });
-      if (res.data?.data?.recommendations) {
-        setCourseRecs(res.data.data.recommendations);
+      const res = await aiApi.getSkillGaps(createDrafts);
+      if (Array.isArray(res?.recommendations)) {
+        setCourseRecs(res.recommendations);
+      }
+      if (createDrafts) {
+        setApprovalRefresh((n) => n + 1);
       }
     } catch (err) {
-      console.error('Lỗi lấy gợi ý khóa học:', err);
+      console.warn('Lỗi lấy gợi ý khóa học:', err);
     } finally {
       setFetchingRecs(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchRecommendations();
-  }, []);
+    if (user) {
+      fetchRecommendations(false);
+    }
+  }, [user, fetchRecommendations]);
 
   const filteredCertifications = useMemo(
     () =>
       certifications.filter((cert) =>
         `${cert.name} ${cert.issuer}`
           .toLowerCase()
-          .includes(search.toLowerCase())
+          .includes(search.toLowerCase()),
       ),
-    [certifications, search]
+    [certifications, search],
   );
 
   const totalSkills = skills.length;
   const averageGap =
     skills.reduce(
       (sum, skill) => sum + Math.max(skill.target - skill.current, 0),
-      0
+      0,
     ) / totalSkills;
 
   function addCertification(event: React.FormEvent<HTMLFormElement>) {
@@ -274,51 +292,46 @@ export default function TrainingPage() {
   function deleteCertification(id: number) {
     if (!window.confirm('Bạn có chắc muốn xóa chứng chỉ này?')) return;
     setCertifications((previous) =>
-      previous.filter((cert) => cert.id !== id)
+      previous.filter((cert) => cert.id !== id),
     );
   }
 
   function updateSkill(
     index: number,
     field: 'current' | 'target',
-    value: number
+    value: number,
   ) {
+    if (field === 'target' && !isHR) return;
     setSkills((previous) =>
       previous.map((skill, i) =>
-        i === index ? { ...skill, [field]: value } : skill
-      )
+        i === index ? { ...skill, [field]: value } : skill,
+      ),
     );
   }
 
-  const handleTriggerTrainingWorkflow = async (e: React.FormEvent) => {
+  const handleDraftTrainingProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setStatus(null);
 
-    const payload = {
-      ...reminderData,
-      employeeEmail: reminderData.employeeEmail.trim().replace(/^=/, ''),
-      employeeName: reminderData.employeeName.trim(),
-    };
-
     try {
-      const res = await axios.post('/api/n8n', {
-        workflow: 'training_reminder',
-        payload,
+      const res = await aiApi.draftTrainingReminderProposal({
+        ...reminderData,
+        employeeEmail: reminderData.employeeEmail.trim().replace(/^=/, ''),
+        employeeName: reminderData.employeeName.trim(),
       });
 
-      if (res.data?.status === 'success') {
-        setStatus({
-          type: 'success',
-          message: res.data.message || 'Đã gửi thông báo nhắc nhở đào tạo & chứng chỉ thành công!',
-        });
-      } else {
-        throw new Error('Lỗi kết nối');
-      }
+      setStatus({
+        type: 'success',
+        message:
+          res.message ||
+          'Local LLM đã soạn bản nháp nhắc nhở theo Kho tri thức KB-TRAINING-01 và đưa vào Cổng Duyệt Bán Tự Động!',
+      });
+      setApprovalRefresh((n) => n + 1);
     } catch {
       setStatus({
         type: 'error',
-        message: 'Lỗi kết nối hệ thống tự động hóa. Vui lòng thử lại sau.',
+        message: 'Không thể tạo bản nháp nhắc nhở đào tạo. Vui lòng thử lại.',
       });
     } finally {
       setLoading(false);
@@ -326,89 +339,155 @@ export default function TrainingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
-      <Header />
+    <RoleGuard
+      allowedRoles={['HR', 'MANAGER', 'EMPLOYEE']}
+      pageTitle="Đào Tạo & Phát Triển Kỹ Năng"
+    >
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+        <Header />
 
-      <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
           {/* Hero Banner Header */}
           <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 md:p-8 text-white border border-slate-800 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
             <div className="relative z-10 space-y-2">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] text-indigo-300 uppercase tracking-wider bg-indigo-950/80 px-2.5 py-1 rounded-md border border-indigo-800/60">
                 <GraduationCap className="w-3.5 h-3.5 text-indigo-400" />
-                <span>ĐÀO TẠO & PHÁT TRIỂN KỸ NĂNG</span>
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span className="text-emerald-400">HỆ THỐNG TỰ ĐỘNG ĐANG HOẠT ĐỘNG</span>
+                <span>
+                  {isHR
+                    ? 'CỔNG QUẢN TRỊ HR · ĐÀO TẠO & SKILL MATRIX'
+                    : 'KHÔNG GIAN NHÂN VIÊN · LỘ TRÌNH HỌC TẬP CÁ NHÂN'}
+                </span>
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-emerald-400">LOCAL LLM + KB-TRAINING-01</span>
               </div>
               <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
-                <span>🎯 Phân Tích Khoảng Cách Kỹ Năng & Đề Xuất Đào Tạo AI</span>
+                <span>
+                  {isHR
+                    ? '🎯 Quản Trị Khoảng Cách Kỹ Năng & Duyệt Đào Tạo Bán Tự Động'
+                    : '🎓 Lộ Trình Đào Tạo & Hồ Sơ Chứng Chỉ Của Tôi'}
+                </span>
               </h1>
               <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Phân tích khoảng cách kỹ năng (Skill Gap), đối chiếu chứng chỉ chuyên môn và tự động đề xuất khóa học trực tuyến (Coursera/Udemy) phù hợp.
+                {isHR
+                  ? 'Đối chiếu Khung năng lực kỹ sư IT (KB-TRAINING-01), tự động sinh đề xuất lộ trình học cá nhân hóa bằng Local LLM và phê duyệt bán tự động trước khi kích hoạt n8n gửi thông báo.'
+                  : 'Theo dõi khoảng cách kỹ năng của riêng bạn, nhận gợi ý khóa học từ Kho tri thức nội bộ và cập nhật thời hạn hiệu lực chứng chỉ chuyên môn (được công ty tài trợ 100% phí thi).'}
               </p>
             </div>
 
-            <div className="relative z-10 flex items-center gap-3 shrink-0">
+            <div className="relative z-10 flex items-center gap-3 shrink-0 flex-wrap">
               <button
-                onClick={fetchRecommendations}
+                type="button"
+                onClick={() => fetchRecommendations(isHR)}
                 disabled={fetchingRecs}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 transition-all shadow-md disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${fetchingRecs ? 'animate-spin' : ''}`} />
-                <span>{fetchingRecs ? 'Đang phân tích...' : 'Gợi ý khóa học AI'}</span>
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${fetchingRecs ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {fetchingRecs
+                    ? 'Đang phân tích...'
+                    : isHR
+                      ? 'Phân tích Skill Gap & Soạn Đề xuất AI'
+                      : 'Làm mới gợi ý khóa học của tôi'}
+                </span>
               </button>
-              <button
-                onClick={() => setShowForm(!showForm)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-slate-900 bg-white hover:bg-slate-100 transition-all shadow-md cursor-pointer"
-              >
-                <span>+ Thêm chứng chỉ</span>
-              </button>
+
+              {isEmployee && (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(!showForm)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-slate-900 bg-white hover:bg-slate-100 transition-all shadow-md cursor-pointer"
+                >
+                  <span>+ Thêm chứng chỉ của tôi</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* AI Course Recommendations */}
-          {courseRecs.length > 0 && (
-            <div className="bg-white rounded-2xl border border-indigo-100 p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Khóa Học Đề Xuất Bởi Trí Tuệ Nhân Tạo (Skill Gap Analysis)
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Tự động tính toán độ chênh lệch kỹ năng từ database và truy xuất khóa đào tạo phù hợp.
-                    </p>
-                  </div>
-                </div>
-                <span className="font-mono text-xs px-2.5 py-1 bg-indigo-50 text-indigo-700 font-semibold rounded-md border border-indigo-200">
-                  {courseRecs.length} đề xuất
-                </span>
-              </div>
+          {/* HR ONLY: Semi-Automatic Approval Gate */}
+          {isHR && (
+            <SemiAutoApprovalPanel
+              moduleFilter="TRAINING"
+              title="Cổng Duyệt Bán Tự Động Lộ Trình Đào Tạo & Nhắc Hạn Chứng Chỉ (WF_10 / WF_11)"
+              subtitle="Mọi lời nhắc gia hạn chứng chỉ hoặc đề xuất khóa học từ Local LLM đều chờ HR rà soát và phê duyệt trước khi n8n gửi email tới nhân sự."
+              refreshTrigger={approvalRefresh}
+            />
+          )}
 
+          {/* AI Course Recommendations (Filtered automatically by Role!) */}
+          <div className="bg-white rounded-2xl border border-indigo-100 p-6 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {isHR
+                      ? 'Tổng Hợp Khoảng Trống Kỹ Năng Toàn Công Ty (LangChain RAG)'
+                      : 'Khóa Học Đề Xuất Cá Nhân Hóa Dành Riêng Cho Bạn'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Đối chiếu trực tiếp từ dữ liệu năng lực nhân sự và quy chế{' '}
+                    <Link href="/knowledge-base" className="text-indigo-600 font-semibold hover:underline">
+                      [KB-TRAINING-01]
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono text-xs px-2.5 py-1 bg-indigo-50 text-indigo-700 font-semibold rounded-md border border-indigo-200 w-fit">
+                {courseRecs.length} lộ trình phù hợp
+              </span>
+            </div>
+
+            {courseRecs.length === 0 ? (
+              <div className="p-6 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-600">
+                {isEmployee
+                  ? 'Hồ sơ kỹ năng hiện tại của bạn đang đáp ứng tốt tiêu chuẩn vị trí! Bạn có thể tra cứu thêm chính sách tài trợ chứng chỉ quốc tế tại Kho Tri Thức.'
+                  : 'Chưa có khoảng trống kỹ năng nào vượt ngưỡng cần đào tạo.'}
+              </div>
+            ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {courseRecs.map((rec: any, idx: number) => (
-                  <div key={idx} className="p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:shadow-md transition-all flex flex-col justify-between">
+                  <div
+                    key={idx}
+                    className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-white hover:shadow-xs transition-all flex flex-col justify-between gap-3"
+                  >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
-                          Gap: {rec.skill_gap} cấp độ ({rec.priority})
+                          Chênh lệch: {rec.skill_gap} cấp ({rec.priority})
                         </span>
-                        <span className="text-xs text-slate-500 font-medium">
+                        <span className="text-xs text-slate-600 font-semibold">
                           {rec.employee_name}
                         </span>
                       </div>
-                      <h3 className="font-bold text-sm text-slate-900">{rec.recommended_course}</h3>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Kỹ năng mục tiêu: <span className="font-semibold text-slate-700">{rec.skill_name}</span> (Cấp {rec.current_level} → {rec.required_level})
+                      <h3 className="font-bold text-sm text-slate-900">
+                        {rec.recommended_course}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1">
+                        Kỹ năng mục tiêu:{' '}
+                        <span className="font-semibold text-slate-800">
+                          {rec.skill_name}
+                        </span>{' '}
+                        (Cấp {rec.current_level} → {rec.required_level})
                       </p>
+                      {rec.study_allowance && (
+                        <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-2 py-1 mt-2">
+                          ✓ Chính sách [{rec.kb_policy || 'KB-TRAINING-01'}]: {rec.study_allowance}
+                        </p>
+                      )}
                     </div>
 
-                    <div className="mt-3 pt-3 border-t border-slate-200/60 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
+                    <div className="pt-2.5 border-t border-slate-200/60 flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {rec.providers?.map((p: string, pIdx: number) => (
-                          <span key={pIdx} className="text-[10px] px-1.5 py-0.5 bg-white border border-slate-200 rounded text-slate-600 font-medium">
+                          <span
+                            key={pIdx}
+                            className="text-[10px] px-1.5 py-0.5 bg-white border border-slate-200 rounded text-slate-600 font-medium"
+                          >
                             {p}
                           </span>
                         ))}
@@ -418,9 +497,9 @@ export default function TrainingPage() {
                           href={rec.course_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800"
                         >
-                          <span>Học ngay</span>
+                          <span>Mở khóa học</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
@@ -428,363 +507,415 @@ export default function TrainingPage() {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* Top Summary Cards */}
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase text-slate-500">
+                Nhóm năng lực theo dõi
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-slate-900">{totalSkills}</p>
             </div>
+
+            <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase text-slate-500">
+                Khoảng trống kỹ năng TB (Skill Gap)
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-amber-600">
+                {averageGap.toFixed(1)}%
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase text-slate-500">
+                {isHR ? 'Chứng chỉ chuyên môn mẫu' : 'Chứng chỉ cá nhân của tôi'}
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-slate-900">
+                {certifications.length}
+              </p>
+            </div>
+          </section>
+
+          {/* EMPLOYEE ONLY: Add Personal Certification Form */}
+          {isEmployee && showForm && (
+            <section className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-xs">
+              <h2 className="mb-4 text-base font-bold text-slate-900">
+                Thêm chứng chỉ chuyên môn của tôi
+              </h2>
+
+              <form
+                onSubmit={addCertification}
+                className="grid gap-4 sm:grid-cols-2"
+              >
+                <label className="text-xs font-bold text-slate-700">
+                  Tên chứng chỉ *
+                  <input
+                    required
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 p-2.5 text-sm font-normal"
+                    placeholder="Ví dụ: AWS Solutions Architect Associate"
+                  />
+                </label>
+
+                <label className="text-xs font-bold text-slate-700">
+                  Đơn vị cấp *
+                  <input
+                    required
+                    value={issuer}
+                    onChange={(event) => setIssuer(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 p-2.5 text-sm font-normal"
+                    placeholder="Ví dụ: Amazon Web Services"
+                  />
+                </label>
+
+                <label className="text-xs font-bold text-slate-700">
+                  Ngày cấp *
+                  <input
+                    required
+                    type="date"
+                    value={issueDate}
+                    onChange={(event) => setIssueDate(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 p-2.5 text-sm font-normal"
+                  />
+                </label>
+
+                <label className="text-xs font-bold text-slate-700">
+                  Ngày hết hạn
+                  <input
+                    type="date"
+                    value={expirationDate}
+                    min={issueDate || undefined}
+                    onChange={(event) => setExpirationDate(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 p-2.5 text-sm font-normal"
+                  />
+                </label>
+
+                <div className="flex gap-3 sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition cursor-pointer"
+                  >
+                    Lưu chứng chỉ cá nhân
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowForm(false)}
+                    className="rounded-lg border border-slate-200 px-5 py-2.5 text-xs font-semibold hover:bg-slate-100 transition cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            </section>
           )}
 
-          {/* AI Recommendations Banner */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm flex gap-3 items-center">
-              <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-lg">
-                <BookOpen className="w-5 h-5 flex-shrink-0" />
+          {/* Skill Gap Radar Chart & Certifications Table */}
+          <section className="grid gap-6 lg:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs min-w-0 overflow-hidden">
+              <div className="mb-3">
+                <h2 className="text-base font-bold text-slate-900">
+                  Biểu Đồ Đối Chiếu Khung Năng Lực (Skill Gap Radar)
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {isHR
+                    ? 'HR có quyền điều chỉnh mức chuẩn Mục tiêu cho các vị trí chuyên môn.'
+                    : 'Tự đánh giá mức Hiện tại của bạn so với chuẩn Mục tiêu công ty.'}
+                </p>
               </div>
-              <div>
-                <h3 className="font-semibold text-slate-900 text-sm">Gợi ý khóa học: Kiến trúc Microservices & Next.js Nâng Cao</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Đề xuất bởi AI Agent dựa trên hồ sơ kỹ năng của bạn (Tiến độ: 85%).</p>
+
+              <div className="flex flex-wrap justify-center gap-5 text-xs font-semibold">
+                <span className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded-full bg-blue-600" />
+                  Hiện tại
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded-full bg-amber-600" />
+                  Mục tiêu công ty
+                </span>
+              </div>
+
+              <RadarChart skills={skills} />
+
+              <div className="mt-4 space-y-3.5 border-t border-slate-100 pt-4">
+                {skills.map((skill, index) => (
+                  <div key={skill.name} className="grid gap-2 sm:grid-cols-3">
+                    <p className="self-center text-xs font-bold text-slate-800">
+                      {skill.name}
+                    </p>
+
+                    <label className="text-xs text-slate-600">
+                      Hiện tại: <strong>{skill.current}</strong>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={skill.current}
+                        onChange={(event) =>
+                          updateSkill(index, 'current', Number(event.target.value))
+                        }
+                        className="mt-1 block w-full"
+                      />
+                    </label>
+
+                    <label className="text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1">
+                        Mục tiêu: <strong>{skill.target}</strong>
+                        {!isHR && <Lock className="w-3 h-3 text-slate-400" />}
+                      </span>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        disabled={!isHR}
+                        value={skill.target}
+                        onChange={(event) =>
+                          updateSkill(index, 'target', Number(event.target.value))
+                        }
+                        className="mt-1 block w-full disabled:opacity-50"
+                      />
+                    </label>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm flex gap-3 items-center">
-              <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">
-                <Award className="w-5 h-5 flex-shrink-0" />
-              </div>
+            {/* Certifications Table */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs min-w-0 overflow-hidden flex flex-col justify-between">
               <div>
-                <h3 className="font-semibold text-slate-900 text-sm">Chứng chỉ AWS Solutions Architect</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Trạng thái: Đã cập nhật & đồng bộ với cơ sở dữ liệu nhân sự.</p>
+                <div className="mb-4">
+                  <h2 className="text-base font-bold text-slate-900">
+                    {isHR
+                      ? 'Theo Dõi Thời Hạn Chứng Chỉ Chuyên Môn'
+                      : 'Danh Sách Chứng Chỉ Của Tôi & Hiệu Lực'}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Chính sách KB-TRAINING-01: Công ty tài trợ 100% chi phí thi & gia hạn chứng chỉ chiến lược.
+                  </p>
+                </div>
+
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Tìm tên chứng chỉ hoặc đơn vị cấp..."
+                  className="mb-4 w-full rounded-xl border border-slate-200 p-2.5 text-xs"
+                />
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[460px] text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-600 font-bold">
+                      <tr>
+                        <th className="p-3">Chứng chỉ</th>
+                        <th className="p-3">Ngày cấp</th>
+                        <th className="p-3">Hết hạn</th>
+                        <th className="p-3">Trạng thái</th>
+                        {isEmployee && <th className="p-3">Thao tác</th>}
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {filteredCertifications.map((cert) => {
+                        const certStatus = getStatus(cert.expirationDate);
+                        return (
+                          <tr
+                            key={cert.id}
+                            className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50"
+                          >
+                            <td className="p-3">
+                              <p className="font-bold text-slate-900">{cert.name}</p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                {cert.issuer}
+                              </p>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              {formatDate(cert.issueDate)}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              {formatDate(cert.expirationDate)}
+                            </td>
+                            <td className="p-3">
+                              <span
+                                className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${certStatus.className}`}
+                              >
+                                {certStatus.label}
+                              </span>
+                            </td>
+                            {isEmployee && (
+                              <td className="p-3">
+                                <button
+                                  type="button"
+                                  onClick={() => deleteCertification(cert.id)}
+                                  className="font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
+                                >
+                                  Xóa
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="mt-4 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center gap-2.5 text-xs text-emerald-900">
+                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Quyền lợi nội bộ: Tài trợ 100% lệ phí AWS, CKA, PSM, Google Cloud & ISTQB.{' '}
+                  <Link href="/knowledge-base" className="font-bold underline">
+                    Xem chi tiết quy chế
+                  </Link>
+                </span>
               </div>
             </div>
-          </div>
+          </section>
 
-        {/* Top Summary Cards */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-xl border bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Tổng kỹ năng đánh giá</p>
-            <p className="mt-2 text-3xl font-bold">{totalSkills}</p>
-          </div>
+          {/* HR ONLY: Draft Semi-Automatic Training Reminder Form */}
+          {isHR && (
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
+              <div className="flex items-center gap-3 mb-4 pb-4 border-b border-slate-100">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Soạn Bản Nháp Nhắc Nhở Đào Tạo & Chứng Chỉ Bằng Local LLM (Bán Tự Động)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Chỉ dành cho Quản trị HR: Local LLM đối chiếu quy chế KB-TRAINING-01 để soạn nháp email vào Cổng Duyệt Bán Tự Động phía trên trước khi gửi thật qua WF_10.
+                  </p>
+                </div>
+              </div>
 
-          <div className="rounded-xl border bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Khoảng trống kỹ năng TB (Skill Gap)</p>
-            <p className="mt-2 text-3xl font-bold text-amber-600">
-              {averageGap.toFixed(1)}%
-            </p>
-          </div>
+              {status && (
+                <div
+                  className={`p-4 rounded-xl mb-4 flex items-center gap-3 ${
+                    status.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  }`}
+                >
+                  {status.type === 'success' ? (
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-5 h-5 shrink-0" />
+                  )}
+                  <span className="text-xs md:text-sm font-semibold">
+                    {status.message}
+                  </span>
+                </div>
+              )}
 
-          <div className="rounded-xl border bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Tổng chứng chỉ theo dõi</p>
-            <p className="mt-2 text-3xl font-bold">{certifications.length}</p>
-          </div>
-        </section>
+              <form onSubmit={handleDraftTrainingProposal} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                      Tên nhân viên nhận thông báo
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        required
+                        className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        value={reminderData.employeeName}
+                        onChange={(e) =>
+                          setReminderData({
+                            ...reminderData,
+                            employeeName: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
 
-        {/* Add Certification Modal/Form */}
-        {showForm && (
-          <section className="rounded-xl border bg-white p-6 shadow-sm">
-            <h2 className="mb-4 text-xl font-bold">Thêm chứng chỉ mới</h2>
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                      Email nhân viên
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="email"
+                        required
+                        className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        value={reminderData.employeeEmail}
+                        onChange={(e) =>
+                          setReminderData({
+                            ...reminderData,
+                            employeeEmail: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
 
-            <form onSubmit={addCertification} className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">
-                Tên chứng chỉ *
-                <input
-                  required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  className="mt-1 w-full rounded-lg border p-3"
-                  placeholder="Ví dụ: AWS Cloud Practitioner"
-                />
-              </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                      Khóa học / Chứng chỉ mục tiêu
+                    </label>
+                    <div className="relative">
+                      <BookOpen className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        required
+                        className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        value={reminderData.courseName}
+                        onChange={(e) =>
+                          setReminderData({
+                            ...reminderData,
+                            courseName: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
 
-              <label className="text-sm font-medium">
-                Đơn vị cấp *
-                <input
-                  required
-                  value={issuer}
-                  onChange={(event) => setIssuer(event.target.value)}
-                  className="mt-1 w-full rounded-lg border p-3"
-                  placeholder="Ví dụ: Amazon Web Services"
-                />
-              </label>
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                      Hạn hoàn thành (Deadline)
+                    </label>
+                    <div className="relative">
+                      <Calendar className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        required
+                        className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        value={reminderData.dueDate}
+                        onChange={(e) =>
+                          setReminderData({
+                            ...reminderData,
+                            dueDate: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
 
-              <label className="text-sm font-medium">
-                Ngày cấp *
-                <input
-                  required
-                  type="date"
-                  value={issueDate}
-                  onChange={(event) => setIssueDate(event.target.value)}
-                  className="mt-1 w-full rounded-lg border p-3"
-                />
-              </label>
-
-              <label className="text-sm font-medium">
-                Ngày hết hạn
-                <input
-                  type="date"
-                  value={expirationDate}
-                  min={issueDate || undefined}
-                  onChange={(event) => setExpirationDate(event.target.value)}
-                  className="mt-1 w-full rounded-lg border p-3"
-                />
-              </label>
-
-              <div className="flex gap-3 sm:col-span-2">
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 transition"
+                  disabled={loading}
+                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
-                  Lưu chứng chỉ
+                  <Send className="w-4 h-4" />
+                  <span>
+                    {loading
+                      ? 'Local LLM đang soạn bản nháp...'
+                      : 'AI Soạn Bản Nháp Đưa Vào Cổng Chờ HR Duyệt'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="rounded-lg border px-5 py-3 font-semibold hover:bg-slate-100 transition"
-                >
-                  Hủy
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
-
-        {/* Skill Gap Radar Chart & Certifications Table */}
-        <section className="grid gap-6 lg:grid-cols-2">
-          {/* Radar Chart */}
-          <div className="rounded-xl border bg-white p-5 shadow-sm min-w-0 overflow-hidden">
-            <div className="mb-3">
-              <h2 className="text-xl font-bold">Skill Gap Radar Chart</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                So sánh mức kỹ năng hiện tại với mục tiêu mong đợi.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap justify-center gap-5 text-sm">
-              <span className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded-full bg-blue-600" />
-                Hiện tại
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded-full bg-amber-600" />
-                Mục tiêu
-              </span>
-            </div>
-
-            <RadarChart skills={skills} />
-
-            <div className="mt-4 space-y-4 border-t pt-4">
-              <h3 className="font-semibold text-sm">Điều chỉnh điểm kỹ năng</h3>
-
-              {skills.map((skill, index) => (
-                <div key={skill.name} className="grid gap-2 sm:grid-cols-3">
-                  <p className="self-center text-sm font-medium">{skill.name}</p>
-
-                  <label className="text-xs text-slate-500">
-                    Hiện tại: {skill.current}
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={skill.current}
-                      onChange={(event) =>
-                        updateSkill(index, 'current', Number(event.target.value))
-                      }
-                      className="mt-1 block w-full"
-                    />
-                  </label>
-
-                  <label className="text-xs text-slate-500">
-                    Mục tiêu: {skill.target}
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={skill.target}
-                      onChange={(event) =>
-                        updateSkill(index, 'target', Number(event.target.value))
-                      }
-                      className="mt-1 block w-full"
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Certifications Table */}
-          <div className="rounded-xl border bg-white p-5 shadow-sm min-w-0 overflow-hidden">
-            <div className="mb-4">
-              <h2 className="text-xl font-bold">Chứng chỉ & Hiệu lực</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Danh sách chứng chỉ chuyên môn và thời hạn hết hạn.
-              </p>
-            </div>
-
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Tìm tên chứng chỉ hoặc đơn vị cấp..."
-              className="mb-4 w-full rounded-lg border p-3 text-sm"
-            />
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[500px] text-left text-sm">
-                <thead className="bg-slate-100 text-slate-600">
-                  <tr>
-                    <th className="p-3">Chứng chỉ</th>
-                    <th className="p-3">Ngày cấp</th>
-                    <th className="p-3">Hết hạn</th>
-                    <th className="p-3">Trạng thái</th>
-                    <th className="p-3">Thao tác</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {filteredCertifications.map((cert) => {
-                    const certStatus = getStatus(cert.expirationDate);
-
-                    return (
-                      <tr key={cert.id} className="border-b last:border-0 hover:bg-slate-50/50">
-                        <td className="p-3">
-                          <p className="font-semibold">{cert.name}</p>
-                          <p className="mt-0.5 text-xs text-slate-500">{cert.issuer}</p>
-                        </td>
-                        <td className="p-3 whitespace-nowrap">{formatDate(cert.issueDate)}</td>
-                        <td className="p-3 whitespace-nowrap">{formatDate(cert.expirationDate)}</td>
-                        <td className="p-3">
-                          <span
-                            className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${certStatus.className}`}
-                          >
-                            {certStatus.label}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <button
-                            onClick={() => deleteCertification(cert.id)}
-                            className="font-medium text-red-600 hover:text-red-800 text-xs"
-                          >
-                            Xóa
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {filteredCertifications.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-6 text-center text-slate-500">
-                        Không tìm thấy chứng chỉ phù hợp.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        {/* Tan's Training Reminder Webhook Form */}
-        <section className="rounded-xl border bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-3 mb-4 pb-4 border-b border-slate-100">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-              <Send className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Gửi Nhắc nhở Đào tạo & Chứng chỉ</h2>
-              <p className="text-xs text-slate-500">Tự động gửi email thông báo và nhắc hạn hoàn thành khóa học tới nhân sự.</p>
-            </div>
-          </div>
-
-          {status && (
-            <div
-              className={`p-4 rounded-xl mb-4 flex items-center gap-3 ${
-                status.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-              }`}
-            >
-              {status.type === 'success' ? (
-                <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-              ) : (
-                <AlertCircle className="w-5 h-5 flex-shrink-0" />
-              )}
-              <span className="text-sm font-medium">{status.message}</span>
-            </div>
+              </form>
+            </section>
           )}
-
-          <form onSubmit={handleTriggerTrainingWorkflow} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Tên nhân viên</label>
-                <div className="relative">
-                  <User className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    value={reminderData.employeeName}
-                    onChange={(e) => setReminderData({ ...reminderData, employeeName: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Email nhận thông báo</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="email"
-                    required
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    value={reminderData.employeeEmail}
-                    onChange={(e) => setReminderData({ ...reminderData, employeeEmail: e.target.value })}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Khóa học / Chứng chỉ</label>
-                <div className="relative">
-                  <BookOpen className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    value={reminderData.courseName}
-                    onChange={(e) => setReminderData({ ...reminderData, courseName: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Hạn hoàn thành (Deadline)</label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    value={reminderData.dueDate}
-                    onChange={(e) => setReminderData({ ...reminderData, dueDate: e.target.value })}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="mt-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-lg transition shadow-sm flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loading ? (
-                'Đang gửi...'
-              ) : (
-                <>
-                  <Send className="w-4 h-4" /> Gửi Nhắc Nhở Đào Tạo Tự Động
-                </>
-              )}
-            </button>
-          </form>
-        </section>
-      </main>
-      <Footer />
-    </div>
+        </main>
+        <Footer />
+      </div>
+    </RoleGuard>
   );
 }

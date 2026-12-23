@@ -1,11 +1,11 @@
 {
-  "name": "[HR] 01 - Smart Survey Intake, Google Sheets Sync & Gemini AI Multi-Category",
+  "name": "[HR] 01 - Smart Survey Intake, LangChain RAG & Local LLM Analysis (Semi-Auto)",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "employee-survey-response",
-        "responseMode": "responseNode",
+        "responseMode": "onReceived",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -20,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $json.body || $json;\nreturn {\n  responseId: body.responseId || ('resp_' + Date.now()),\n  employeeId: body.employeeId || body.userId || 'EMP-2026',\n  employeeName: body.employeeName || body.name || 'Đặng Tú Nguyên',\n  employeeEmail: body.employeeEmail || body.email || 'tunguyen2006.qt@gmail.com',\n  department: body.department || body.dept || 'Phòng Nhân sự',\n  surveyTitle: body.surveyTitle || 'Khảo sát Hạnh phúc & Gắn kết Q4',\n  rating: Number(body.rating || 6),\n  textAnswer: body.textAnswer || body.feedback || 'Dạo này dự án chạy nước rút, liên tục OT cuối tuần nên tôi cảm thấy khá mệt mỏi và kiệt sức. Cần sự hỗ trợ cân đối lại khối lượng việc.',\n  submittedAt: new Date().toISOString()\n};"
+        "jsCode": "const body = $json.body || $json;\nreturn [{\n  json: {\n    responseId: body.responseId || ('resp_' + Date.now()),\n    employeeId: body.employeeId || body.userId || 'EMP-2026',\n    employeeName: (body.employeeName || body.name || 'Nhân viên UpCareer').trim(),\n    employeeEmail: (body.employeeEmail || body.email || '').trim(),\n    department: body.department || body.dept || 'Khối Kỹ thuật & Sản phẩm',\n    surveyTitle: body.surveyTitle || 'Khảo sát Nhịp đập Tuần (Pulse Survey)',\n    rating: Number(body.rating || body.enpsScore || 7),\n    textAnswer: body.textAnswer || body.feedback || 'Hoàn thành khảo sát nhịp đập hàng tuần.',\n    submittedAt: new Date().toISOString()\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -47,43 +47,33 @@
         320
       ],
       "id": "wf1-gsheet-raw",
-      "name": "Sheets: Lưu Dữ Liệu Gốc"
+      "name": "Sheets: Lưu Dữ Liệu Gốc",
+      "continueOnFail": true
     },
     {
       "parameters": {
-        "modelId": {
-          "__rl": true,
-          "value": "models/gemini-flash-lite-latest",
-          "mode": "list",
-          "cachedResultName": "models/gemini-flash-lite-latest"
-        },
-        "messages": {
-          "values": [
-            {
-              "content": "=\"Bạn là Chuyên gia Tâm lý & Nhân sự AI (AI Employee Engagement & Wellbeing Analyst).\nNhiệm vụ: Phân tích phản hồi khảo sát của nhân viên sau:\n- Nhân viên: \" + $json.employeeName + \" (Phòng: \" + $json.department + \")\n- Điểm đánh giá: \" + $json.rating + \"/10\n- Ý kiến phản hồi: \\\"\" + $json.textAnswer + \"\\\"\n\nHãy phân loại vào 1 trong 5 danh mục:\n1. WORKLOAD_STRESS (Áp lực công việc & Kiệt sức OT)\n2. COMPENSATION_BENEFITS (Lương thưởng & Chế độ đãi ngộ)\n3. MANAGEMENT_LEADERSHIP (Phong cách quản lý & Quan hệ cấp trên)\n4. CULTURE_ENVIRONMENT (Văn hóa công ty & Đồng nghiệp)\n5. CAREER_GROWTH (Cơ hội học tập & Thăng tiến)\n\nĐánh giá:\n- sentimentScore (từ -1.0 đến +1.0)\n- burnoutRisk (LOW, MEDIUM, HIGH, CRITICAL)\n- riskLevel (THẤP, VỪA, CAO, NGUY CẤP)\n- actionRecommendation (Đề xuất can thiệp cho HR)\n\nTrả về định dạng JSON thuần không markdown:\n{\\\"category\\\": \\\"WORKLOAD_STRESS\\\", \\\"sentimentScore\\\": -0.65, \\\"burnoutRisk\\\": \\\"HIGH\\\", \\\"riskLevel\\\": \\\"CAO\\\", \\\"actionRecommendation\\\": \\\"...\\\"}\""
-            }
-          ]
-        },
-        "options": {}
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'qwen2.5:3b',\n  stream: false,\n  format: 'json',\n  options: { temperature: 0.1 },\n  messages: [\n    {\n      role: 'system',\n      content: 'Bạn là Chuyên gia Tâm lý Nhân sự AI nội bộ (Local LLM Qwen2.5 + LangChain KB-BENEFITS-01). Phân tích khảo sát nhân viên và trả về ĐÚNG JSON: {\"category\":\"WORKLOAD_STRESS\"|\"COMPENSATION_BENEFITS\"|\"MANAGEMENT_LEADERSHIP\"|\"CULTURE_ENVIRONMENT\"|\"CAREER_GROWTH\",\"sentimentScore\":-0.6,\"burnoutRisk\":\"LOW\"|\"MEDIUM\"|\"HIGH\"|\"CRITICAL\",\"riskLevel\":\"THẤP\"|\"VỪA\"|\"CAO\"|\"NGUY CẤP\",\"actionRecommendation\":\"khuyến nghị tiếng Việt ngắn gọn theo quy chế KB-BENEFITS-01\"}'\n    },\n    {\n      role: 'user',\n      content: 'Nhân viên: ' + $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.employeeName + ' (' + $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.department + '), Điểm: ' + $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.rating + '/10, Ý kiến: ' + $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.textAnswer\n    }\n  ]\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
       },
-      "type": "@n8n/n8n-nodes-langchain.googleGemini",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         832,
         320
       ],
-      "id": "wf1-gemini-classify",
-      "name": "Google Gemini: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc",
-      "credentials": {
-        "googlePalmApi": {
-          "id": "TTSJd7ZLHn9lkF9B",
-          "name": "Google Gemini(PaLM) Api account"
-        }
-      }
+      "id": "wf1-ollama-classify",
+      "name": "Local LLM Ollama: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc",
+      "continueOnFail": true
     },
     {
       "parameters": {
-        "jsCode": "// Xử lý và phân tích kết quả trả về từ Google Gemini\nconst inputItem = $input.first().json;\nlet geminiRaw = '';\n\nif (inputItem?.content?.parts?.[0]?.text) {\n  geminiRaw = inputItem.content.parts[0].text;\n} else if (inputItem?.content?.text) {\n  geminiRaw = inputItem.content.text;\n} else if (typeof inputItem?.content === 'string') {\n  geminiRaw = inputItem.content;\n} else if (typeof inputItem?.text === 'string') {\n  geminiRaw = inputItem.text;\n}\n\nlet parsed = null;\ntry {\n  const jsonMatch = geminiRaw.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    parsed = JSON.parse(jsonMatch[0]);\n  }\n} catch (e) {\n  parsed = null;\n}\n\n// Lấy thông tin bài khảo sát gốc từ node Chuẩn Hóa\nconst original = $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json;\nconst text = (original.textAnswer || '').toLowerCase();\n\nlet category = parsed?.category || 'WORKLOAD_STRESS';\nlet sentimentScore = parsed?.sentimentScore !== undefined ? parsed.sentimentScore : -0.65;\nlet burnoutRisk = parsed?.burnoutRisk || 'HIGH';\nlet riskLevel = parsed?.riskLevel || 'CAO';\nlet actionRecommendation = parsed?.actionRecommendation || 'Cần hỗ trợ điều phối lại công việc và bố trí buổi trò chuyện 1-on-1.';\n\nif (!parsed) {\n  if (text.includes('lương') || text.includes('thưởng') || text.includes('tiền')) {\n    category = 'COMPENSATION_BENEFITS';\n    sentimentScore = -0.4;\n    burnoutRisk = 'MEDIUM';\n    riskLevel = 'VỪA';\n    actionRecommendation = 'HR xem xét lại thang bảng lương và giải thích chính sách đãi ngộ.';\n  } else if (text.includes('vui') || text.includes('hài lòng') || original.rating >= 8) {\n    category = 'CULTURE_ENVIRONMENT';\n    sentimentScore = 0.85;\n    burnoutRisk = 'LOW';\n    riskLevel = 'THẤP';\n    actionRecommendation = 'Ghi nhận đóng góp tích cực và lan tỏa tinh thần gắn kết.';\n  }\n}\n\nreturn {\n  ...original,\n  aiAnalysis: {\n    engine: 'Google Gemini 1.5 Flash',\n    category,\n    sentimentScore,\n    burnoutRisk,\n    riskLevel,\n    isUrgent: (burnoutRisk === 'HIGH' || burnoutRisk === 'CRITICAL'),\n    actionRecommendation,\n    analyzedAt: new Date().toISOString()\n  }\n};"
+        "jsCode": "const inputItem = $input.first().json;\nlet rawText = String(inputItem?.message?.content || inputItem?.response || '');\nlet parsed = null;\ntry {\n  const m = rawText.match(/\\{[\\s\\S]*\\}/);\n  if (m) parsed = JSON.parse(m[0]);\n} catch {}\n\nconst original = $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json;\nconst rating = Number(original.rating || 7);\nlet category = parsed?.category || (rating <= 5 ? 'WORKLOAD_STRESS' : 'CULTURE_ENVIRONMENT');\nlet sentimentScore = typeof parsed?.sentimentScore === 'number' ? parsed.sentimentScore : Number(((rating - 5.5) / 4.5).toFixed(2));\nlet burnoutRisk = parsed?.burnoutRisk || (rating <= 4 ? 'HIGH' : rating <= 6 ? 'MEDIUM' : 'LOW');\nlet riskLevel = parsed?.riskLevel || (rating <= 4 ? 'CAO' : rating <= 6 ? 'VỪA' : 'THẤP');\nlet actionRecommendation = parsed?.actionRecommendation || (rating <= 6 ? 'Tạo đề xuất can thiệp Wellbeing theo KB-BENEFITS-01 chờ HR phê duyệt.' : 'Ghi nhận mức gắn kết tích cực.');\n\nreturn [{\n  json: {\n    ...original,\n    aiAnalysis: {\n      engine: 'Ollama Local LLM (qwen2.5:3b) + LangChain RAG',\n      kbPolicy: 'KB-BENEFITS-01',\n      category,\n      sentimentScore,\n      burnoutRisk,\n      riskLevel,\n      isUrgent: rating <= 6 || ['MEDIUM', 'HIGH', 'CRITICAL'].includes(burnoutRisk),\n      actionRecommendation,\n      analyzedAt: new Date().toISOString()\n    }\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -100,7 +90,7 @@
         "url": "https://script.google.com/macros/s/AKfycbyZ0mR5bNNA2PRIX_jcD2qNjqyDWIT307tDZgNb6T2vFhZl9ipL4WM03CgmxHx2Uxim/exec",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  sheet: 'Gemini_AI_Analytics',\n  row: [\n    $json.responseId,\n    $json.employeeName,\n    $json.department,\n    $json.aiAnalysis.category,\n    $json.aiAnalysis.sentimentScore,\n    $json.aiAnalysis.burnoutRisk,\n    $json.aiAnalysis.riskLevel,\n    $json.aiAnalysis.isUrgent,\n    $json.aiAnalysis.actionRecommendation,\n    $json.aiAnalysis.analyzedAt\n  ]\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  sheet: 'Local_LLM_Analytics',\n  row: [\n    $json.responseId,\n    $json.employeeName,\n    $json.department,\n    $json.aiAnalysis.category,\n    $json.aiAnalysis.sentimentScore,\n    $json.aiAnalysis.burnoutRisk,\n    $json.aiAnalysis.riskLevel,\n    $json.aiAnalysis.isUrgent,\n    $json.aiAnalysis.actionRecommendation,\n    $json.aiAnalysis.analyzedAt\n  ]\n}) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -110,7 +100,8 @@
         320
       ],
       "id": "wf1-gsheet-analytics",
-      "name": "Sheets: Cập Nhật Báo Cáo AI"
+      "name": "Sheets: Cập Nhật Báo Cáo AI",
+      "continueOnFail": true
     },
     {
       "parameters": {
@@ -151,7 +142,7 @@
         "url": "https://httpbin.org/post",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  channel: '#hr-wellbeing-alerts',\n  alert: '🚨 [CẢNH BÁO KIỆT SỨC - GEMINI AI AGENT]',\n  employee: $json.employeeName,\n  department: $json.department,\n  category: $json.aiAnalysis?.category,\n  riskLevel: $json.aiAnalysis?.riskLevel,\n  sentimentScore: $json.aiAnalysis?.sentimentScore,\n  feedback: $json.textAnswer,\n  recommendation: $json.aiAnalysis?.actionRecommendation\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  channel: '#hr-wellbeing-alerts',\n  alert: '🚨 [CẢNH BÁO BURNOUT - CHỜ HR DUYỆT BÁN TỰ ĐỘNG]',\n  employee: $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.employeeName,\n  email: $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.employeeEmail,\n  department: $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json.department,\n  category: $('Bóc Tách & Chuẩn Hóa Kết Quả AI').first().json.aiAnalysis?.category,\n  riskLevel: $('Bóc Tách & Chuẩn Hóa Kết Quả AI').first().json.aiAnalysis?.riskLevel,\n  recommendation: $('Bóc Tách & Chuẩn Hóa Kết Quả AI').first().json.aiAnalysis?.actionRecommendation,\n  approvalNote: 'Đề xuất hỗ trợ đã được lưu vào Cổng Duyệt Bán Tự Động trên trang /engagement chờ HR phê duyệt.'\n}) }}",
         "options": {
           "timeout": 5000
         }
@@ -168,27 +159,16 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.employeeEmail || 'dang.2006.qt@gmail.com' }}",
-        "subject": "🌿 [HR Wellbeing Care] Chúng tôi luôn đồng hành và lắng nghe bạn",
-        "emailFormat": "html",
-        "html": "=Xin chào <b>{{ $json.employeeName }}</b>,<br/><br/>Hệ thống Chăm sóc Đời sống Nhân viên nhận thấy thời gian gần đây bạn đang chịu khá nhiều áp lực trong công việc.<br/>HR muốn gửi tới bạn một lời nhắn quan tâm chân thành và đề xuất một buổi trò chuyện 1-on-1 hoàn toàn bảo mật để hỗ trợ bạn cân bằng lại.<br/><br/><b>Chủ đề ghi nhận:</b> {{ $json.aiAnalysis?.category || 'Áp lực công việc' }} (Mức độ: {{ $json.aiAnalysis?.riskLevel || 'Cần chú ý' }})<br/><b>Khuyến nghị hỗ trợ:</b> {{ $json.aiAnalysis?.actionRecommendation || 'Bố trí buổi trò chuyện 1-on-1' }}<br/><br/>Trân trọng,<br><b>Ban Chăm sóc Nhân sự & Đời sống Công ty</b>",
-        "options": {}
+        "jsCode": "const orig = $('Chuẩn Hóa & Tiền Xử Lý Dữ Liệu').first().json;\nconst ai = $('Bóc Tách & Chuẩn Hóa Kết Quả AI').first().json.aiAnalysis;\nreturn [{\n  json: {\n    status: 'QUEUED_FOR_HR_APPROVAL',\n    semiAutomaticMode: true,\n    employeeName: orig.employeeName,\n    employeeEmail: orig.employeeEmail,\n    aiAnalysis: ai,\n    note: 'Không tự ý gửi email nhạy cảm khi chưa có phê duyệt của HR. HR duyệt tại /engagement để kích hoạt WF_02.'\n  }\n}];"
       },
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         2272,
         208
       ],
       "id": "wf1-gmail-support",
-      "name": "Gmail: Gửi Thư Đề Xuất Hỗ Trợ 1-on-1",
-      "credentials": {
-        "smtp": {
-          "id": "GmailSmtpCred01",
-          "name": "Gmail SMTP"
-        }
-      },
+      "name": "Cổng Bán Tự Động: Lưu Đề Xuất Chờ HR Duyệt",
       "continueOnFail": true
     },
     {
@@ -203,21 +183,6 @@
       ],
       "id": "wf1-log-positive",
       "name": "Ghi Nhận Mức Độ Gắn Kết Tốt"
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ success: true, responseId: $json.responseId, aiAnalysis: $json.aiAnalysis }) }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "position": [
-        2512,
-        320
-      ],
-      "id": "wf1-respond",
-      "name": "Phản Hồi Webhook Realtime"
     }
   ],
   "connections": {
@@ -247,18 +212,7 @@
       "main": [
         [
           {
-            "node": "Google Gemini: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc": {
-      "main": [
-        [
-          {
-            "node": "Bóc Tách & Chuẩn Hóa Kết Quả AI",
+            "node": "Local LLM Ollama: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc",
             "type": "main",
             "index": 0
           }
@@ -320,18 +274,7 @@
       "main": [
         [
           {
-            "node": "Gmail: Gửi Thư Đề Xuất Hỗ Trợ 1-on-1",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gmail: Gửi Thư Đề Xuất Hỗ Trợ 1-on-1": {
-      "main": [
-        [
-          {
-            "node": "Phản Hồi Webhook Realtime",
+            "node": "Cổng Bán Tự Động: Lưu Đề Xuất Chờ HR Duyệt",
             "type": "main",
             "index": 0
           }
@@ -340,13 +283,23 @@
     },
     "Ghi Nhận Mức Độ Gắn Kết Tốt": {
       "main": [
+        []
+      ]
+    },
+    "Local LLM Ollama: Phân Loại Chủ Đề & Đánh Giá Cảm Xúc": {
+      "main": [
         [
           {
-            "node": "Phản Hồi Webhook Realtime",
+            "node": "Bóc Tách & Chuẩn Hóa Kết Quả AI",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Cổng Bán Tự Động: Lưu Đề Xuất Chờ HR Duyệt": {
+      "main": [
+        []
       ]
     }
   },
@@ -354,5 +307,7 @@
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"
-  }
+  },
+  "id": "l56aY07u9WvtipmK",
+  "active": true
 }

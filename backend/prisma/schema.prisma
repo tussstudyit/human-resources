@@ -41,6 +41,7 @@ model User {
   feedbackReceived Feedback[]       @relation("FeedbackReceived")
   certifications   Certification[]
   trainingROI      TrainingROI[]
+  skills           EmployeeSkill[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -233,4 +234,112 @@ model TrainingROI {
 
   @@index([userId])
   @@map("training_roi")
+}
+
+model EmployeeSkill {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  skillName     String    @map("skill_name")
+  currentLevel  Int?      @default(1) @map("current_level")
+  requiredLevel Int?      @default(3) @map("required_level")
+  createdAt     DateTime? @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("employee_skills")
+}
+
+model KnowledgeDocument {
+  id         String           @id @default(uuid())
+  sourceCode String           @unique
+  title      String
+  category   String
+  audience   String           @default("INTERNAL")
+  content    String           @db.Text
+  isActive   Boolean          @default(true)
+  chunkCount Int              @default(0)
+  indexedAt  DateTime?
+  createdBy  String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  chunks     KnowledgeChunk[]
+
+  @@index([category, audience])
+  @@map("knowledge_documents")
+}
+
+model KnowledgeChunk {
+  id         String            @id @default(uuid())
+  documentId String
+  chunkIndex Int
+  content    String            @db.Text
+  embedding  Float[]
+  metadata   Json?
+  createdAt  DateTime          @default(now())
+  document   KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, chunkIndex])
+  @@map("knowledge_chunks")
+}
+
+model FaqItem {
+  id          String   @id @default(uuid())
+  question    String
+  answer      String   @db.Text
+  category    String
+  audience    String   @default("INTERNAL")
+  keywords    String[]
+  embedding   Float[]
+  isPublished Boolean  @default(true)
+  viewCount   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([category, audience])
+  @@map("faq_items")
+}
+
+model SurveySubmission {
+  id                   String   @id @default(uuid())
+  employeeName         String
+  employeeEmail        String
+  department           String
+  enpsScore            Int
+  textAnswer           String   @db.Text
+  aiCategory           String
+  sentimentScore       Float
+  burnoutRisk          String
+  actionRecommendation String   @db.Text
+  kbPolicyCited        String?
+  status               String   @default("ANALYZED")
+  createdAt            DateTime @default(now())
+
+  @@index([employeeEmail, createdAt])
+  @@map("survey_submissions")
+}
+
+model AiActionProposal {
+  id              String    @id @default(uuid())
+  module          String
+  actionType      String
+  targetName      String
+  targetEmail     String
+  department      String?
+  title           String
+  aiSummary       String    @db.Text
+  kbCitations     Json?
+  draftSubject    String?
+  draftBody       String?   @db.Text
+  payload         Json
+  webhookPath     String
+  status          String    @default("PENDING_APPROVAL")
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  executionResult Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([module, status, createdAt])
+  @@map("ai_action_proposals")
 }

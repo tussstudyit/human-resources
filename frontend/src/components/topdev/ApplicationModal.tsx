@@ -138,7 +138,7 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({
             </h4>
             
             <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-              Hồ sơ của bạn đã được chuyển trực tiếp đến bộ phận tuyển dụng của <strong className="text-slate-900">{job.company.name}</strong> và đưa vào quy trình thẩm định Gemini AI.
+              Hồ sơ của bạn đã được chuyển trực tiếp đến bộ phận tuyển dụng của <strong className="text-slate-900">{job.company.name}</strong> và đưa vào hệ thống thẩm định Bán tự động (Local LLM + Rubric).
             </p>
 
             {/* Application Summary Box */}

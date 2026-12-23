@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { ToastContainer } from "@/components/ui/Toast";
+import { FloatingRagChatbot } from "@/components/ai/FloatingRagChatbot";
 
 const inter = Inter({
   subsets: ["latin", "vietnamese"],
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-full flex flex-col overflow-x-hidden w-full max-w-full notranslate">
         {children}
+        <FloatingRagChatbot />
         <ToastContainer />
       </body>
     </html>

@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import axios from 'axios';
 import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
   Compass,
@@ -221,36 +223,40 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
-      <Header />
+    <RoleGuard
+      allowedRoles={['EMPLOYEE']}
+      pageTitle="Nhiệm Vụ Hội Nhập Của Tôi"
+      hrRedirectMessage="Quản trị HR không thực hiện checklist hội nhập của nhân viên mới. Vui lòng quay lại Bảng Điều Khiển Quản Trị HR."
+    >
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+        <Header />
 
-      <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
           {/* Hero Banner Header */}
           <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 md:p-8 text-white border border-slate-800 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
             <div className="relative z-10 space-y-2">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] text-indigo-300 uppercase tracking-wider bg-indigo-950/80 px-2.5 py-1 rounded-md border border-indigo-800/60">
                 <Compass className="w-3.5 h-3.5 text-indigo-400" />
-                <span>TIẾP NHẬN & HỘI NHẬP NHÂN SỰ</span>
+                <span>KHÔNG GIAN NHÂN VIÊN · HỘI NHẬP TUẦN ĐẦU</span>
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span className="text-emerald-400">HỆ THỐNG TỰ ĐỘNG ĐANG HOẠT ĐỘNG</span>
+                <span className="text-emerald-400">CẤP PHÁT TỰ ĐỘNG WF_07</span>
               </div>
               <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
-                <span>🚀 Hội Nhập Nhân Sự & Cấp Phát Tài Khoản IT Tự Động</span>
+                <span>🚀 Nhiệm Vụ Hội Nhập Của Tôi & Cấp Phát Tài Khoản IT</span>
               </h1>
               <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Tự động hóa toàn trình: cấp phát bộ tài khoản IT (Jira, Slack, Email) khi hoàn thành nhiệm vụ và giám sát cảnh báo tiến độ tuần đầu sau 3 ngày làm việc.
+                Hoàn thành 4 bước hội nhập cá nhân và nhận tự động bộ tài khoản công việc (Email công ty, Slack, Jira, GitHub) ngay khi đánh dấu hoàn thành.
               </p>
             </div>
 
             <div className="relative z-10 flex items-center gap-3 shrink-0">
-              <button
-                onClick={triggerFirstWeekCheckin}
-                disabled={checkingIn}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 transition-all shadow-md disabled:opacity-50 cursor-pointer"
+              <Link
+                href="/knowledge-base"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 transition-all shadow-md cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${checkingIn ? 'animate-spin' : ''}`} />
-                <span>{checkingIn ? 'Đang rà soát...' : 'Kiểm tra tiến độ 3 ngày đầu'}</span>
-              </button>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Tra cứu Cẩm nang Hội nhập AI</span>
+              </Link>
             </div>
           </div>
 
@@ -500,7 +506,8 @@ export default function OnboardingPage() {
             </div>
           </div>
         </main>
-      <Footer />
-    </div>
+        <Footer />
+      </div>
+    </RoleGuard>
   );
 }

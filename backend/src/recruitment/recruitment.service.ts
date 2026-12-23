@@ -413,7 +413,7 @@ export class RecruitmentService {
         roleTag: 'Tuyển dụng',
         status: engineHealthy ? 'ONLINE' as const : 'OFFLINE' as const,
         isLive: engineHealthy,
-        summary: 'Tự động bóc tách CV, chấm điểm tương thích bằng Gemini + rubric & lên lịch phỏng vấn.',
+        summary: 'Tự động bóc tách CV, chấm điểm tương thích bằng Local LLM + LangChain Rubric & duyệt bán tự động trước khi xếp lịch.',
         workflows: ['WF_04', 'WF_05', 'WF_06'],
         tasksProcessedCount: candidates.length,
         tasksProcessedLabel: `${candidates.length} hồ sơ đã tiếp nhận`,

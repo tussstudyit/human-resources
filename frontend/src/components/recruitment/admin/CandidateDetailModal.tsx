@@ -398,7 +398,7 @@ export default function CandidateDetailModal({
               onClick={handleReEvaluate}
               disabled={reEvaluating || rejecting || deleting || deliveryPending || isPending}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium transition-colors disabled:opacity-50 shadow-xs cursor-pointer focus-ring"
-              title="Gửi lại CV cho Gemini AI phân tích"
+              title="Gửi lại CV cho Local LLM (Ollama) phân tích"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${reEvaluating || isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{isPending ? 'Đang chấm...' : 'Chấm lại AI'}</span>
@@ -503,7 +503,7 @@ export default function CandidateDetailModal({
               {isPending && (
                 <div className="p-2.5 rounded-[6px] bg-[#fffbeb] border border-[#fde68a] text-[#854d0e] flex items-center space-x-2 text-xs font-sans">
                   <Sparkles className="w-4 h-4 text-[#d97706] shrink-0 animate-spin" />
-                  <span>Gemini AI đang thẩm định lại hồ sơ... Kết quả sẽ tự động cập nhật sau vài giây.</span>
+                  <span>Local LLM (Ollama) đang thẩm định lại hồ sơ... Kết quả sẽ tự động cập nhật sau vài giây.</span>
                 </div>
               )}
 

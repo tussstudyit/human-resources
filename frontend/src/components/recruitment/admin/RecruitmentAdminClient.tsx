@@ -325,7 +325,7 @@ export default function RecruitmentAdminClient() {
               Quản Trị Tuyển Dụng & Phân Tích Hồ Sơ AI
             </h1>
             <p className="text-xs text-[#4d4d4d] mt-0.5">
-              Theo dõi tiến độ chấm điểm CV từ Gemini AI, lịch họp Google Meet và kho hồ sơ lưu trữ
+              Theo dõi tiến độ chấm điểm CV từ Local LLM + LangChain Rubric, lịch họp Google Meet và kho hồ sơ lưu trữ
             </p>
           </div>
 
@@ -652,7 +652,7 @@ export default function RecruitmentAdminClient() {
                 Chưa có vị trí tuyển dụng nào
               </h3>
               <p className="text-xs text-[#8f8f8f] mt-1 max-w-md">
-                Tạo một tin tuyển dụng mới để tiếp nhận CV từ ứng viên và kích hoạt quy trình thẩm định tự động bằng Gemini AI.
+                Tạo một tin tuyển dụng mới để tiếp nhận CV từ ứng viên và kích hoạt quy trình thẩm định tự động bằng Local LLM + LangChain Rubric.
               </p>
             </div>
             <button

@@ -1,11 +1,11 @@
 {
-  "name": "[HR] 03 - Weekly Pulse Survey Dispatcher, Google Sheets & Gemini AI eNPS",
+  "name": "[HR] 03 - Weekly Pulse Survey Dispatcher & Local LLM eNPS Digest",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "weekly-survey-dispatcher",
-        "responseMode": "responseNode",
+        "responseMode": "onReceived",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -15,7 +15,8 @@
         160
       ],
       "id": "wf3-webhook-trigger",
-      "name": "Webhook: Kích Hoạt Khảo Sát Tuần"
+      "name": "Webhook: Kích Hoạt Khảo Sát Tuần",
+      "webhookId": "weekly-survey-dispatcher-wh"
     },
     {
       "parameters": {
@@ -72,7 +73,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nconst weekStr = 'W' + Math.ceil((new Date().getDate()) / 7) + '_' + (new Date().getMonth() + 1);\n\nreturn items.map(item => {\n  const d = item.json;\n  const token = Buffer.from((d.email || 'emp') + '_' + Date.now()).toString('base64').substring(0, 16);\n  const host = 'http://192.168.2.123:3000';\n  return {\n    json: {\n      ...d,\n      surveyWeek: weekStr,\n      surveyToken: token,\n      magicLink: host + '/engagement?tab=survey&token=' + token + '&week=' + weekStr + '&email=' + encodeURIComponent(d.email || '') + '&name=' + encodeURIComponent(d.fullName || '') + '&dept=' + encodeURIComponent(d.department || ''),\n      preferredChannel: d.preferredChannel || 'EMAIL'\n    }\n  };\n});"
+        "jsCode": "const items = $input.all();\nconst weekStr = 'W' + Math.ceil((new Date().getDate()) / 7) + '_' + (new Date().getMonth() + 1);\n\nreturn items.map(item => {\n  const d = item.json;\n  const token = Buffer.from((d.email || 'emp') + '_' + Date.now()).toString('base64').substring(0, 16);\n  const host = 'http://localhost:3000';\n  return {\n    json: {\n      ...d,\n      surveyWeek: weekStr,\n      surveyToken: token,\n      magicLink: host + '/engagement?tab=survey&token=' + token + '&week=' + weekStr + '&email=' + encodeURIComponent(d.email || '') + '&name=' + encodeURIComponent(d.fullName || '') + '&dept=' + encodeURIComponent(d.department || ''),\n      preferredChannel: d.preferredChannel || 'EMAIL'\n    }\n  };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -111,10 +112,10 @@
     {
       "parameters": {
         "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.email || 'dang.2006.qt@gmail.com' }}",
+        "toEmail": "={{ $json.email }}",
         "subject": "📊 [Khảo sát Pulse Tuần] Cảm nhận của bạn về tuần làm việc vừa qua?",
         "emailFormat": "html",
-        "html": "=Xin chào <b>{{ $json.fullName }}</b>,<br/><br/>Chỉ mất 60 giây để chia sẻ cảm xúc và đề xuất của bạn tuần này:<br/><a href='{{ $json.magicLink }}' style='display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;'>👉 Mở Bài Khảo Sát Tuần</a><br/><br/>Mọi ý kiến đều được Gemini AI bảo mật và xử lý ẩn danh.<br/><br/>Trân trọng,<br>Phòng Quản trị Nhân sự & Đời sống",
+        "html": "=Xin chào <b>{{ $json.fullName }}</b>,<br/><br/>Chỉ mất 60 giây để chia sẻ cảm xúc và đề xuất của bạn tuần này:<br/><a href='{{ $json.magicLink }}' style='display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;'>👉 Mở Bài Khảo Sát Tuần</a><br/><br/>Mọi ý kiến đều được Hệ thống Local LLM nội bộ UpCareer bảo mật và xử lý ẩn danh.<br/><br/>Trân trọng,<br>Phòng Quản trị Nhân sự & Đời sống",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
@@ -169,35 +170,24 @@
     },
     {
       "parameters": {
-        "modelId": {
-          "__rl": true,
-          "value": "models/gemini-flash-lite-latest",
-          "mode": "list",
-          "cachedResultName": "models/gemini-flash-lite-latest"
-        },
-        "messages": {
-          "values": [
-            {
-              "content": "=\"Bạn là Giám đốc Phân tích Dữ liệu Nhân sự AI (AI Chief People Officer).\nDữ liệu tuần: eNPS: +\" + $json.enpsScore + \", Tỷ lệ tham gia: \" + $json.responseRate + \" (\" + $json.totalResponses + \"/\" + $json.totalEmployees + \" nhân sự), Xếp loại: \" + $json.healthStatus + \".\nHãy đưa ra 3 kết luận chiến lược súc tích cho Ban Điều Hành (Tình hình gắn kết, Khối phòng ban cần quan tâm, và Kế hoạch can thiệp 7 ngày tới).\""
-            }
-          ]
-        },
-        "options": {}
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'qwen2.5:3b',\n  stream: false,\n  options: { temperature: 0.2 },\n  messages: [\n    { role: 'system', content: 'Bạn là Cố vấn Phân tích Nhân sự nội bộ UpCareer. Tóm tắt ngắn gọn 3 ý tiếng Việt cho Ban điều hành về chỉ số eNPS tuần.' },\n    { role: 'user', content: 'eNPS: +' + $json.enpsScore + ', Tỷ lệ phản hồi: ' + $json.responseRate + ', Trạng thái: ' + $json.healthStatus }\n  ]\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
       },
-      "type": "@n8n/n8n-nodes-langchain.googleGemini",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         1264,
         368
       ],
-      "id": "wf3-gemini-executive",
-      "name": "Google Gemini: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo",
-      "credentials": {
-        "googlePalmApi": {
-          "id": "TTSJd7ZLHn9lkF9B",
-          "name": "Google Gemini(PaLM) Api account"
-        }
-      }
+      "id": "wf3-ollama-executive",
+      "name": "Local LLM Ollama: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo",
+      "continueOnFail": true
     },
     {
       "parameters": {
@@ -205,7 +195,7 @@
         "url": "https://script.google.com/macros/s/AKfycbyZ0mR5bNNA2PRIX_jcD2qNjqyDWIT307tDZgNb6T2vFhZl9ipL4WM03CgmxHx2Uxim/exec",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  sheet: 'Executive_eNPS_Summary',\n  row: [\n    'Tuần ' + Math.ceil((new Date().getDate()) / 7) + '/' + (new Date().getMonth() + 1),\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.enpsScore,\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.healthStatus,\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.responseRate,\n    $json.content?.parts?.[0]?.text || $json.content || 'Đánh giá tinh thần gắn kết tốt.',\n    new Date().toISOString()\n  ]\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  sheet: 'Executive_eNPS_Summary',\n  row: [\n    'Tuần ' + Math.ceil((new Date().getDate()) / 7) + '/' + (new Date().getMonth() + 1),\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.enpsScore,\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.healthStatus,\n    $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.responseRate,\n    $json.message?.content || 'Đánh giá tinh thần gắn kết tốt.',\n    new Date().toISOString()\n  ]\n}) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -215,7 +205,8 @@
         368
       ],
       "id": "wf3-gsheet-enps-report",
-      "name": "Sheets: Lưu Báo Cáo eNPS Executive"
+      "name": "Sheets: Lưu Báo Cáo eNPS Executive",
+      "continueOnFail": true
     },
     {
       "parameters": {
@@ -223,7 +214,7 @@
         "url": "https://httpbin.org/post",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  channel: '#executive-leadership',\n  title: '📈 [BÁO CÁO GẮN KẾT NHÂN VIÊN TUẦN - GEMINI eNPS DIGEST]',\n  enpsScore: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.enpsScore,\n  healthStatus: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.healthStatus,\n  responseRate: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.responseRate,\n  aiReport: $json.content?.parts?.[0]?.text || $json.content || 'Đánh giá tinh thần gắn kết tốt.',\n  status: 'REPORTED_TO_LEADERSHIP'\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  channel: '#executive-leadership',\n  title: '📈 [BÁO CÁO GẮN KẾT NHÂN VIÊN TUẦN - LOCAL LLM eNPS DIGEST]',\n  enpsScore: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.enpsScore,\n  healthStatus: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.healthStatus,\n  responseRate: $('Tổng Hợp Chỉ Số eNPS & Tỷ Lệ Gắn Kết').first().json.responseRate,\n  aiReport: $json.message?.content || 'Đánh giá tinh thần gắn kết tốt.',\n  status: 'REPORTED_TO_LEADERSHIP'\n}) }}",
         "options": {
           "timeout": 5000
         }
@@ -312,18 +303,7 @@
       "main": [
         [
           {
-            "node": "Google Gemini: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Google Gemini: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo": {
-      "main": [
-        [
-          {
-            "node": "Sheets: Lưu Báo Cáo eNPS Executive",
+            "node": "Local LLM Ollama: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo",
             "type": "main",
             "index": 0
           }
@@ -351,11 +331,24 @@
           }
         ]
       ]
+    },
+    "Local LLM Ollama: Phân Tích Xu Hướng & Báo Cáo Lãnh Đạo": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Lưu Báo Cáo eNPS Executive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"
-  }
+  },
+  "id": "S8TqTTzc3mmcFRbm",
+  "active": true
 }

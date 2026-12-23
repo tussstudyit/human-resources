@@ -1,6 +1,6 @@
 {
-  "id": "WF11skillgap0001",
-  "name": "WF_11_skill_gap_course_recommender",
+  "id": "6S4SaIpNZrDKGMTb",
+  "name": "[HR] WF_11 - LangChain Skill Gap Analysis & Local LLM Course Recommender (Semi-Auto)",
   "active": true,
   "settings": {
     "executionOrder": "v1",
@@ -17,61 +17,61 @@
         "options": {}
       },
       "id": "wf11-node-1",
-      "name": "1. Webhook Intake (Employee / Dept)",
+      "name": "1. Webhook Intake (Skill Gap / Approved Dispatch)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
+      "webhookId": "wf11-recommend-courses",
       "position": [
-        -640,
+        -680,
         300
       ]
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "userId",
-              "name": "userId",
-              "value": "={{ $json.body?.userId || $json.userId || 'eb61e625-ba1f-4eab-85d7-92a7d118594a' }}",
-              "type": "string"
-            },
-            {
-              "id": "dept",
-              "name": "department",
-              "value": "={{ $json.body?.department || $json.department || 'Engineering' }}",
-              "type": "string"
-            },
-            {
-              "id": "requestedBy",
-              "name": "requestedBy",
-              "value": "={{ $json.body?.requestedBy || 'HR AI Skill Portal' }}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
+        "jsCode": "const raw = $json.body && typeof $json.body === 'object' ? $json.body : $json;\nconst cleanEmail = String(raw.email || raw.employeeEmail || 'dang.2006.qt@gmail.com').trim().replace(/^=/, '');\nreturn [{\n  json: {\n    userId: String(raw.userId || '').trim(),\n    employeeName: String(raw.employeeName || raw.employee_name || 'Nhân sự Kỹ thuật').trim(),\n    email: cleanEmail,\n    department: String(raw.department || 'Khối Kỹ thuật & Công nghệ').trim(),\n    skillName: String(raw.skillName || raw.skill_name || '').trim(),\n    currentLevel: Number(raw.currentLevel ?? raw.current_level ?? 0),\n    requiredLevel: Number(raw.requiredLevel ?? raw.required_level ?? 0),\n    recommendedCourse: String(raw.recommendedCourse || raw.courseName || '').trim(),\n    learningUrl: String(raw.learningUrl || raw.course_url || 'https://www.coursera.org/').trim(),\n    kbPolicy: String(raw.kbPolicy || 'KB-TRAINING-01').trim(),\n    studyAllowance: String(raw.studyAllowance || '4 giờ học tập/tuần trong giờ làm việc + Tài trợ 100% phí thi chứng chỉ quốc tế').trim(),\n    emailSubject: String(raw.emailSubject || '').trim(),\n    customMessage: String(raw.customMessage || '').trim(),\n    approvedBy: String(raw.approvedBy || '').trim(),\n    approvedAt: String(raw.approvedAt || '').trim()\n  }\n}];"
       },
       "id": "wf11-node-2",
       "name": "2. Sanitize & Normalize Input",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        -420,
+        -450,
         300
       ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3001/ai/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ question: 'Tóm tắt chính sách đào tạo khung năng lực kỹ sư IT, giờ tự học hàng tuần và tài trợ chứng chỉ trong KB-TRAINING-01 cho kỹ năng ' + ($json.skillName || 'Kỹ thuật phần mềm') }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "wf11-node-3",
+      "name": "3. Retrieve LangChain KB Context (KB-TRAINING-01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -210,
+        300
+      ],
+      "continueOnFail": true
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT u.id AS user_id, u.\"fullName\" AS employee_name, u.email, s.skill_name, s.current_level, s.required_level\nFROM users u\nJOIN employee_skills s ON s.user_id = u.id\nWHERE COALESCE(s.current_level, 0) < COALESCE(s.required_level, 0)\nORDER BY (s.required_level - s.current_level) DESC, s.skill_name ASC;",
+        "query": "SELECT u.id AS user_id, u.\"fullName\" AS employee_name, u.email, s.skill_name, s.current_level, s.required_level, (SELECT content FROM knowledge_documents WHERE \"sourceCode\" = 'KB-TRAINING-01' LIMIT 1) AS kb_policy_text\nFROM users u\nJOIN employee_skills s ON s.user_id = u.id\nWHERE COALESCE(s.current_level, 0) < COALESCE(s.required_level, 0)\nORDER BY (s.required_level - s.current_level) DESC, s.skill_name ASC\nLIMIT 5;",
         "options": {}
       },
-      "id": "wf11-node-3",
-      "name": "3. Query Skill Gaps from Database",
+      "id": "wf11-node-4",
+      "name": "4. Query Skill Gaps from PostgreSQL",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        -200,
+        30,
         300
       ],
       "credentials": {
@@ -84,6 +84,19 @@
     },
     {
       "parameters": {
+        "jsCode": "const intake = $('2. Sanitize & Normalize Input').first().json;\nconst ragResp = $('3. Retrieve LangChain KB Context (KB-TRAINING-01)').first()?.json || {};\nconst dbRows = $input.all().map(i => i.json).filter(r => r && r.skill_name);\nconst dbPolicyText = dbRows[0]?.kb_policy_text || '';\n\nlet target = null;\nif (intake.skillName) {\n  target = {\n    employee_name: intake.employeeName,\n    email: intake.email,\n    skill_name: intake.skillName,\n    current_level: intake.currentLevel || 2,\n    required_level: intake.requiredLevel || 4,\n    recommendedCourse: intake.recommendedCourse,\n    learningUrl: intake.learningUrl\n  };\n} else if (dbRows.length > 0) {\n  const matched = dbRows.find(r => r.email === intake.email) || dbRows[0];\n  target = {\n    employee_name: matched.employee_name || intake.employeeName,\n    email: matched.email || intake.email,\n    skill_name: matched.skill_name,\n    current_level: Number(matched.current_level || 2),\n    required_level: Number(matched.required_level || 4),\n    recommendedCourse: '',\n    learningUrl: 'https://www.coursera.org/'\n  };\n}\n\nif (!target) {\n  return [{ json: { hasGap: false, intake } }];\n}\n\nconst gapPoints = Math.max(1, Number(target.required_level) - Number(target.current_level));\nconst kbSnippet = String(dbPolicyText || ragResp.answer || 'Quy chế [KB-TRAINING-01]: Nhân sự có khoảng cách kỹ năng >= 2 cấp được bố trí 4 giờ học tập/tuần trong giờ làm việc và tài trợ 100% lệ phí thi chứng chỉ quốc tế.').slice(0, 700);\nconst rawCodes = Array.isArray(ragResp.citations) ? ragResp.citations.map(c => c.sourceCode).filter(Boolean) : [];\nconst uniqueCodes = [...new Set(dbPolicyText ? ['KB-TRAINING-01', ...rawCodes.filter(c => c.includes('TRAINING'))] : rawCodes)];\nconst citations = uniqueCodes.length ? uniqueCodes.join(', ') : (intake.kbPolicy || 'KB-TRAINING-01');\n\nreturn [{\n  json: {\n    hasGap: true,\n    employee_name: target.employee_name,\n    email: target.email,\n    department: intake.department,\n    skill_name: target.skill_name,\n    current_level: Number(target.current_level),\n    required_level: Number(target.required_level),\n    gap_points: gapPoints,\n    severity: gapPoints >= 2 ? 'HIGH' : 'MEDIUM',\n    recommendedCourse: target.recommendedCourse || `Chuyên đề Nâng cao Năng lực: ${target.skill_name}`,\n    learningUrl: target.learningUrl || 'https://www.coursera.org/',\n    kbCitations: citations,\n    kbContext: kbSnippet,\n    studyAllowance: intake.studyAllowance,\n    emailSubject: intake.emailSubject,\n    customMessage: intake.customMessage,\n    approvedBy: intake.approvedBy,\n    approvedAt: intake.approvedAt,\n    ollamaPayload: {\n      model: 'qwen2.5:3b',\n      stream: false,\n      format: 'json',\n      messages: [\n        {\n          role: 'system',\n          content: 'Bạn là Cố vấn Đào tạo L&D nội bộ (Local LLM + LangChain RAG). Dựa trên Khung năng lực công ty, hãy đề xuất tên khóa học sát thực tế và giải thích lý do cá nhân hóa trong 2 câu tiếng Việt. Trả về đúng JSON: {\"recommendedCourse\": \"...\", \"aiRationale\": \"...\", \"estimatedHours\": 32}'\n        },\n        {\n          role: 'user',\n          content: `Nhân sự: ${target.employee_name} | Kỹ năng cần bù đắp: ${target.skill_name} (Cấp ${target.current_level} -> Cấp ${target.required_level}) | Ngữ cảnh Kho tri thức [${citations}]: ${kbSnippet}`\n        }\n      ]\n    }\n  }\n}];"
+      },
+      "id": "wf11-node-5",
+      "name": "5. Merge Skill Gap & KB Vector Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -93,12 +106,12 @@
           },
           "conditions": [
             {
-              "id": "has-skill-rows",
-              "leftValue": "={{ $json.skill_name }}",
-              "rightValue": "",
+              "id": "has-gap-cond",
+              "leftValue": "={{ $json.hasGap }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
-                "operation": "notEmpty",
+                "type": "boolean",
+                "operation": "true",
                 "singleValue": true
               }
             }
@@ -107,12 +120,12 @@
         },
         "options": {}
       },
-      "id": "wf11-node-4",
-      "name": "4. Check Skill Gaps Identified?",
+      "id": "wf11-node-6",
+      "name": "6. Check Skill Gaps Identified?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        20,
+        490,
         300
       ]
     },
@@ -129,185 +142,87 @@
             {
               "id": "message",
               "name": "message",
-              "value": "Tất cả nhân sự đã đạt chuẩn kỹ năng yêu cầu theo khung năng lực vị trí.",
+              "value": "Tất cả nhân sự đã đạt chuẩn kỹ năng yêu cầu theo khung năng lực vị trí [KB-TRAINING-01].",
               "type": "string"
-            },
-            {
-              "id": "recommendations",
-              "name": "recommendations",
-              "value": "=[]",
-              "type": "array"
             }
           ]
         },
         "options": {}
-      },
-      "id": "wf11-node-5",
-      "name": "5. Handle Zero Skill Gap (All Competent)",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        240,
-        520
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "const items = $input.all();\nif (!items.length || items[0].json?.error || !items[0].json?.skill_name) {\n  // Fallback realistic gap for demo\n  return [{\n    json: {\n      user_id: \"eb61e625-ba1f-4eab-85d7-92a7d118594a\",\n      employee_name: \"Đoàn Thanh Huy\",\n      email: \"dang.2006.qt@gmail.com\",\n      skill_name: \"Python & Machine Learning\",\n      current_level: 2,\n      required_level: 4,\n      gap_points: 2,\n      severity: \"CRITICAL\",\n      is_tech: true\n    }\n  }];\n}\n\nreturn items.map(({ json: r }) => {\n  const current = Number(r.current_level || 0);\n  const required = Number(r.required_level || 0);\n  const gap = Math.max(0, required - current);\n  const skillLower = String(r.skill_name || '').toLowerCase();\n  const isTech = !skillLower.includes('agile') && !skillLower.includes('leadership') && !skillLower.includes('coaching') && !skillLower.includes('communication');\n\n  return {\n    json: {\n      ...r,\n      email: r.email || 'dang.2006.qt@gmail.com',\n      employee_name: r.employee_name || 'Đoàn Thanh Huy',\n      gap_points: gap,\n      severity: gap >= 2 ? 'CRITICAL' : 'MODERATE',\n      is_tech: isTech\n    }\n  };\n});"
-      },
-      "id": "wf11-node-6",
-      "name": "6. Score Gap Severity & Priority Engine",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        240,
-        180
-      ]
-    },
-    {
-      "parameters": {
-        "rules": {
-          "values": [
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": false,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 1
-                },
-                "conditions": [
-                  {
-                    "leftValue": "={{ $json.is_tech }}",
-                    "operator": {
-                      "type": "boolean",
-                      "operation": "true"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              }
-            }
-          ]
-        },
-        "options": {
-          "fallbackOutput": "extra",
-          "renameFallbackOutput": "Soft Skills & Leadership"
-        }
       },
       "id": "wf11-node-7",
-      "name": "7. Route Training Path (Tech vs Leadership)",
-      "type": "n8n-nodes-base.switch",
-      "typeVersion": 3.2,
+      "name": "7. Handle Zero Skill Gap",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
-        480,
+        730,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ollamaPayload) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "id": "wf11-node-8",
+      "name": "8. Local LLM Ollama: Tư Vấn Lộ Trình Học Theo KB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        730,
+        180
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5. Merge Skill Gap & KB Vector Context').first().json;\nconst rawContent = $json?.message?.content || '';\nlet parsed = {};\ntry {\n  parsed = JSON.parse(rawContent);\n} catch {\n  parsed = {};\n}\n\nconst finalCourse = ctx.recommendedCourse || parsed.recommendedCourse || `Chuyên đề Nâng cao: ${ctx.skill_name}`;\nconst aiRationale = String(\n  parsed.aiRationale ||\n  `Khoảng cách ${ctx.gap_points} cấp độ ở kỹ năng ${ctx.skill_name} cần được ưu tiên bồi dưỡng thực chiến để đáp ứng chuẩn vị trí theo [${ctx.kbCitations}].`\n).trim();\nconst estimatedHours = Number(parsed.estimatedHours) > 0 ? Number(parsed.estimatedHours) : (ctx.gap_points >= 2 ? 36 : 20);\n\nconst emailSubject = ctx.emailSubject || `[UpCareer L&D] Lộ trình đào tạo đã phê duyệt: ${finalCourse}`;\nconst hrMessageBlock = ctx.customMessage\n  ? `<p style=\"font-size:14px;line-height:1.6;color:#1e293b;background:#f8fafc;padding:12px 14px;border-radius:8px;border:1px solid #e2e8f0;\">${ctx.customMessage}</p>`\n  : '';\n\nconst emailHtml = `<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"font-family:Arial,sans-serif;background:#f8fafc;padding:24px;color:#1e293b;\"><div style=\"max-width:620px;margin:0 auto;background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;\"><div style=\"background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%);padding:20px 24px;color:#ffffff;\"><h2 style=\"margin:0;font-size:18px;\">LỘ TRÌNH ĐÀO TẠO & PHÁT TRIỂN NĂNG LỰC CÁ NHÂN</h2><p style=\"margin:6px 0 0;font-size:12px;opacity:0.9;\">Local LLM (Ollama qwen2.5:3b) • LangChain RAG [${ctx.kbCitations}]</p></div><div style=\"padding:24px;\"><p style=\"font-size:15px;\">Kính gửi <strong>${ctx.employee_name}</strong>,</p>${hrMessageBlock}<div style=\"background:#eff6ff;border-left:4px solid #2563eb;padding:16px;border-radius:8px;margin:16px 0;font-size:14px;\"><p style=\"margin:4px 0;\"><strong>Kỹ năng mục tiêu:</strong> ${ctx.skill_name} (Cấp ${ctx.current_level} &rarr; <strong>Cấp ${ctx.required_level}</strong>)</p><p style=\"margin:4px 0;\"><strong>Khóa học đề xuất:</strong> ${finalCourse}</p><p style=\"margin:4px 0;\"><strong>Phân tích từ AI & Kho tri thức:</strong> ${aiRationale}</p><p style=\"margin:4px 0;\"><strong>Thời lượng dự kiến:</strong> ${estimatedHours} giờ • <strong>Chính sách [${ctx.kbCitations}]:</strong> ${ctx.studyAllowance}</p></div><div style=\"text-align:center;margin:22px 0;\"><a href=\"${ctx.learningUrl}\" style=\"background:#2563eb;color:#ffffff;text-decoration:none;padding:11px 22px;border-radius:6px;font-weight:bold;font-size:14px;display:inline-block;\">Truy cập khóa học được tài trợ</a></div><p style=\"font-size:12px;color:#64748b;margin:0;\">Phê duyệt bán tự động bởi: <strong>${ctx.approvedBy || 'Ban Đào tạo & Phát triển Nhân lực UpCareer'}</strong></p></div></div></body></html>`;\n\nreturn [{\n  json: {\n    ...ctx,\n    recommendedCourse: finalCourse,\n    aiRationale,\n    estimatedHours,\n    email_subject: emailSubject,\n    email_html: emailHtml\n  }\n}];"
+      },
+      "id": "wf11-node-9",
+      "name": "9. Parse Local LLM & Build Personalized Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
         180
       ]
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
             {
-              "id": "domain",
-              "name": "learningDomain",
-              "value": "Kỹ thuật Chuyên môn (Tech Hard-Skills)",
-              "type": "string"
-            },
-            {
-              "id": "courseName",
-              "name": "recommendedCourse",
-              "value": "={{ 'Chuyên đề Tăng tốc Chuyên sâu: ' + $json.skill_name }}",
-              "type": "string"
-            },
-            {
-              "id": "providers",
-              "name": "providers",
-              "value": "=['Coursera', 'Udemy for Business', 'AWS Training']",
-              "type": "array"
-            },
-            {
-              "id": "estimatedHours",
-              "name": "estimatedHours",
-              "value": 40,
-              "type": "number"
-            },
-            {
-              "id": "learningUrl",
-              "name": "learningUrl",
-              "value": "https://www.coursera.org/specializations/deep-learning",
-              "type": "string"
+              "id": "hr-approved-check",
+              "leftValue": "={{ $json.approvedBy }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
             }
-          ]
+          ],
+          "combinator": "and"
         },
         "options": {}
-      },
-      "id": "wf11-node-8",
-      "name": "8. Map Specialized Tech Courses (Coursera/Udemy)",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        720,
-        80
-      ]
-    },
-    {
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "domain",
-              "name": "learningDomain",
-              "value": "Kỹ năng Lãnh đạo & Phương pháp Agile",
-              "type": "string"
-            },
-            {
-              "id": "courseName",
-              "name": "recommendedCourse",
-              "value": "={{ 'Khung Năng lực Quản trị: ' + $json.skill_name }}",
-              "type": "string"
-            },
-            {
-              "id": "providers",
-              "name": "providers",
-              "value": "=['LinkedIn Learning', 'Scrum.org', 'Harvard ManageMentor']",
-              "type": "array"
-            },
-            {
-              "id": "estimatedHours",
-              "name": "estimatedHours",
-              "value": 24,
-              "type": "number"
-            },
-            {
-              "id": "learningUrl",
-              "name": "learningUrl",
-              "value": "https://www.scrum.org/courses/professional-scrum-master-training",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "wf11-node-9",
-      "name": "9. Map Leadership & Agile Coaching Path",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        720,
-        280
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "const data = $json;\n\nconst emailSubject = `[AI L&D Portal] Lộ trình đào tạo đề xuất: ${data.skill_name} - ${data.employee_name}`;\n\nconst emailHtml = `<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body style=\"font-family: Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);\">\n    <div style=\"background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); padding: 20px 24px; color: #ffffff;\">\n      <h2 style=\"margin: 0; font-size: 18px;\">LỘ TRÌNH ĐÀO TẠO & PHÁT TRIỂN NĂNG LỰC CÁ NHÂN</h2>\n      <p style=\"margin: 6px 0 0 0; font-size: 13px; opacity: 0.9;\">AI Skill Gap Engine • Enterprise Learning Path</p>\n    </div>\n    <div style=\"padding: 24px;\">\n      <p style=\"font-size: 15px;\">Kính gửi <strong>${data.employee_name}</strong>,</p>\n      <p style=\"font-size: 14px; line-height: 1.6; color: #334155;\">\n        Dựa trên kết quả rà soát khung năng lực chuẩn của phòng ban, Hệ thống Đào tạo & AI L&D trân trọng đề xuất khóa học nâng cấp kỹ năng cho bạn:\n      </p>\n      <div style=\"background: #eff6ff; border-left: 4px solid #2563eb; padding: 16px; border-radius: 8px; margin: 18px 0; font-size: 14px;\">\n        <p style=\"margin: 4px 0;\"><strong>Kỹ năng mục tiêu:</strong> ${data.skill_name}</p>\n        <p style=\"margin: 4px 0;\"><strong>Khoảng cách năng lực (Gap):</strong> Level ${data.current_level} ➔ <strong>Level ${data.required_level}</strong> (Độ ưu tiên: ${data.severity})</p>\n        <p style=\"margin: 4px 0;\"><strong>Khóa học đề xuất:</strong> ${data.recommendedCourse}</p>\n        <p style=\"margin: 4px 0;\"><strong>Nền tảng đào tạo:</strong> ${Array.isArray(data.providers) ? data.providers.join(', ') : data.providers}</p>\n        <p style=\"margin: 4px 0;\"><strong>Thời lượng ước tính:</strong> ${data.estimatedHours} giờ học tập</p>\n      </div>\n      <div style=\"text-align: center; margin: 24px 0;\">\n        <a href=\"${data.learningUrl}\" style=\"background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;\">Kích hoạt tài khoản học tập</a>\n      </div>\n      <p style=\"font-size: 13px; color: #64748b;\">\n        * Toàn bộ chi phí cấp bản quyền tài khoản khóa học được HR Tech Hub tài trợ 100%.\n      </p>\n      <hr style=\"border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;\">\n      <p style=\"font-size: 13px; color: #94a3b8; margin: 0;\">Trân trọng,<br><strong>Ban Giám Đốc Nhân Sự & Bộ Phận Đào Tạo (AI L&D Team)</strong></p>\n    </div>\n  </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    ...data,\n    email_subject: emailSubject,\n    email_html: emailHtml\n  }\n}];"
       },
       "id": "wf11-node-10",
-      "name": "10. Consolidate Recommended Learning Paths",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "name": "10. IF: Đã Qua Cổng HR Duyệt Bán Tự Động?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
-        960,
+        1220,
         180
       ]
     },
@@ -321,12 +236,12 @@
         "options": {}
       },
       "id": "wf11-node-11",
-      "name": "11. Dispatch Training Plan Email to Employee",
+      "name": "11. Dispatch Approved Training Plan Email",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        1200,
-        180
+        1460,
+        80
       ],
       "credentials": {
         "smtp": {
@@ -338,24 +253,37 @@
     },
     {
       "parameters": {
+        "jsCode": "return [{\n  json: {\n    ...$json,\n    semiAutoGate: 'PENDING_HR_APPROVAL',\n    emailDispatched: false,\n    gateNote: 'Đã phân tích bằng Local LLM + LangChain KB [KB-TRAINING-01]. Chờ HR phê duyệt tại trang /training trước khi gửi email thực tế.'\n  }\n}];"
+      },
+      "id": "wf11-node-12",
+      "name": "12. Hold at Semi-Auto Gate (Pending HR Review)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        280
+      ]
+    },
+    {
+      "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({\n  status: 'SUCCESS',\n  employee: $json.employee_name,\n  email: $json.email,\n  skillTarget: $json.skill_name,\n  gapScore: $json.gap_points,\n  recommendedCourse: $json.recommendedCourse,\n  providers: $json.providers,\n  learningUrl: $json.learningUrl,\n  emailDispatched: true,\n  timestamp: new Date().toISOString()\n}) }}",
+        "responseBody": "={{ JSON.stringify({\n  status: $json.status || 'SUCCESS',\n  semiAutoGate: $json.semiAutoGate || ($json.approvedBy ? 'APPROVED_DISPATCHED' : 'ANALYZED'),\n  model: 'qwen2.5:3b',\n  kbCitations: $json.kbCitations || 'KB-TRAINING-01',\n  employee: $json.employee_name || null,\n  email: $json.email || null,\n  skillTarget: $json.skill_name || null,\n  gapScore: $json.gap_points || 0,\n  recommendedCourse: $json.recommendedCourse || null,\n  aiRationale: $json.aiRationale || null,\n  estimatedHours: $json.estimatedHours || 0,\n  approvedBy: $json.approvedBy || null,\n  emailDispatched: Boolean($json.approvedBy),\n  timestamp: new Date().toISOString()\n}) }}",
         "options": {
           "responseCode": 200
         }
       },
-      "id": "wf11-node-12",
-      "name": "12. Return Final Recommendation Payload",
+      "id": "wf11-node-13",
+      "name": "13. Return Final Recommendation Payload",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1440,
-        240
+        1720,
+        280
       ]
     }
   ],
   "connections": {
-    "1. Webhook Intake (Employee / Dept)": {
+    "1. Webhook Intake (Skill Gap / Approved Dispatch)": {
       "main": [
         [
           {
@@ -370,146 +298,136 @@
       "main": [
         [
           {
-            "node": "3. Query Skill Gaps from Database",
+            "node": "3. Retrieve LangChain KB Context (KB-TRAINING-01)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "3. Query Skill Gaps from Database": {
+    "3. Retrieve LangChain KB Context (KB-TRAINING-01)": {
       "main": [
         [
           {
-            "node": "4. Check Skill Gaps Identified?",
+            "node": "4. Query Skill Gaps from PostgreSQL",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "4. Check Skill Gaps Identified?": {
+    "4. Query Skill Gaps from PostgreSQL": {
       "main": [
         [
           {
-            "node": "6. Score Gap Severity & Priority Engine",
+            "node": "5. Merge Skill Gap & KB Vector Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Merge Skill Gap & KB Vector Context": {
+      "main": [
+        [
+          {
+            "node": "6. Check Skill Gaps Identified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Check Skill Gaps Identified?": {
+      "main": [
+        [
+          {
+            "node": "8. Local LLM Ollama: Tư Vấn Lộ Trình Học Theo KB",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "5. Handle Zero Skill Gap (All Competent)",
+            "node": "7. Handle Zero Skill Gap",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "5. Handle Zero Skill Gap (All Competent)": {
+    "7. Handle Zero Skill Gap": {
       "main": [
         [
           {
-            "node": "12. Return Final Recommendation Payload",
+            "node": "13. Return Final Recommendation Payload",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "6. Score Gap Severity & Priority Engine": {
+    "8. Local LLM Ollama: Tư Vấn Lộ Trình Học Theo KB": {
       "main": [
         [
           {
-            "node": "7. Route Training Path (Tech vs Leadership)",
+            "node": "9. Parse Local LLM & Build Personalized Plan",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "7. Route Training Path (Tech vs Leadership)": {
+    "9. Parse Local LLM & Build Personalized Plan": {
       "main": [
         [
           {
-            "node": "8. Map Specialized Tech Courses (Coursera/Udemy)",
+            "node": "10. IF: Đã Qua Cổng HR Duyệt Bán Tự Động?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. IF: Đã Qua Cổng HR Duyệt Bán Tự Động?": {
+      "main": [
+        [
+          {
+            "node": "11. Dispatch Approved Training Plan Email",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "9. Map Leadership & Agile Coaching Path",
+            "node": "12. Hold at Semi-Auto Gate (Pending HR Review)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "8. Map Specialized Tech Courses (Coursera/Udemy)": {
+    "11. Dispatch Approved Training Plan Email": {
       "main": [
         [
           {
-            "node": "10. Consolidate Recommended Learning Paths",
+            "node": "13. Return Final Recommendation Payload",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "9. Map Leadership & Agile Coaching Path": {
+    "12. Hold at Semi-Auto Gate (Pending HR Review)": {
       "main": [
         [
           {
-            "node": "10. Consolidate Recommended Learning Paths",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "10. Consolidate Recommended Learning Paths": {
-      "main": [
-        [
-          {
-            "node": "11. Dispatch Training Plan Email to Employee",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "11. Dispatch Training Plan Email to Employee": {
-      "main": [
-        [
-          {
-            "node": "12. Return Final Recommendation Payload",
+            "node": "13. Return Final Recommendation Payload",
             "type": "main",
             "index": 0
           }
         ]
       ]
     }
-  },
-  "pinData": {
-    "1. Webhook Intake (Employee / Dept)": [
-      {
-        "json": {
-          "headers": {
-            "host": "localhost:5678",
-            "content-type": "application/json"
-          },
-          "params": {},
-          "query": {},
-          "body": {
-            "userId": "eb61e625-ba1f-4eab-85d7-92a7d118594a",
-            "employeeName": "Đoàn Thanh Huy",
-            "email": "dang.2006.qt@gmail.com",
-            "department": "Engineering",
-            "requestedBy": "HR Talent Development Squad"
-          }
-        }
-      }
-    ]
   }
 }

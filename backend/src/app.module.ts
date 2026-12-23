@@ -11,13 +11,14 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { RecruitmentModule } from './recruitment/recruitment.module.js';
 import { TrainingModule } from './training/training.module.js';
+import { AiModule } from './ai/ai.module.js';
 
 @Module({
   imports: [
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
-        limit: 60,
+        limit: 120,
       },
     ]),
     PrismaModule,
@@ -27,6 +28,7 @@ import { TrainingModule } from './training/training.module.js';
     OnboardingModule,
     PerformanceModule,
     TrainingModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [

@@ -244,7 +244,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         ...object(run.snapshot),
         referenceDate: run.createdAt.toISOString(),
         promptVersion: run.promptVersion,
-        modelId: process.env.GEMINI_MODEL || 'gemini-3.5-flash',
+        modelId: process.env.OLLAMA_LLM_MODEL || 'qwen2.5:3b',
       };
     });
   }

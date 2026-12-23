@@ -238,7 +238,7 @@ async function runSuite() {
       await submitSurveyBtn.click();
       await page.waitForTimeout(3500);
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, '17_nv_survey_submitted_wf01.png') });
-      logStep('WF_01_SURVEY_INTAKE', 'PASS', 'Nhân viên nộp khảo sát thành công, WF 01 tiếp nhận & phân tích Gemini AI');
+      logStep('WF_01_SURVEY_INTAKE', 'PASS', 'Nhân viên nộp khảo sát thành công, WF 01 tiếp nhận & phân tích bằng Local LLM + LangChain RAG');
       
       const closeSurveyBtn = page.locator('button:has-text("Đóng")').first();
       if (await closeSurveyBtn.count() > 0 && await closeSurveyBtn.isVisible()) {

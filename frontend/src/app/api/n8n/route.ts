@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const N8N_BASE_URL = process.env.N8N_URL || 'http://localhost:5678';
+const N8N_BASE_URL = process.env.N8N_URL || 'http://localhost:5679';
 
 export async function POST(request: NextRequest) {
   try {

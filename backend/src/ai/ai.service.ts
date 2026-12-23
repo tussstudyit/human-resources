@@ -1,0 +1,1437 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ChatOllama, OllamaEmbeddings } from '@langchain/ollama';
+import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import axios from 'axios';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { INITIAL_FAQS, INITIAL_KNOWLEDGE_DOCS } from './ai.seed.js';
+
+export type ViewerRole = 'GUEST' | 'EMPLOYEE' | 'HR' | 'MANAGER';
+
+export interface CitationItem {
+  sourceCode: string;
+  title: string;
+  category: string;
+  score: number;
+  snippet: string;
+}
+
+@Injectable()
+export class AiService implements OnModuleInit {
+  private readonly logger = new Logger(AiService.name);
+  private readonly ollamaBaseUrl =
+    process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
+  private readonly llmModel = process.env.OLLAMA_LLM_MODEL || 'qwen2.5:3b';
+  private readonly embedModel =
+    process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text';
+  private readonly n8nBaseUrl = process.env.N8N_URL || 'http://localhost:5679';
+
+  private readonly chatModel: ChatOllama;
+  private readonly jsonModel: ChatOllama;
+  private readonly embeddings: OllamaEmbeddings;
+  private readonly splitter: RecursiveCharacterTextSplitter;
+
+  constructor(private readonly prisma: PrismaService) {
+    this.chatModel = new ChatOllama({
+      baseUrl: this.ollamaBaseUrl,
+      model: this.llmModel,
+      temperature: 0.2,
+    });
+    this.jsonModel = new ChatOllama({
+      baseUrl: this.ollamaBaseUrl,
+      model: this.llmModel,
+      temperature: 0,
+      format: 'json',
+    });
+    this.embeddings = new OllamaEmbeddings({
+      baseUrl: this.ollamaBaseUrl,
+      model: this.embedModel,
+    });
+    this.splitter = new RecursiveCharacterTextSplitter({
+      chunkSize: 550,
+      chunkOverlap: 80,
+      separators: ['\n\n', '\n', '. ', ' '],
+    });
+  }
+
+  async onModuleInit() {
+    this.bootstrapKnowledgeBase().catch((err) => {
+      this.logger.warn(
+        `Khởi tạo Knowledge Base chạy nền gặp cảnh báo: ${err?.message || err}`,
+      );
+    });
+  }
+
+  private allowedAudiences(role: ViewerRole): string[] {
+    if (role === 'HR' || role === 'MANAGER') {
+      return ['PUBLIC', 'INTERNAL', 'HR_ONLY'];
+    }
+    if (role === 'EMPLOYEE') {
+      return ['PUBLIC', 'INTERNAL'];
+    }
+    return ['PUBLIC'];
+  }
+
+  private cosineSimilarity(a: number[], b: number[]): number {
+    if (!a?.length || !b?.length || a.length !== b.length) return 0;
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      normA += a[i] * a[i];
+      normB += b[i] * b[i];
+    }
+    const denom = Math.sqrt(normA) * Math.sqrt(normB);
+    return denom > 0 ? dot / denom : 0;
+  }
+
+  private async safeEmbedQuery(text: string): Promise<number[]> {
+    try {
+      return await this.embeddings.embedQuery(text);
+    } catch (err: any) {
+      this.logger.warn(`Không tạo được embedding cho truy vấn: ${err?.message}`);
+      return [];
+    }
+  }
+
+  private async safeEmbedDocuments(texts: string[]): Promise<number[][]> {
+    if (!texts.length) return [];
+    try {
+      return await this.embeddings.embedDocuments(texts);
+    } catch (err: any) {
+      this.logger.warn(`Không tạo được batch embeddings: ${err?.message}`);
+      return texts.map(() => []);
+    }
+  }
+
+  private extractJsonObject(raw: string): any {
+    const cleaned = raw
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      const match = cleaned.match(/\{[\s\S]*\}/);
+      if (match) {
+        return JSON.parse(match[0]);
+      }
+      throw new Error('INVALID_LLM_JSON');
+    }
+  }
+
+  async bootstrapKnowledgeBase() {
+    const existingDocs = await this.prisma.knowledgeDocument.count();
+    if (existingDocs === 0) {
+      for (const doc of INITIAL_KNOWLEDGE_DOCS) {
+        await this.prisma.knowledgeDocument.create({
+          data: {
+            sourceCode: doc.sourceCode,
+            title: doc.title,
+            category: doc.category,
+            audience: doc.audience,
+            content: doc.content,
+            createdBy: 'system-seed',
+          },
+        });
+      }
+    }
+
+    const existingFaqs = await this.prisma.faqItem.count();
+    if (existingFaqs === 0) {
+      for (const faq of INITIAL_FAQS) {
+        await this.prisma.faqItem.create({
+          data: {
+            question: faq.question,
+            answer: faq.answer,
+            category: faq.category,
+            audience: faq.audience,
+            keywords: faq.keywords,
+          },
+        });
+      }
+    }
+
+    const unindexedDocs = await this.prisma.knowledgeDocument.count({
+      where: { isActive: true, indexedAt: null },
+    });
+    const faqsWithoutVec = await this.prisma.faqItem.findMany({
+      where: { isPublished: true },
+      select: { id: true, embedding: true },
+    });
+    const needsFaqEmbed = faqsWithoutVec.some((f) => !f.embedding?.length);
+
+    if (unindexedDocs > 0 || needsFaqEmbed) {
+      await this.reindexAll();
+    }
+
+    await this.seedInitialDemoProposals();
+  }
+
+  private async seedInitialDemoProposals() {
+    const count = await this.prisma.aiActionProposal.count();
+    if (count > 0) return;
+
+    await this.prisma.surveySubmission.createMany({
+      data: [
+        {
+          employeeName: 'Nguyễn Thành Nhân',
+          employeeEmail: 'ntn9112006@gmail.com',
+          department: 'Phòng Kỹ thuật & Công nghệ',
+          enpsScore: 4,
+          textAnswer:
+            'Tuần này khối lượng task tích hợp microservices dồn khá gấp vào cuối sprint khiến mình hơi quá tải.',
+          aiCategory: 'Workload',
+          sentimentScore: -0.55,
+          burnoutRisk: 'HIGH',
+          actionRecommendation:
+            'Đề xuất điều phối cân bằng lại backlog Sprint cùng Tech Lead & trao đổi 1-on-1 ngắn.',
+          kbPolicyCited: 'KB-BENEFITS-01',
+          status: 'PENDING_HR_REVIEW',
+        },
+        {
+          employeeName: 'Trần Anh Tân',
+          employeeEmail: 'anhtanht1905@gmail.com',
+          department: 'Phòng Kỹ thuật & Công nghệ',
+          enpsScore: 9,
+          textAnswer:
+            'Môi trường làm việc linh hoạt Hybrid 2 ngày/tuần giúp mình tập trung code rất hiệu quả.',
+          aiCategory: 'Culture',
+          sentimentScore: 0.85,
+          burnoutRisk: 'LOW',
+          actionRecommendation: 'Duy trì chính sách Hybrid Working hiện tại.',
+          kbPolicyCited: 'KB-BENEFITS-01',
+          status: 'ANALYZED',
+        },
+      ],
+    });
+
+    await this.prisma.aiActionProposal.createMany({
+      data: [
+        {
+          module: 'ENGAGEMENT',
+          actionType: 'WELLBEING_INTERVENTION',
+          targetName: 'Nguyễn Thành Nhân',
+          targetEmail: 'ntn9112006@gmail.com',
+          department: 'Phòng Kỹ thuật & Công nghệ',
+          title:
+            'Đề xuất can thiệp giảm tải Sprint & chăm sóc tinh thần cho Nguyễn Thành Nhân',
+          aiSummary:
+            'Local LLM (qwen2.5:3b) ghi nhận khảo sát nhịp đập tuần đạt 4/10 điểm (Sentiment -0.55, chủ đề: Khối lượng công việc). Đối chiếu quy chế KB-BENEFITS-01 (Mục 2), nhân sự thuộc ngưỡng Quá tải Sprint — đề xuất gói WORKLOAD_RELIEF chờ HR phê duyệt trước khi gửi thư hỗ trợ.',
+          kbCitations: [
+            {
+              sourceCode: 'KB-BENEFITS-01',
+              title:
+                'Chính sách Phúc lợi, Nghỉ phép & Chăm sóc Tinh thần Chống Kiệt sức',
+            },
+          ],
+          draftSubject:
+            '🌿 [UpCareer Wellbeing] Đồng hành cân bằng khối lượng Sprint cùng bạn',
+          draftBody:
+            'Chào Nguyễn Thành Nhân, Ban Nhân sự ghi nhận giai đoạn cuối Sprint này khối lượng tích hợp khá dày. Theo chính sách Wellbeing nội bộ, HR đã đề xuất cùng Tech Lead rà soát giãn hợp lý các đầu việc thứ yếu và gửi tặng bạn gói nghỉ phục hồi nửa ngày (Half-day Rest).',
+          payload: {
+            employeeName: 'Nguyễn Thành Nhân',
+            employeeEmail: 'ntn9112006@gmail.com',
+            department: 'Phòng Kỹ thuật & Công nghệ',
+            sentimentScore: -0.55,
+            burnoutRisk: 'HIGH',
+            actionType: 'WORKLOAD_RELIEF',
+          },
+          webhookPath: '/webhook/wellbeing-action-trigger',
+          status: 'PENDING_APPROVAL',
+        },
+        {
+          module: 'TRAINING',
+          actionType: 'CERT_EXPIRY_REMINDER',
+          targetName: 'Trần Anh Tân',
+          targetEmail: 'anhtanht1905@gmail.com',
+          department: 'Phòng Kỹ thuật & Công nghệ',
+          title:
+            'Đề xuất nhắc gia hạn chứng chỉ AWS Solutions Architect & tài trợ 100% lệ phí',
+          aiSummary:
+            'Hệ thống phát hiện chứng chỉ AWS Certified Solutions Architect của Trần Anh Tân sắp tới kỳ gia hạn và có khoảng trống kỹ năng Cloud DevOps (Cấp 2 -> 4). Theo quy chế KB-TRAINING-01 (Mục 3), công ty tài trợ 100% chi phí tái cấp chứng chỉ — bản nháp thông báo đang chờ HR duyệt gửi.',
+          kbCitations: [
+            {
+              sourceCode: 'KB-TRAINING-01',
+              title:
+                'Khung Năng lực Kỹ sư IT (Skill Matrix) & Chính sách Tài trợ Chứng chỉ',
+            },
+          ],
+          draftSubject:
+            '[UpCareer L&D] Nhắc kế hoạch gia hạn chứng chỉ AWS Solutions Architect (Tài trợ 100%)',
+          draftBody:
+            'Xin chào Trần Anh Tân, Phòng Đào tạo & Phát triển Kỹ năng thông báo chứng chỉ AWS Solutions Architect của bạn sắp đến hạn gia hạn. Công ty tài trợ 100% lệ phí thi lại theo chính sách KB-TRAINING-01 và phân bổ 4 giờ ôn tập/tuần.',
+          payload: {
+            employeeName: 'Trần Anh Tân',
+            employeeEmail: 'anhtanht1905@gmail.com',
+            courseName: 'AWS Solutions Architect & Cloud DevOps',
+            dueDate: '25/12/2026',
+            progress: 85,
+          },
+          webhookPath: '/webhook/training-reminder',
+          status: 'PENDING_APPROVAL',
+        },
+      ],
+    });
+  }
+
+  async getStatus() {
+    let ollamaHealthy = false;
+    let availableModels: string[] = [];
+    try {
+      const res = await axios.get(`${this.ollamaBaseUrl}/api/tags`, {
+        timeout: 2000,
+      });
+      ollamaHealthy = res.status === 200;
+      availableModels = (res.data?.models || []).map((m: any) => m.name);
+    } catch {
+      ollamaHealthy = false;
+    }
+
+    const [docCount, chunkCount, faqCount, pendingProposals] =
+      await Promise.all([
+        this.prisma.knowledgeDocument.count({ where: { isActive: true } }),
+        this.prisma.knowledgeChunk.count(),
+        this.prisma.faqItem.count({ where: { isPublished: true } }),
+        this.prisma.aiActionProposal.count({
+          where: { status: 'PENDING_APPROVAL' },
+        }),
+      ]);
+
+    const sampleChunk = await this.prisma.knowledgeChunk.findFirst({
+      select: { embedding: true },
+    });
+
+    return {
+      engine: 'Self-Hosted Ollama + LangChain RAG',
+      externalApiKeysUsed: false,
+      ollamaHealthy,
+      ollamaBaseUrl: this.ollamaBaseUrl,
+      llmModel: this.llmModel,
+      embedModel: this.embedModel,
+      availableModels,
+      knowledgeBase: {
+        documents: docCount,
+        vectorChunks: chunkCount,
+        faqs: faqCount,
+        embeddingDimension: sampleChunk?.embedding?.length || 768,
+      },
+      pendingApprovals: pendingProposals,
+    };
+  }
+
+  async indexSingleDocument(docId: string) {
+    const doc = await this.prisma.knowledgeDocument.findUnique({
+      where: { id: docId },
+    });
+    if (!doc) throw new NotFoundException('Không tìm thấy tài liệu tri thức');
+
+    await this.prisma.knowledgeChunk.deleteMany({
+      where: { documentId: doc.id },
+    });
+
+    if (!doc.isActive) {
+      await this.prisma.knowledgeDocument.update({
+        where: { id: doc.id },
+        data: { chunkCount: 0, indexedAt: null },
+      });
+      return { documentId: doc.id, chunks: 0 };
+    }
+
+    const splitDocs = await this.splitter.createDocuments([
+      `[${doc.sourceCode}] ${doc.title}\n${doc.content}`,
+    ]);
+    const texts = splitDocs.map((d) => d.pageContent);
+    const vectors = await this.safeEmbedDocuments(texts);
+
+    for (let idx = 0; idx < texts.length; idx++) {
+      await this.prisma.knowledgeChunk.create({
+        data: {
+          documentId: doc.id,
+          chunkIndex: idx,
+          content: texts[idx],
+          embedding: vectors[idx] || [],
+          metadata: {
+            sourceCode: doc.sourceCode,
+            title: doc.title,
+            category: doc.category,
+            audience: doc.audience,
+          },
+        },
+      });
+    }
+
+    await this.prisma.knowledgeDocument.update({
+      where: { id: doc.id },
+      data: {
+        chunkCount: texts.length,
+        indexedAt: new Date(),
+      },
+    });
+
+    return { documentId: doc.id, chunks: texts.length };
+  }
+
+  async reindexAll() {
+    const start = Date.now();
+    const docs = await this.prisma.knowledgeDocument.findMany({
+      where: { isActive: true },
+    });
+    let totalChunks = 0;
+    for (const doc of docs) {
+      const res = await this.indexSingleDocument(doc.id);
+      totalChunks += res.chunks;
+    }
+
+    const faqs = await this.prisma.faqItem.findMany({
+      where: { isPublished: true },
+    });
+    if (faqs.length > 0) {
+      const faqTexts = faqs.map((f) => `Hỏi: ${f.question}\nĐáp: ${f.answer}`);
+      const faqVectors = await this.safeEmbedDocuments(faqTexts);
+      for (let i = 0; i < faqs.length; i++) {
+        await this.prisma.faqItem.update({
+          where: { id: faqs[i].id },
+          data: { embedding: faqVectors[i] || [] },
+        });
+      }
+    }
+
+    return {
+      success: true,
+      documentsIndexed: docs.length,
+      chunksCreated: totalChunks,
+      faqsEmbedded: faqs.length,
+      embedModel: this.embedModel,
+      durationMs: Date.now() - start,
+    };
+  }
+
+  async listDocuments(role: ViewerRole, category?: string) {
+    const audiences = this.allowedAudiences(role);
+    return this.prisma.knowledgeDocument.findMany({
+      where: {
+        audience: { in: audiences },
+        ...(role === 'HR' || role === 'MANAGER' ? {} : { isActive: true }),
+        ...(category && category !== 'ALL' ? { category } : {}),
+      },
+      orderBy: { sourceCode: 'asc' },
+    });
+  }
+
+  async createDocument(
+    dto: {
+      sourceCode: string;
+      title: string;
+      category: string;
+      audience?: string;
+      content: string;
+    },
+    createdBy?: string,
+  ) {
+    if (!dto.title?.trim() || !dto.content?.trim()) {
+      throw new BadRequestException('Tiêu đề và nội dung tài liệu là bắt buộc');
+    }
+    const code = (
+      dto.sourceCode?.trim() || `KB-CUSTOM-${Date.now().toString().slice(-5)}`
+    ).toUpperCase();
+    const existing = await this.prisma.knowledgeDocument.findUnique({
+      where: { sourceCode: code },
+    });
+    if (existing) {
+      throw new ConflictException(`Mã tài liệu ${code} đã tồn tại`);
+    }
+
+    const doc = await this.prisma.knowledgeDocument.create({
+      data: {
+        sourceCode: code,
+        title: dto.title.trim(),
+        category: dto.category || 'POLICY',
+        audience: dto.audience || 'INTERNAL',
+        content: dto.content.trim(),
+        createdBy: createdBy || 'hr-admin',
+      },
+    });
+
+    await this.indexSingleDocument(doc.id);
+    return this.prisma.knowledgeDocument.findUnique({ where: { id: doc.id } });
+  }
+
+  async updateDocument(
+    id: string,
+    dto: Partial<{
+      title: string;
+      category: string;
+      audience: string;
+      content: string;
+      isActive: boolean;
+    }>,
+  ) {
+    const existing = await this.prisma.knowledgeDocument.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Không tìm thấy tài liệu');
+
+    await this.prisma.knowledgeDocument.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.audience !== undefined ? { audience: dto.audience } : {}),
+        ...(dto.content !== undefined ? { content: dto.content.trim() } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+
+    await this.indexSingleDocument(id);
+    return this.prisma.knowledgeDocument.findUnique({ where: { id } });
+  }
+
+  async deleteDocument(id: string) {
+    const existing = await this.prisma.knowledgeDocument.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Không tìm thấy tài liệu');
+    await this.prisma.knowledgeDocument.delete({ where: { id } });
+    return { deleted: true, id };
+  }
+
+  async listFaqs(role: ViewerRole, category?: string, search?: string) {
+    const audiences = this.allowedAudiences(role);
+    const items = await this.prisma.faqItem.findMany({
+      where: {
+        audience: { in: audiences },
+        ...(role === 'HR' || role === 'MANAGER' ? {} : { isPublished: true }),
+        ...(category && category !== 'ALL' ? { category } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        question: true,
+        answer: true,
+        category: true,
+        audience: true,
+        keywords: true,
+        isPublished: true,
+        viewCount: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!search?.trim()) return items;
+    const q = search.trim().toLowerCase();
+    return items.filter(
+      (f) =>
+        f.question.toLowerCase().includes(q) ||
+        f.answer.toLowerCase().includes(q) ||
+        f.keywords.some((k) => k.toLowerCase().includes(q)),
+    );
+  }
+
+  async createFaq(dto: {
+    question: string;
+    answer: string;
+    category: string;
+    audience?: string;
+    keywords?: string[];
+  }) {
+    if (!dto.question?.trim() || !dto.answer?.trim()) {
+      throw new BadRequestException('Câu hỏi và câu trả lời FAQ là bắt buộc');
+    }
+    const vec = await this.safeEmbedQuery(
+      `Hỏi: ${dto.question.trim()}\nĐáp: ${dto.answer.trim()}`,
+    );
+    return this.prisma.faqItem.create({
+      data: {
+        question: dto.question.trim(),
+        answer: dto.answer.trim(),
+        category: dto.category || 'GENERAL',
+        audience: dto.audience || 'INTERNAL',
+        keywords: dto.keywords || [],
+        embedding: vec,
+      },
+    });
+  }
+
+  async updateFaq(
+    id: string,
+    dto: Partial<{
+      question: string;
+      answer: string;
+      category: string;
+      audience: string;
+      keywords: string[];
+      isPublished: boolean;
+    }>,
+  ) {
+    const existing = await this.prisma.faqItem.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy câu hỏi FAQ');
+    const question = dto.question?.trim() ?? existing.question;
+    const answer = dto.answer?.trim() ?? existing.answer;
+    const vec = await this.safeEmbedQuery(`Hỏi: ${question}\nĐáp: ${answer}`);
+
+    return this.prisma.faqItem.update({
+      where: { id },
+      data: {
+        question,
+        answer,
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.audience !== undefined ? { audience: dto.audience } : {}),
+        ...(dto.keywords !== undefined ? { keywords: dto.keywords } : {}),
+        ...(dto.isPublished !== undefined
+          ? { isPublished: dto.isPublished }
+          : {}),
+        embedding: vec,
+      },
+    });
+  }
+
+  async deleteFaq(id: string) {
+    const existing = await this.prisma.faqItem.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy câu hỏi FAQ');
+    await this.prisma.faqItem.delete({ where: { id } });
+    return { deleted: true, id };
+  }
+
+  async retrieveContext(
+    query: string,
+    role: ViewerRole,
+    category?: string,
+    topK = 4,
+  ) {
+    const audiences = this.allowedAudiences(role);
+    const queryVec = await this.safeEmbedQuery(query);
+    const queryWords = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3);
+
+    const [chunks, faqs] = await Promise.all([
+      this.prisma.knowledgeChunk.findMany({
+        where: {
+          document: {
+            isActive: true,
+            audience: { in: audiences },
+            ...(category ? { category } : {}),
+          },
+        },
+        include: {
+          document: {
+            select: {
+              sourceCode: true,
+              title: true,
+              category: true,
+              audience: true,
+            },
+          },
+        },
+      }),
+      this.prisma.faqItem.findMany({
+        where: {
+          isPublished: true,
+          audience: { in: audiences },
+          ...(category ? { category } : {}),
+        },
+      }),
+    ]);
+
+    const scoredChunks = chunks
+      .map((c) => {
+        const vecScore = queryVec.length
+          ? this.cosineSimilarity(queryVec, c.embedding)
+          : 0;
+        const lower = c.content.toLowerCase();
+        const lexicalHits = queryWords.filter((w) => lower.includes(w)).length;
+        const lexicalBoost = queryWords.length
+          ? (lexicalHits / queryWords.length) * 0.25
+          : 0;
+        return {
+          chunk: c,
+          score: Number((vecScore + lexicalBoost).toFixed(4)),
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+
+    const scoredFaqs = faqs
+      .map((f) => {
+        const vecScore = queryVec.length
+          ? this.cosineSimilarity(queryVec, f.embedding)
+          : 0;
+        const lower = `${f.question} ${f.answer} ${f.keywords.join(' ')}`.toLowerCase();
+        const lexicalHits = queryWords.filter((w) => lower.includes(w)).length;
+        const lexicalBoost = queryWords.length
+          ? (lexicalHits / queryWords.length) * 0.3
+          : 0;
+        return {
+          faq: f,
+          score: Number((vecScore + lexicalBoost).toFixed(4)),
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+
+    const citations: CitationItem[] = scoredChunks.map(({ chunk, score }) => ({
+      sourceCode: chunk.document.sourceCode,
+      title: chunk.document.title,
+      category: chunk.document.category,
+      score,
+      snippet: chunk.content.slice(0, 260),
+    }));
+
+    return {
+      citations,
+      matchedFaqs: scoredFaqs
+        .filter((f) => f.score >= 0.35)
+        .map(({ faq, score }) => ({
+          id: faq.id,
+          question: faq.question,
+          answer: faq.answer,
+          category: faq.category,
+          score,
+        })),
+      contextBlock: [
+        ...scoredChunks.map(
+          ({ chunk }) =>
+            `--- TÀI LIỆU [${chunk.document.sourceCode} - ${chunk.document.title}] ---\n${chunk.content}`,
+        ),
+        ...scoredFaqs.map(
+          ({ faq }) => `--- FAQ CHUẨN ---\nHỏi: ${faq.question}\nĐáp: ${faq.answer}`,
+        ),
+      ].join('\n\n'),
+    };
+  }
+
+  async askRag(
+    question: string,
+    role: ViewerRole,
+    history: Array<{ role: string; content: string }> = [],
+  ) {
+    if (!question?.trim()) {
+      throw new BadRequestException('Vui lòng nhập câu hỏi');
+    }
+    const start = Date.now();
+    const retrieved = await this.retrieveContext(question.trim(), role);
+
+    const roleLabel =
+      role === 'HR' || role === 'MANAGER'
+        ? 'Quản trị HR (toàn quyền tra cứu quy chế nội bộ & SOP)'
+        : role === 'EMPLOYEE'
+          ? 'Nhân viên nội bộ công ty UpCareer'
+          : 'Ứng viên / Khách vãng lai trên cổng tuyển dụng (chỉ xem thông tin tuyển dụng công khai)';
+
+    const historyText = history
+      .slice(-4)
+      .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${m.content}`)
+      .join('\n');
+
+    const systemPrompt = `Bạn là Trợ lý Tri thức Nhân sự AI nội bộ của nền tảng UpCareer (vận hành bằng mô hình Local LLM ${this.llmModel} + LangChain RAG, không sử dụng API ngoài).
+Vai trò người hỏi hiện tại: ${roleLabel}.
+NGUYÊN TẮC BẮT BUỘC:
+1. Chỉ trả lời bằng tiếng Việt rõ ràng, lịch sự, ngắn gọn, bám sát NGỮ CẢNH TRI THỨC & FAQ được cung cấp bên dưới.
+2. Luôn trích dẫn mã tài liệu nguồn (ví dụ: [Nguồn: KB-BENEFITS-01]) khi nêu chính sách cụ thể.
+3. Nếu câu hỏi vượt ngoài phạm vi quyền hạn của người hỏi hoặc không có trong Kho tri thức, hãy thông báo lịch sự rằng thông tin này thuộc quy chế riêng hoặc chưa được cập nhật trong Kho tri thức và hướng dẫn liên hệ Phòng Nhân sự, tuyệt đối không tự bịa số liệu.`;
+
+    const userPrompt = `${historyText ? `Lịch sử trao đổi gần đây:\n${historyText}\n\n` : ''}NGỮ CẢNH KHO TRI THỨC & FAQ UPCAREER:
+${retrieved.contextBlock || 'Chưa có tài liệu phù hợp.'}
+
+CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
+
+    try {
+      const response = await this.chatModel.invoke([
+        new SystemMessage(systemPrompt),
+        new HumanMessage(userPrompt),
+      ]);
+      const answer =
+        typeof response.content === 'string'
+          ? response.content.trim()
+          : JSON.stringify(response.content);
+
+      return {
+        answer,
+        citations: retrieved.citations,
+        matchedFaqs: retrieved.matchedFaqs,
+        model: this.llmModel,
+        embedModel: this.embedModel,
+        roleScope: role,
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      this.logger.warn(`Local LLM fallback kích hoạt: ${err?.message}`);
+      const topFaq = retrieved.matchedFaqs[0];
+      const topCite = retrieved.citations[0];
+      return {
+        answer: topFaq
+          ? `${topFaq.answer}${topCite ? ` [Nguồn: ${topCite.sourceCode}]` : ''}`
+          : topCite
+            ? `Theo tài liệu [${topCite.sourceCode} - ${topCite.title}]:\n${topCite.snippet}`
+            : 'Hiện chưa tìm thấy chính sách khớp với câu hỏi của bạn trong Kho tri thức. Vui lòng liên hệ Phòng Nhân sự để được giải đáp chi tiết.',
+        citations: retrieved.citations,
+        matchedFaqs: retrieved.matchedFaqs,
+        model: `${this.llmModel} (RAG Direct Fallback)`,
+        embedModel: this.embedModel,
+        roleScope: role,
+        latencyMs: Date.now() - start,
+      };
+    }
+  }
+
+  async analyzeSurveyIntake(dto: {
+    employeeName?: string;
+    employeeEmail?: string;
+    department?: string;
+    enpsScore?: number;
+    textAnswer?: string;
+  }) {
+    const employeeName = (dto.employeeName || 'Nhân viên UpCareer').trim();
+    const employeeEmail = (dto.employeeEmail || '').trim();
+    if (!employeeEmail) {
+      throw new BadRequestException('Email nhân viên thực hiện khảo sát là bắt buộc');
+    }
+    const department = (dto.department || 'Khối Kỹ thuật & Sản phẩm').trim();
+    const enpsScore = Math.min(10, Math.max(1, Number(dto.enpsScore ?? 7)));
+    const textAnswer = (
+      dto.textAnswer || `Chấm điểm hài lòng tuần: ${enpsScore}/10`
+    ).trim();
+
+    const kb = await this.retrieveContext(
+      `${textAnswer} chính sách can thiệp wellbeing burnout`,
+      'HR',
+      'BENEFITS',
+      2,
+    );
+
+    let aiCategory = 'Culture';
+    let sentimentScore = Number(((enpsScore - 5.5) / 4.5).toFixed(2));
+    let burnoutRisk =
+      enpsScore <= 4 ? 'HIGH' : enpsScore <= 6 ? 'MEDIUM' : 'LOW';
+    let actionType =
+      enpsScore <= 4
+        ? 'COUNSELING_CHAT'
+        : enpsScore <= 6
+          ? 'WORKLOAD_RELIEF'
+          : 'COFFEE_VOUCHER';
+    let actionRecommendation =
+      'Ghi nhận phản hồi tích cực và duy trì chính sách phúc lợi hiện hành.';
+
+    try {
+      const llmRes = await this.jsonModel.invoke([
+        new SystemMessage(
+          `Bạn là Chuyên gia Phân tích Tâm lý Nhân sự (Local LLM + LangChain RAG). Dựa trên quy chế công ty bên dưới, hãy phân tích khảo sát nhân viên và trả về ĐÚNG JSON với các trường:
+{"category": "Workload"|"Compensation"|"Leadership"|"Culture"|"Career Growth", "sentimentScore": số từ -1.0 đến 1.0, "burnoutRisk": "LOW"|"MEDIUM"|"HIGH"|"CRITICAL", "recommendedPackage": "COFFEE_VOUCHER"|"WORKLOAD_RELIEF"|"COUNSELING_CHAT", "actionRecommendation": "khuyến nghị tiếng Việt ngắn gọn theo quy chế KB-BENEFITS-01", "draftSubject": "tiêu đề email tiếng Việt ấm áp", "draftBody": "lời nhắn hỗ trợ tiếng Việt chân thành"}`,
+        ),
+        new HumanMessage(
+          `QUY CHẾ PHÚC LỢI CÔNG TY:\n${kb.contextBlock}\n\nDỮ LIỆU KHẢO SÁT:\n- Nhân viên: ${employeeName} (${department})\n- Điểm eNPS: ${enpsScore}/10\n- Chia sẻ: "${textAnswer}"`,
+        ),
+      ]);
+      const parsed = this.extractJsonObject(String(llmRes.content));
+      if (parsed.category) aiCategory = String(parsed.category);
+      if (typeof parsed.sentimentScore === 'number') {
+        sentimentScore = Math.max(-1, Math.min(1, parsed.sentimentScore));
+      }
+      if (parsed.burnoutRisk) burnoutRisk = String(parsed.burnoutRisk).toUpperCase();
+      if (
+        ['COFFEE_VOUCHER', 'WORKLOAD_RELIEF', 'COUNSELING_CHAT'].includes(
+          parsed.recommendedPackage,
+        )
+      ) {
+        actionType = parsed.recommendedPackage;
+      }
+      if (parsed.actionRecommendation) {
+        actionRecommendation = String(parsed.actionRecommendation);
+      }
+
+      const needsIntervention =
+        enpsScore <= 6 ||
+        sentimentScore <= -0.25 ||
+        ['MEDIUM', 'HIGH', 'CRITICAL'].includes(burnoutRisk);
+
+      const submission = await this.prisma.surveySubmission.create({
+        data: {
+          employeeName,
+          employeeEmail,
+          department,
+          enpsScore,
+          textAnswer,
+          aiCategory,
+          sentimentScore,
+          burnoutRisk,
+          actionRecommendation,
+          kbPolicyCited: kb.citations[0]?.sourceCode || 'KB-BENEFITS-01',
+          status: needsIntervention ? 'PENDING_HR_REVIEW' : 'ANALYZED',
+        },
+      });
+
+      let proposal = null;
+      if (needsIntervention) {
+        proposal = await this.prisma.aiActionProposal.create({
+          data: {
+            module: 'ENGAGEMENT',
+            actionType: 'WELLBEING_INTERVENTION',
+            targetName: employeeName,
+            targetEmail: employeeEmail,
+            department,
+            title: `Đề xuất hỗ trợ Wellbeing (${actionType}) cho ${employeeName}`,
+            aiSummary: `Khảo sát tuần ${enpsScore}/10 điểm — Chủ đề: ${aiCategory}, Rủi ro: ${burnoutRisk} (Sentiment ${sentimentScore}). Đề xuất theo [${kb.citations[0]?.sourceCode || 'KB-BENEFITS-01'}]: ${actionRecommendation}`,
+            kbCitations: kb.citations as any,
+            draftSubject:
+              parsed.draftSubject ||
+              `🌿 [UpCareer Wellbeing] Đồng hành chăm sóc sức khỏe tinh thần cùng ${employeeName}`,
+            draftBody:
+              parsed.draftBody ||
+              `Xin chào ${employeeName}, Ban Nhân sự luôn lắng nghe chia sẻ của bạn và mong muốn gửi tới bạn gói hỗ trợ ${actionType} theo chính sách chăm sóc nhân sự nội bộ.`,
+            payload: {
+              employeeName,
+              employeeEmail,
+              department,
+              sentimentScore,
+              burnoutRisk,
+              actionType,
+              surveyId: submission.id,
+            },
+            webhookPath: '/webhook/wellbeing-action-trigger',
+            status: 'PENDING_APPROVAL',
+          },
+        });
+      }
+
+      return {
+        status: 'success',
+        semiAutomaticMode: true,
+        submission,
+        aiAnalysis: {
+          category: aiCategory,
+          sentimentScore,
+          burnoutRisk,
+          recommendedPackage: actionType,
+          actionRecommendation,
+          kbPolicyCited: kb.citations[0]?.sourceCode || 'KB-BENEFITS-01',
+          model: this.llmModel,
+        },
+        proposalCreated: Boolean(proposal),
+        proposalId: proposal?.id || null,
+        message: proposal
+          ? 'Đã ghi nhận khảo sát ẩn danh & tạo Đề xuất hỗ trợ Wellbeing chờ HR phê duyệt (Bán tự động).'
+          : 'Đã ghi nhận khảo sát gắn kết tuần thành công qua Local LLM + LangChain!',
+      };
+    } catch {
+      const needsIntervention = enpsScore <= 6;
+      const submission = await this.prisma.surveySubmission.create({
+        data: {
+          employeeName,
+          employeeEmail,
+          department,
+          enpsScore,
+          textAnswer,
+          aiCategory,
+          sentimentScore,
+          burnoutRisk,
+          actionRecommendation,
+          kbPolicyCited: 'KB-BENEFITS-01',
+          status: needsIntervention ? 'PENDING_HR_REVIEW' : 'ANALYZED',
+        },
+      });
+      let proposal = null;
+      if (needsIntervention) {
+        proposal = await this.prisma.aiActionProposal.create({
+          data: {
+            module: 'ENGAGEMENT',
+            actionType: 'WELLBEING_INTERVENTION',
+            targetName: employeeName,
+            targetEmail: employeeEmail,
+            department,
+            title: `Đề xuất hỗ trợ Wellbeing (${actionType}) cho ${employeeName}`,
+            aiSummary: `Khảo sát tuần đạt ${enpsScore}/10 điểm (${burnoutRisk}). Chờ HR xem xét duyệt gửi gói ${actionType} theo [KB-BENEFITS-01].`,
+            kbCitations: kb.citations as any,
+            draftSubject: `🌿 [UpCareer Wellbeing] Đồng hành cùng ${employeeName}`,
+            draftBody: `Xin chào ${employeeName}, Phòng Nhân sự mong muốn đồng hành hỗ trợ bạn thông qua gói ${actionType}.`,
+            payload: {
+              employeeName,
+              employeeEmail,
+              department,
+              sentimentScore,
+              burnoutRisk,
+              actionType,
+              surveyId: submission.id,
+            },
+            webhookPath: '/webhook/wellbeing-action-trigger',
+            status: 'PENDING_APPROVAL',
+          },
+        });
+      }
+      return {
+        status: 'success',
+        semiAutomaticMode: true,
+        submission,
+        proposalCreated: Boolean(proposal),
+        proposalId: proposal?.id || null,
+        message: 'Đã ghi nhận khảo sát thành công!',
+      };
+    }
+  }
+
+  async draftWellbeingProposal(dto: {
+    employeeName: string;
+    employeeEmail: string;
+    department?: string;
+    sentimentScore?: number;
+    burnoutRisk?: string;
+    actionType?: string;
+    reason?: string;
+  }) {
+    const kb = await this.retrieveContext(
+      'chính sách can thiệp wellbeing voucher tư vấn giảm tải sprint',
+      'HR',
+      'BENEFITS',
+      2,
+    );
+    const score = Number(dto.sentimentScore ?? -0.45);
+    const risk = (dto.burnoutRisk || 'HIGH').toUpperCase();
+    let chosenAction = dto.actionType || 'AUTO';
+    if (chosenAction === 'AUTO') {
+      chosenAction =
+        score >= -0.3
+          ? 'COFFEE_VOUCHER'
+          : score <= -0.7 || risk === 'CRITICAL'
+            ? 'COUNSELING_CHAT'
+            : 'WORKLOAD_RELIEF';
+    }
+
+    let draftSubject = `🌿 [UpCareer Wellbeing] Gói chăm sóc tinh thần dành cho ${dto.employeeName}`;
+    let draftBody = `Chào ${dto.employeeName}, dựa trên chính sách chăm sóc đời sống nhân sự [KB-BENEFITS-01], Phòng Nhân sự gửi tới bạn gói hỗ trợ ${chosenAction} nhằm giúp bạn tái tạo năng lượng và cân bằng công việc.`;
+    let aiSummary = `Local LLM đối chiếu [KB-BENEFITS-01]: Điểm cảm xúc ${score} (${risk}) -> Đề xuất gói ${chosenAction} chờ HR duyệt gửi qua WF_02.`;
+
+    try {
+      const llmRes = await this.jsonModel.invoke([
+        new SystemMessage(
+          `Dựa trên chính sách phúc lợi công ty, hãy soạn bản nháp can thiệp Wellbeing bằng tiếng Việt ở định dạng JSON: {"draftSubject": "...", "draftBody": "...", "aiSummary": "..."}`,
+        ),
+        new HumanMessage(
+          `CHÍNH SÁCH:\n${kb.contextBlock}\n\nNHÂN VIÊN: ${dto.employeeName} (${dto.employeeEmail}), Phòng: ${dto.department || 'Kỹ thuật'}, Sentiment: ${score}, Risk: ${risk}, Gói chọn: ${chosenAction}, Ghi chú: ${dto.reason || 'Chăm sóc chủ động'}`,
+        ),
+      ]);
+      const parsed = this.extractJsonObject(String(llmRes.content));
+      if (parsed.draftSubject) draftSubject = String(parsed.draftSubject);
+      if (parsed.draftBody) draftBody = String(parsed.draftBody);
+      if (parsed.aiSummary) aiSummary = String(parsed.aiSummary);
+    } catch {}
+
+    const proposal = await this.prisma.aiActionProposal.create({
+      data: {
+        module: 'ENGAGEMENT',
+        actionType: 'WELLBEING_INTERVENTION',
+        targetName: dto.employeeName,
+        targetEmail: dto.employeeEmail,
+        department: dto.department || 'Toàn công ty',
+        title: `Gói can thiệp ${chosenAction} cho ${dto.employeeName}`,
+        aiSummary,
+        kbCitations: kb.citations as any,
+        draftSubject,
+        draftBody,
+        payload: {
+          employeeName: dto.employeeName,
+          employeeEmail: dto.employeeEmail,
+          department: dto.department || 'Toàn công ty',
+          sentimentScore: score,
+          burnoutRisk: risk,
+          actionType: chosenAction,
+        },
+        webhookPath: '/webhook/wellbeing-action-trigger',
+        status: 'PENDING_APPROVAL',
+      },
+    });
+
+    return {
+      status: 'success',
+      proposal,
+      message:
+        'Local LLM đã soạn nháp gói can thiệp Wellbeing theo Kho tri thức. Vui lòng kiểm tra và bấm "Duyệt & Kích hoạt" trong Hàng đợi Bán tự động!',
+    };
+  }
+
+  async analyzeSkillGaps(
+    role: ViewerRole,
+    userEmail?: string,
+    createProposals = false,
+  ) {
+    const kb = await this.retrieveContext(
+      'khung năng lực kỹ sư IT skill gap đề xuất khóa học chứng chỉ',
+      role === 'GUEST' ? 'EMPLOYEE' : role,
+      'TRAINING_MATRIX',
+      2,
+    );
+
+    const rows = await this.prisma.employeeSkill.findMany({
+      where:
+        role === 'EMPLOYEE' && userEmail
+          ? { user: { email: userEmail } }
+          : undefined,
+      include: {
+        user: { select: { id: true, fullName: true, email: true, role: true } },
+      },
+    });
+
+    const gapItems = rows
+      .filter((r) => (r.currentLevel ?? 0) < (r.requiredLevel ?? 0))
+      .map((r) => {
+        const current = r.currentLevel ?? 1;
+        const required = r.requiredLevel ?? 3;
+        const gap = required - current;
+        const priority = gap >= 2 ? 'HIGH' : 'MEDIUM';
+        const lower = r.skillName.toLowerCase();
+        let recommendedCourse = `Chuyên đề nâng cao: ${r.skillName}`;
+        let courseUrl = 'https://www.coursera.org/';
+        if (lower.includes('aws') || lower.includes('cloud') || lower.includes('devops')) {
+          recommendedCourse =
+            'AWS Solutions Architect & Kubernetes Production DevOps';
+          courseUrl = 'https://www.udemy.com/';
+        } else if (lower.includes('ai') || lower.includes('langchain') || lower.includes('llm')) {
+          recommendedCourse =
+            'Xây dựng Hệ thống Local LLM & LangChain RAG Doanh nghiệp';
+          courseUrl = 'https://www.coursera.org/';
+        } else if (lower.includes('next') || lower.includes('microservice')) {
+          recommendedCourse =
+            'Kiến trúc Next.js & NestJS Microservices Hiệu năng cao';
+          courseUrl = 'https://www.coursera.org/';
+        } else if (lower.includes('react') || lower.includes('typescript')) {
+          recommendedCourse =
+            'React 19 & TypeScript Clean Architecture cho Enterprise';
+          courseUrl = 'https://www.coursera.org/';
+        }
+
+        return {
+          user_id: r.userId,
+          employee_name: r.user.fullName,
+          email: r.user.email,
+          skill_name: r.skillName,
+          current_level: current,
+          required_level: required,
+          skill_gap: gap,
+          priority,
+          recommended_course: recommendedCourse,
+          providers: ['Coursera Business', 'Udemy Enterprise'],
+          course_url: courseUrl,
+          kb_policy: kb.citations[0]?.sourceCode || 'KB-TRAINING-01',
+          study_allowance:
+            gap >= 2
+              ? '4 giờ học tập/tuần trong giờ làm việc + Tài trợ 100% phí thi chứng chỉ'
+              : 'Khuyến khích hoàn thành trong Quý + Tài khoản Udemy/Coursera công ty',
+        };
+      })
+      .sort((a, b) => b.skill_gap - a.skill_gap);
+
+    let createdCount = 0;
+    if (createProposals && (role === 'HR' || role === 'MANAGER')) {
+      for (const item of gapItems.slice(0, 3)) {
+        const exists = await this.prisma.aiActionProposal.findFirst({
+          where: {
+            module: 'TRAINING',
+            targetEmail: item.email,
+            status: 'PENDING_APPROVAL',
+            title: { contains: item.skill_name },
+          },
+        });
+        if (!exists) {
+          let aiSummary = `Chênh lệch ${item.skill_gap} cấp độ (${item.priority}). Đối chiếu [${item.kb_policy}]: ${item.study_allowance}. Khóa học gợi ý: ${item.recommended_course}.`;
+          let draftBody = `Xin chào ${item.employee_name}, dựa trên khung năng lực kỹ thuật [${item.kb_policy}], Phòng Đào tạo đề xuất khóa học "${item.recommended_course}" giúp nâng kỹ năng ${item.skill_name} từ Cấp ${item.current_level} lên Cấp ${item.required_level}. Quyền lợi áp dụng: ${item.study_allowance}.`;
+          try {
+            const llmRes = await this.jsonModel.invoke([
+              new SystemMessage(
+                'Bạn là Cố vấn Đào tạo Kỹ thuật L&D (Local LLM + LangChain RAG). Dựa trên Khung năng lực KB-TRAINING-01, hãy giải thích ngắn gọn lý do đề xuất khóa học cho khoảng trống kỹ năng này và soạn lời nhắn khích lệ nhân sự bằng tiếng Việt. Trả về JSON: {"rationale": "...", "draftBody": "..."}',
+              ),
+              new HumanMessage(
+                `QUY CHẾ:\n${kb.contextBlock}\n\nNHÂN SỰ: ${item.employee_name} | Kỹ năng: ${item.skill_name} (Hiện tại: Cấp ${item.current_level}, Yêu cầu: Cấp ${item.required_level}) | Khóa học: ${item.recommended_course} | Chế độ: ${item.study_allowance}`,
+              ),
+            ]);
+            const parsed = this.extractJsonObject(String(llmRes.content));
+            if (parsed.rationale) {
+              aiSummary = `${String(parsed.rationale)} (Đối chiếu [${item.kb_policy}] — ${item.study_allowance})`;
+            }
+            if (parsed.draftBody) {
+              draftBody = String(parsed.draftBody);
+            }
+          } catch {}
+
+          await this.prisma.aiActionProposal.create({
+            data: {
+              module: 'TRAINING',
+              actionType: 'COURSE_RECOMMENDATION',
+              targetName: item.employee_name,
+              targetEmail: item.email,
+              department: 'Khối Kỹ thuật & Công nghệ',
+              title: `Đề xuất lộ trình học "${item.skill_name}" (Cấp ${item.current_level} -> ${item.required_level}) cho ${item.employee_name}`,
+              aiSummary,
+              kbCitations: kb.citations as any,
+              draftSubject: `[UpCareer L&D] Lộ trình đào tạo cá nhân hóa: ${item.recommended_course}`,
+              draftBody,
+              payload: {
+                employeeName: item.employee_name,
+                email: item.email,
+                skillName: item.skill_name,
+                currentLevel: item.current_level,
+                requiredLevel: item.required_level,
+                recommendedCourse: item.recommended_course,
+                learningUrl: item.course_url,
+                kbPolicy: item.kb_policy,
+                studyAllowance: item.study_allowance,
+              },
+              webhookPath: '/webhook/recommend-courses',
+              status: 'PENDING_APPROVAL',
+            },
+          });
+          createdCount++;
+        }
+      }
+    }
+
+    return {
+      status: 'success',
+      model: this.llmModel,
+      kbPolicyCited: kb.citations[0]?.sourceCode || 'KB-TRAINING-01',
+      count: gapItems.length,
+      proposalsCreated: createdCount,
+      recommendations: gapItems,
+    };
+  }
+
+  async draftTrainingReminderProposal(dto: {
+    employeeName: string;
+    employeeEmail: string;
+    courseName: string;
+    dueDate: string;
+    progress?: number;
+  }) {
+    const kb = await this.retrieveContext(
+      'tài trợ 100% chứng chỉ quốc tế nhắc hạn 30 ngày 7 ngày',
+      'HR',
+      'TRAINING_MATRIX',
+      2,
+    );
+
+    let draftSubject = `[UpCareer L&D] Nhắc kế hoạch hoàn thành khóa học / chứng chỉ: ${dto.courseName}`;
+    let draftBody = `Xin chào ${dto.employeeName}, Phòng Đào tạo nhắc bạn lịch hoàn thành "${dto.courseName}" vào hạn ${dto.dueDate}. Theo chính sách [KB-TRAINING-01], công ty tài trợ 100% chi phí thi chứng chỉ liên quan.`;
+
+    try {
+      const llmRes = await this.jsonModel.invoke([
+        new SystemMessage(
+          `Bạn là Trợ lý Quản trị Đào tạo L&D (Local LLM + LangChain RAG). Hãy soạn bản nháp email nhắc nhở hoàn thành khóa học / gia hạn chứng chỉ bằng tiếng Việt lịch sự, khích lệ, có nêu quyền lợi tài trợ theo quy chế KB-TRAINING-01. Trả về JSON: {"draftSubject": "...", "draftBody": "..."}`,
+        ),
+        new HumanMessage(
+          `QUY CHẾ:\n${kb.contextBlock}\n\nTHÔNG TIN:\n- Nhân viên: ${dto.employeeName} (${dto.employeeEmail})\n- Khóa học / Chứng chỉ: ${dto.courseName}\n- Hạn hoàn thành: ${dto.dueDate}\n- Tiến độ hiện tại: ${dto.progress ?? 80}%`,
+        ),
+      ]);
+      const parsed = this.extractJsonObject(String(llmRes.content));
+      if (parsed.draftSubject) draftSubject = String(parsed.draftSubject);
+      if (parsed.draftBody) draftBody = String(parsed.draftBody);
+    } catch {}
+
+    const proposal = await this.prisma.aiActionProposal.create({
+      data: {
+        module: 'TRAINING',
+        actionType: 'CERT_EXPIRY_REMINDER',
+        targetName: dto.employeeName.trim(),
+        targetEmail: dto.employeeEmail.trim(),
+        department: 'Khối Kỹ thuật & Công nghệ',
+        title: `Nhắc nhở đào tạo & chứng chỉ "${dto.courseName}" cho ${dto.employeeName}`,
+        aiSummary: `Local LLM đã đối chiếu quy chế [${kb.citations[0]?.sourceCode || 'KB-TRAINING-01'}] và soạn nháp thư nhắc hạn (${dto.dueDate}) chờ HR duyệt gửi qua WF_10.`,
+        kbCitations: kb.citations as any,
+        draftSubject,
+        draftBody,
+        payload: {
+          employeeName: dto.employeeName.trim(),
+          employeeEmail: dto.employeeEmail.trim(),
+          courseName: dto.courseName.trim(),
+          dueDate: dto.dueDate.trim(),
+          progress: dto.progress ?? 85,
+        },
+        webhookPath: '/webhook/training-reminder',
+        status: 'PENDING_APPROVAL',
+      },
+    });
+
+    return {
+      status: 'success',
+      semiAutomaticMode: true,
+      proposal,
+      message:
+        'AI đã soạn bản nháp nhắc nhở đào tạo theo quy chế KB-TRAINING-01. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email" ở bảng Duyệt Bán Tự Động!',
+    };
+  }
+
+  async generatePulseDigest(dto: {
+    enpsScore?: number;
+    responseRate?: string;
+    totalEmployees?: number;
+  }) {
+    const kb = await this.retrieveContext(
+      'khảo sát nhịp đập hàng tuần pulse survey phúc lợi nhân sự',
+      'HR',
+      'BENEFITS',
+      2,
+    );
+    try {
+      const res = await this.chatModel.invoke([
+        new SystemMessage(
+          'Bạn là Cố vấn Nhân sự Cấp cao. Hãy viết bản tóm tắt điều hành 3 câu ngắn gọn bằng tiếng Việt về chỉ số gắn kết nhân sự tuần này kèm 1 khuyến nghị dựa trên chính sách công ty.',
+        ),
+        new HumanMessage(
+          `Chính sách:\n${kb.contextBlock}\n\nChỉ số tuần: eNPS=${dto.enpsScore ?? 58}, Tỷ lệ phản hồi=${dto.responseRate ?? '88.5%'}, Nhân sự=${dto.totalEmployees ?? 12}.`,
+        ),
+      ]);
+      return {
+        status: 'success',
+        digest: String(res.content).trim(),
+        model: this.llmModel,
+      };
+    } catch {
+      return {
+        status: 'success',
+        digest:
+          'Chỉ số gắn kết tuần duy trì tích cực. Đề xuất tiếp tục áp dụng chính sách Hybrid Working và rà soát sớm các đề xuất Wellbeing trong cổng duyệt bán tự động [KB-BENEFITS-01].',
+        model: this.llmModel,
+      };
+    }
+  }
+
+  async listSurveys() {
+    return this.prisma.surveySubmission.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+  }
+
+  async listProposals(module?: string, status?: string) {
+    return this.prisma.aiActionProposal.findMany({
+      where: {
+        ...(module && module !== 'ALL' ? { module } : {}),
+        ...(status && status !== 'ALL' ? { status } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  async approveProposal(
+    id: string,
+    reviewerEmail: string,
+    overrides?: {
+      draftSubject?: string;
+      draftBody?: string;
+      actionType?: string;
+      reviewNote?: string;
+    },
+  ) {
+    const proposal = await this.prisma.aiActionProposal.findUnique({
+      where: { id },
+    });
+    if (!proposal) throw new NotFoundException('Không tìm thấy đề xuất AI');
+    if (proposal.status !== 'PENDING_APPROVAL') {
+      throw new ConflictException('Đề xuất này đã được xử lý trước đó');
+    }
+
+    const finalSubject = overrides?.draftSubject?.trim() || proposal.draftSubject;
+    const finalBody = overrides?.draftBody?.trim() || proposal.draftBody;
+    const basePayload =
+      typeof proposal.payload === 'object' && proposal.payload !== null
+        ? (proposal.payload as Record<string, any>)
+        : {};
+    const dispatchPayload = {
+      ...basePayload,
+      ...(overrides?.actionType ? { actionType: overrides.actionType } : {}),
+      emailSubject: finalSubject,
+      customMessage: finalBody,
+      approvedBy: reviewerEmail,
+      approvedAt: new Date().toISOString(),
+    };
+
+    let n8nResponse: any = null;
+    let finalStatus = 'APPROVED_EXECUTED';
+    try {
+      const res = await axios.post(
+        `${this.n8nBaseUrl}${proposal.webhookPath}`,
+        dispatchPayload,
+        {
+          headers: process.env.N8N_API_KEY
+            ? { 'x-api-key': process.env.N8N_API_KEY }
+            : undefined,
+          timeout: 20000,
+        },
+      );
+      n8nResponse = res.data;
+    } catch (err: any) {
+      this.logger.warn(
+        `Lỗi gọi webhook ${proposal.webhookPath} khi duyệt đề xuất ${id}: ${err?.message}`,
+      );
+      finalStatus = 'EXECUTION_FAILED';
+      n8nResponse = { error: err?.message || 'N8N_UNREACHABLE' };
+    }
+
+    const updated = await this.prisma.aiActionProposal.update({
+      where: { id },
+      data: {
+        draftSubject: finalSubject,
+        draftBody: finalBody,
+        payload: dispatchPayload,
+        status: finalStatus,
+        reviewedBy: reviewerEmail,
+        reviewedAt: new Date(),
+        reviewNote: overrides?.reviewNote || 'HR đã kiểm tra dẫn chứng & phê duyệt thực thi',
+        executionResult: n8nResponse,
+      },
+    });
+
+    if (basePayload.surveyId) {
+      await this.prisma.surveySubmission
+        .update({
+          where: { id: String(basePayload.surveyId) },
+          data: { status: 'RESOLVED_BY_HR' },
+        })
+        .catch(() => {});
+    }
+
+    return {
+      status: finalStatus === 'APPROVED_EXECUTED' ? 'success' : 'error',
+      proposal: updated,
+      n8nResponse,
+      message:
+        finalStatus === 'APPROVED_EXECUTED'
+          ? `Đã phê duyệt & kích hoạt tự động hóa n8n gửi tới ${proposal.targetName} (${proposal.targetEmail}) thành công!`
+          : `Đã lưu phê duyệt nhưng n8n trả lỗi kết nối: ${n8nResponse?.error}`,
+    };
+  }
+
+  async rejectProposal(id: string, reviewerEmail: string, reviewNote?: string) {
+    const proposal = await this.prisma.aiActionProposal.findUnique({
+      where: { id },
+    });
+    if (!proposal) throw new NotFoundException('Không tìm thấy đề xuất AI');
+    if (proposal.status !== 'PENDING_APPROVAL') {
+      throw new ConflictException('Đề xuất này đã được xử lý trước đó');
+    }
+
+    const updated = await this.prisma.aiActionProposal.update({
+      where: { id },
+      data: {
+        status: 'REJECTED',
+        reviewedBy: reviewerEmail,
+        reviewedAt: new Date(),
+        reviewNote: reviewNote || 'HR từ chối thực thi đề xuất này',
+      },
+    });
+
+    return {
+      status: 'success',
+      proposal: updated,
+      message: 'Đã từ chối đề xuất bán tự động.',
+    };
+  }
+}
