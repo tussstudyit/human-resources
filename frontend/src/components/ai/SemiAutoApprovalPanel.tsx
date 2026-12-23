@@ -139,12 +139,12 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap rounded-lg bg-slate-100 p-1 text-xs font-semibold gap-1">
             <button
               type="button"
               onClick={() => setTab('PENDING_APPROVAL')}
-              className={`px-3 py-1.5 rounded-md transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md transition cursor-pointer whitespace-nowrap ${
                 tab === 'PENDING_APPROVAL'
                   ? 'bg-white text-indigo-700 shadow-xs font-bold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -155,7 +155,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
             <button
               type="button"
               onClick={() => setTab('HISTORY')}
-              className={`px-3 py-1.5 rounded-md transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md transition cursor-pointer whitespace-nowrap ${
                 tab === 'HISTORY'
                   ? 'bg-white text-indigo-700 shadow-xs font-bold'
                   : 'text-slate-600 hover:text-slate-900'
@@ -234,11 +234,11 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                       </span>
                     </div>
                     <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                    <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-slate-400" />
-                      <span>
+                    <p className="text-xs text-slate-600 flex items-start gap-1.5 break-words">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                      <span className="min-w-0">
                         Người nhận: <strong>{item.targetName}</strong> ({item.targetEmail}) · Webhook:{' '}
-                        <code className="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded">
+                        <code className="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded break-all">
                           {item.webhookPath}
                         </code>
                       </span>

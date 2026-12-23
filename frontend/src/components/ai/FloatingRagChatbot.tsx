@@ -112,9 +112,15 @@ export const FloatingRagChatbot: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 font-sans">
+    <div
+      className={
+        open
+          ? 'fixed inset-x-3 bottom-3 sm:inset-x-auto sm:bottom-5 sm:right-5 z-50 font-sans'
+          : 'fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-50 font-sans'
+      }
+    >
       {open ? (
-        <div className="w-[360px] sm:w-[410px] max-h-[82vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="w-full sm:w-[410px] max-h-[82dvh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
           {/* Header */}
           <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -153,7 +159,7 @@ export const FloatingRagChatbot: React.FC = () => {
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/70 min-h-[290px] max-h-[410px]">
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/70 min-h-[240px] sm:min-h-[290px] max-h-[52dvh] sm:max-h-[410px]">
             {messages.map((m, idx) => (
               <div
                 key={idx}
@@ -186,7 +192,7 @@ export const FloatingRagChatbot: React.FC = () => {
                     ))}
                     {m.latencyMs && (
                       <span className="text-[10px] text-slate-400 font-mono self-center">
-                        · {(m.latencyMs / 1000).toFixed(1)}s (Local GPU)
+                        · {(m.latencyMs / 1000).toFixed(1)}s (Local LLM)
                       </span>
                     )}
                   </div>
@@ -203,7 +209,7 @@ export const FloatingRagChatbot: React.FC = () => {
           </div>
 
           {/* Quick Chips */}
-          <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto">
+          <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto scrollbar-none">
             {quickPrompts.map((p, i) => (
               <button
                 key={i}
@@ -230,12 +236,12 @@ export const FloatingRagChatbot: React.FC = () => {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Hỏi quy chế, phúc lợi, FAQ..."
-              className="flex-1 text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              className="flex-1 min-w-0 text-base sm:text-xs px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 transition cursor-pointer"
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 transition cursor-pointer shrink-0"
               aria-label="Gửi câu hỏi"
             >
               <Send className="w-4 h-4" />

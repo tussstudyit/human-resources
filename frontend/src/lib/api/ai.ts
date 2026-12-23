@@ -1,5 +1,16 @@
 import { api } from '@/lib/api';
 
+export interface RecommendedOpenModel {
+  id: string;
+  ollamaTag: string;
+  role: 'LLM' | 'EMBEDDING' | 'RERANKER';
+  license: 'Apache 2.0' | 'MIT';
+  vectorDimension?: number;
+  sizeHint: string;
+  fitFor: string;
+  notes: string;
+}
+
 export interface AiEngineStatus {
   engine: string;
   externalApiKeysUsed: boolean;
@@ -7,18 +18,46 @@ export interface AiEngineStatus {
   ollamaBaseUrl: string;
   llmModel: string;
   embedModel: string;
+  rerankerMode?: string;
   availableModels: string[];
+  recommendedModels?: RecommendedOpenModel[];
   knowledgeBase: {
     documents: number;
     vectorChunks: number;
     faqs: number;
     embeddingDimension: number;
+    expectedDimension?: number;
+    dimensionMismatch?: boolean;
   };
   pendingApprovals: number;
   ragMetrics: {
     completedRequests: number;
     averageLatencyMs: number | null;
+    cacheHits?: number;
   };
+}
+
+export interface RagEvaluationReport {
+  embedModel: string;
+  llmModel: string;
+  rerankerMode: string;
+  totalCases: number;
+  top1Accuracy: number;
+  top3HitRate: number;
+  averageRetrievalMs: number;
+  totalDurationMs: number;
+  cases: Array<{
+    id: string;
+    role: string;
+    question: string;
+    expectedSourceCode: string;
+    topSourceCode: string | null;
+    top3SourceCodes: string[];
+    topScore: number;
+    top1Hit: boolean;
+    top3Hit: boolean;
+    latencyMs: number;
+  }>;
 }
 
 export interface KnowledgeDocItem {
@@ -128,6 +167,15 @@ export const aiApi = {
   deleteDocument: (id: string) =>
     api.delete(`/ai/kb/documents/${id}`).then((r) => r.data),
   reindexKb: () => api.post('/ai/kb/reindex').then((r) => r.data),
+  getDocumentChunks: (id: string) =>
+    api
+      .get<{
+        document: { id: string; sourceCode: string; title: string; chunkCount: number };
+        chunks: Array<{ id: string; chunkIndex: number; content: string; embeddingDimension: number }>;
+      }>(`/ai/kb/documents/${id}/chunks`)
+      .then((r) => r.data),
+  evaluateRag: () =>
+    api.post<RagEvaluationReport>('/ai/kb/evaluate').then((r) => r.data),
 
   getFaqs: (category?: string, search?: string) =>
     api

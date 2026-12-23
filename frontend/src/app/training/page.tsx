@@ -346,7 +346,7 @@ export default function TrainingPage() {
       <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
         <Header />
 
-        <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6">
           {/* Hero Banner Header */}
           <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 md:p-8 text-white border border-slate-800 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
             <div className="relative z-10 space-y-2">

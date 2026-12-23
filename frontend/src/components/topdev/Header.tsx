@@ -24,7 +24,6 @@ import {
   Heart,
   UserCheck,
   BookOpen,
-  Fingerprint,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { SalaryCalculatorModal } from './SalaryCalculatorModal';
@@ -185,11 +184,11 @@ export const Header: React.FC<HeaderProps> = ({
     return getRoleBadgeInfo(role).badgeClass;
   };
 
-  const isHRPage = ['/dashboard', '/recruitment', '/performance', '/attendance'].some(
+  const isHRPage = ['/dashboard', '/recruitment', '/performance'].some(
     p => pathname === p || pathname.startsWith(p + '/')
   );
 
-  const isEmployeePage = ['/onboarding', '/training', '/engagement', '/attendance', '/bieu-mau-danh-gia-360'].some(
+  const isEmployeePage = ['/onboarding', '/training', '/engagement', '/bieu-mau-danh-gia-360'].some(
     p => pathname === p || pathname.startsWith(p + '/')
   );
 
@@ -287,16 +286,6 @@ export const Header: React.FC<HeaderProps> = ({
                         <span className="leading-tight">Quản Trị Hiệu Suất 360°</span>
                       </Link>
                       <Link
-                        href="/attendance"
-                        onClick={() => setHrDropdownOpen(false)}
-                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
-                          pathname === '/attendance' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
-                        }`}
-                      >
-                        <Fingerprint className="w-4 h-4 text-slate-400" />
-                        <span className="leading-tight">Chấm Công AI</span>
-                      </Link>
-                      <Link
                         href="/training"
                         onClick={() => setHrDropdownOpen(false)}
                         className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
@@ -365,16 +354,6 @@ export const Header: React.FC<HeaderProps> = ({
                         <span className="leading-tight">Nhiệm Vụ Hội Nhập Của Tôi</span>
                       </Link>
                       <Link
-                        href="/attendance"
-                        onClick={() => setHrDropdownOpen(false)}
-                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
-                          pathname === '/attendance' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
-                        }`}
-                      >
-                        <Fingerprint className="w-4 h-4 text-slate-400" />
-                        <span className="leading-tight">Chấm Công AI</span>
-                      </Link>
-                      <Link
                         href="/training"
                         onClick={() => setHrDropdownOpen(false)}
                         className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
@@ -418,6 +397,16 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
                 </div>
               )}
+
+              <Link
+                href="/theo-doi-ho-so"
+                className={`hover:text-red-600 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 py-1.5 px-1 cursor-pointer ${
+                  pathname === '/theo-doi-ho-so' ? 'text-red-600 font-bold' : ''
+                }`}
+              >
+                <FileText className={`w-3.5 h-3.5 xl:w-4 xl:h-4 ${pathname === '/theo-doi-ho-so' ? 'text-red-600' : 'text-slate-400'}`} />
+                <span>Theo Dõi Hồ Sơ</span>
+              </Link>
 
               <Link
                 href="/knowledge-base"
@@ -748,10 +737,28 @@ export const Header: React.FC<HeaderProps> = ({
             <Link
               href="/"
               onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+              className="w-full min-h-11 text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
             >
               <Briefcase className="w-4 h-4 text-slate-500" />
               Việc làm IT
+            </Link>
+
+            <Link
+              href="/theo-doi-ho-so"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full min-h-11 text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+            >
+              <FileText className="w-4 h-4 text-slate-500" />
+              Theo Dõi Hồ Sơ Ứng Tuyển
+            </Link>
+
+            <Link
+              href="/knowledge-base"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full min-h-11 text-left py-2.5 px-3 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100/70 rounded-md flex items-center gap-2"
+            >
+              <BookOpen className="w-4 h-4 text-indigo-600" />
+              Kho Tri Thức & Hỏi Đáp AI
             </Link>
 
             {/* Mobile links based on role */}
@@ -778,19 +785,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <Link
                   href="/performance"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+                  className="w-full min-h-11 text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
                 >
                   <TrendingUp className="w-4 h-4 text-slate-500" />
                   Quản Trị Hiệu Suất 360°
-                </Link>
-
-                <Link
-                  href="/attendance"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
-                >
-                  <Fingerprint className="w-4 h-4 text-slate-500" />
-                  Chấm Công AI
                 </Link>
 
                 <Link
@@ -816,19 +814,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <Link
                   href="/onboarding"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+                  className="w-full min-h-11 text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
                 >
                   <Compass className="w-4 h-4 text-slate-500" />
                   Nhiệm Vụ Hội Nhập Của Tôi
-                </Link>
-
-                <Link
-                  href="/attendance"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
-                >
-                  <Fingerprint className="w-4 h-4 text-slate-500" />
-                  Chấm Công AI
                 </Link>
 
                 <Link

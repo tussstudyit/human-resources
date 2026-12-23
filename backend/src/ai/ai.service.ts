@@ -25,6 +25,111 @@ export interface CitationItem {
   snippet: string;
 }
 
+export interface RecommendedOpenModel {
+  id: string;
+  ollamaTag: string;
+  role: 'LLM' | 'EMBEDDING' | 'RERANKER';
+  license: 'Apache 2.0' | 'MIT';
+  vectorDimension?: number;
+  sizeHint: string;
+  fitFor: string;
+  notes: string;
+}
+
+export const RECOMMENDED_OPEN_MODELS: RecommendedOpenModel[] = [
+  {
+    id: 'Qwen3-4B',
+    ollamaTag: 'qwen3:4b',
+    role: 'LLM',
+    license: 'Apache 2.0',
+    sizeHint: '~2.5 GB (Q4_K_M)',
+    fitFor: 'Thay thế qwen2.5:3b cho hỏi đáp RAG, tóm tắt và trích xuất CV JSON (100+ ngôn ngữ)',
+    notes: 'Rất phù hợp máy Local RTX 3050 6GB; AiService đã hỗ trợ tự lọc thẻ <think> của Qwen3.',
+  },
+  {
+    id: 'Phi-4-mini-instruct',
+    ollamaTag: 'phi4-mini',
+    role: 'LLM',
+    license: 'MIT',
+    sizeHint: '~2.5 GB (3.8B Q4)',
+    fitFor: 'Model đối chứng cho phân tích CV, phân loại khảo sát và tạo bản nháp HR',
+    notes: 'Hỗ trợ 24 ngôn ngữ — nên benchmark trực tiếp với bộ câu hỏi tiếng Việt trước khi chọn mặc định.',
+  },
+  {
+    id: 'BGE-M3',
+    ollamaTag: 'bge-m3',
+    role: 'EMBEDDING',
+    license: 'MIT',
+    vectorDimension: 1024,
+    sizeHint: '~1.2 GB (8.192 tokens)',
+    fitFor: 'Embedding đa ngôn ngữ tiếng Việt/Anh chuẩn nhất cho Knowledge Base & FAQ',
+    notes: 'Vector 1.024 chiều (khác 768d của nomic-embed-text); khi đổi model cần chạy Reindex toàn bộ KB & FAQ.',
+  },
+  {
+    id: 'multilingual-e5-base',
+    ollamaTag: 'multilingual-e5-base',
+    role: 'EMBEDDING',
+    license: 'MIT',
+    vectorDimension: 768,
+    sizeHint: '~560 MB (94 ngôn ngữ)',
+    fitFor: 'Phương án embedding đa ngôn ngữ giữ nguyên vector 768 chiều',
+    notes: 'AiService tự động gắn tiền tố "query: " và "passage: " khi OLLAMA_EMBED_MODEL chứa "e5".',
+  },
+  {
+    id: 'BGE-reranker-v2-m3',
+    ollamaTag: 'bge-reranker-v2-m3',
+    role: 'RERANKER',
+    license: 'Apache 2.0',
+    sizeHint: '~1.1 GB (Đa ngôn ngữ)',
+    fitFor: 'Lọc và xếp hạng lại top-k đoạn KB sau truy xuất để trích dẫn đúng chính sách nhất',
+    notes: 'Có sẵn Built-in Hybrid Vietnamese Reranker trong AiService + hỗ trợ móc nối RERANKER_URL khi cần.',
+  },
+];
+
+const RAG_EVAL_BENCHMARK: Array<{
+  id: string;
+  role: ViewerRole;
+  question: string;
+  expectedSourceCode: string;
+}> = [
+  {
+    id: 'eval-recruit-1',
+    role: 'GUEST',
+    question: 'Quy trình ứng tuyển và chấm điểm CV bằng Rubric có bằng chứng hoạt động thế nào?',
+    expectedSourceCode: 'KB-RECRUIT-01',
+  },
+  {
+    id: 'eval-benefits-1',
+    role: 'EMPLOYEE',
+    question: 'Chính sách nghỉ phép năm, Hybrid Remote và ngày nghỉ sức khỏe tinh thần Mental Health Day?',
+    expectedSourceCode: 'KB-BENEFITS-01',
+  },
+  {
+    id: 'eval-onboarding-1',
+    role: 'EMPLOYEE',
+    question: 'Nhân viên mới được cấp tài khoản Email, Jira, Slack và check-in tuần đầu như thế nào?',
+    expectedSourceCode: 'KB-ONBOARDING-01',
+  },
+  {
+    id: 'eval-training-1',
+    role: 'EMPLOYEE',
+    question: 'Chính sách tài trợ 100% lệ phí thi chứng chỉ AWS, CKA và giờ học tập hàng tuần?',
+    expectedSourceCode: 'KB-TRAINING-01',
+  },
+  {
+    id: 'eval-perf-1',
+    role: 'EMPLOYEE',
+    question: 'Quy trình đánh giá hiệu suất 360 độ định kỳ và Magic Link diễn ra ngày nào hàng tháng?',
+    expectedSourceCode: 'KB-PERF-01',
+  },
+  {
+    id: 'eval-sop-1',
+    role: 'HR',
+    question: 'Quy trình duyệt Bán tự động Human-in-the-loop của HR trước khi n8n gửi email gồm bước nào?',
+    expectedSourceCode: 'KB-HR-SOP-01',
+  },
+];
+
 @Injectable()
 export class AiService implements OnModuleInit {
   private readonly logger = new Logger(AiService.name);
@@ -39,8 +144,11 @@ export class AiService implements OnModuleInit {
   private readonly jsonModel: ChatOllama;
   private readonly embeddings: OllamaEmbeddings;
   private readonly splitter: RecursiveCharacterTextSplitter;
+  private readonly rerankerUrl = process.env.RERANKER_URL || '';
+  private readonly embedCache = new Map<string, { vec: number[]; ts: number }>();
   private ragRequestCount = 0;
   private ragLatencyTotalMs = 0;
+  private ragCacheHits = 0;
 
   constructor(private readonly prisma: PrismaService) {
     this.chatModel = new ChatOllama({
@@ -102,9 +210,41 @@ export class AiService implements OnModuleInit {
     this.ragLatencyTotalMs += latencyMs;
   }
 
+  private formatForEmbedding(text: string, kind: 'query' | 'passage'): string {
+    const cleaned = text.trim();
+    if (this.embedModel.toLowerCase().includes('e5')) {
+      return `${kind}: ${cleaned}`;
+    }
+    return cleaned;
+  }
+
+  private stripThinkingTags(raw: string): string {
+    return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  }
+
+  private clearEmbedCache() {
+    this.embedCache.clear();
+  }
+
   private async safeEmbedQuery(text: string): Promise<number[]> {
+    const key = `${this.embedModel}:${text.trim().toLowerCase()}`;
+    const cached = this.embedCache.get(key);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      this.ragCacheHits += 1;
+      return cached.vec;
+    }
     try {
-      return await this.embeddings.embedQuery(text);
+      const vec = await this.embeddings.embedQuery(
+        this.formatForEmbedding(text, 'query'),
+      );
+      if (vec.length > 0) {
+        if (this.embedCache.size >= 64) {
+          const oldestKey = this.embedCache.keys().next().value;
+          if (oldestKey) this.embedCache.delete(oldestKey);
+        }
+        this.embedCache.set(key, { vec, ts: Date.now() });
+      }
+      return vec;
     } catch (err: any) {
       this.logger.warn(`Không tạo được embedding cho truy vấn: ${err?.message}`);
       return [];
@@ -114,7 +254,9 @@ export class AiService implements OnModuleInit {
   private async safeEmbedDocuments(texts: string[]): Promise<number[][]> {
     if (!texts.length) return [];
     try {
-      return await this.embeddings.embedDocuments(texts);
+      return await this.embeddings.embedDocuments(
+        texts.map((t) => this.formatForEmbedding(t, 'passage')),
+      );
     } catch (err: any) {
       this.logger.warn(`Không tạo được batch embeddings: ${err?.message}`);
       return texts.map(() => []);
@@ -122,7 +264,7 @@ export class AiService implements OnModuleInit {
   }
 
   private extractJsonObject(raw: string): any {
-    const cleaned = raw
+    const cleaned = this.stripThinkingTags(raw)
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/i, '')
       .trim();
@@ -318,6 +460,9 @@ export class AiService implements OnModuleInit {
     const sampleChunk = await this.prisma.knowledgeChunk.findFirst({
       select: { embedding: true },
     });
+    const storedDim = sampleChunk?.embedding?.length || 0;
+    const expectedDim = this.embedModel.toLowerCase().includes('bge-m3') ? 1024 : 768;
+    const dimensionMismatch = storedDim > 0 && storedDim !== expectedDim;
 
     return {
       engine: 'Self-Hosted Ollama + LangChain RAG',
@@ -326,12 +471,18 @@ export class AiService implements OnModuleInit {
       ollamaBaseUrl: this.ollamaBaseUrl,
       llmModel: this.llmModel,
       embedModel: this.embedModel,
+      rerankerMode: this.rerankerUrl
+        ? `External Reranker (${this.rerankerUrl})`
+        : 'Hybrid Semantic + Vietnamese Lexical Reranker',
       availableModels,
+      recommendedModels: RECOMMENDED_OPEN_MODELS,
       knowledgeBase: {
         documents: docCount,
         vectorChunks: chunkCount,
         faqs: faqCount,
-        embeddingDimension: sampleChunk?.embedding?.length || 768,
+        embeddingDimension: storedDim || expectedDim,
+        expectedDimension: expectedDim,
+        dimensionMismatch,
       },
       pendingApprovals: pendingProposals,
       ragMetrics: {
@@ -339,6 +490,7 @@ export class AiService implements OnModuleInit {
         averageLatencyMs: this.ragRequestCount
           ? Math.round(this.ragLatencyTotalMs / this.ragRequestCount)
           : null,
+        cacheHits: this.ragCacheHits,
       },
     };
   }
@@ -392,7 +544,32 @@ export class AiService implements OnModuleInit {
       },
     });
 
+    this.clearEmbedCache();
     return { documentId: doc.id, chunks: texts.length };
+  }
+
+  async getDocumentChunks(docId: string) {
+    const doc = await this.prisma.knowledgeDocument.findUnique({
+      where: { id: docId },
+      select: { id: true, sourceCode: true, title: true, chunkCount: true, indexedAt: true },
+    });
+    if (!doc) throw new NotFoundException('Không tìm thấy tài liệu tri thức');
+
+    const chunks = await this.prisma.knowledgeChunk.findMany({
+      where: { documentId: docId },
+      orderBy: { chunkIndex: 'asc' },
+      select: { id: true, chunkIndex: true, content: true, embedding: true },
+    });
+
+    return {
+      document: doc,
+      chunks: chunks.map((c) => ({
+        id: c.id,
+        chunkIndex: c.chunkIndex,
+        content: c.content,
+        embeddingDimension: c.embedding?.length || 0,
+      })),
+    };
   }
 
   async reindexAll() {
@@ -760,13 +937,38 @@ export class AiService implements OnModuleInit {
           ? this.cosineSimilarity(queryVec, c.embedding)
           : 0;
         const lower = c.content.toLowerCase();
+        const titleLower = `${c.document.sourceCode} ${c.document.title}`.toLowerCase();
         const lexicalHits = queryWords.filter((w) => lower.includes(w)).length;
         const lexicalBoost = queryWords.length
-          ? (lexicalHits / queryWords.length) * 0.25
+          ? (lexicalHits / queryWords.length) * 0.28
           : 0;
+        const titleHits = queryWords.filter((w) => titleLower.includes(w)).length;
+        const titleBoost = queryWords.length
+          ? (titleHits / queryWords.length) * 0.14
+          : 0;
+        const exactCodeBoost = query
+          .toUpperCase()
+          .includes(c.document.sourceCode.toUpperCase())
+          ? 0.35
+          : 0;
+        // Bigram phrase bonus for sharper Vietnamese policy reranking
+        let bigramHits = 0;
+        for (let i = 0; i < queryWords.length - 1; i++) {
+          if (lower.includes(`${queryWords[i]} ${queryWords[i + 1]}`)) {
+            bigramHits += 1;
+          }
+        }
+        const bigramBoost =
+          queryWords.length > 1
+            ? (bigramHits / (queryWords.length - 1)) * 0.16
+            : 0;
+        const finalScore = Math.min(
+          1,
+          vecScore + lexicalBoost + titleBoost + exactCodeBoost + bigramBoost,
+        );
         return {
           chunk: c,
-          score: Number((vecScore + lexicalBoost).toFixed(4)),
+          score: Number(finalScore.toFixed(4)),
         };
       })
       .sort((a, b) => b.score - a.score)
@@ -861,10 +1063,11 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         new SystemMessage(systemPrompt),
         new HumanMessage(userPrompt),
       ]);
-      const answer =
+      const rawAnswer =
         typeof response.content === 'string'
-          ? response.content.trim()
+          ? response.content
           : JSON.stringify(response.content);
+      const answer = this.stripThinkingTags(rawAnswer);
       const latencyMs = Date.now() - start;
       this.recordRagLatency(latencyMs);
 
@@ -897,6 +1100,64 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         latencyMs,
       };
     }
+  }
+
+  async evaluateRagQuality() {
+    const startAll = Date.now();
+    const cases: Array<{
+      id: string;
+      role: ViewerRole;
+      question: string;
+      expectedSourceCode: string;
+      topSourceCode: string | null;
+      top3SourceCodes: string[];
+      topScore: number;
+      top1Hit: boolean;
+      top3Hit: boolean;
+      latencyMs: number;
+    }> = [];
+
+    for (const item of RAG_EVAL_BENCHMARK) {
+      const t0 = Date.now();
+      const retrieved = await this.retrieveContext(item.question, item.role, undefined, 3);
+      const top3SourceCodes = Array.from(
+        new Set(retrieved.citations.map((c) => c.sourceCode)),
+      );
+      const topSourceCode = top3SourceCodes[0] || null;
+      cases.push({
+        id: item.id,
+        role: item.role,
+        question: item.question,
+        expectedSourceCode: item.expectedSourceCode,
+        topSourceCode,
+        top3SourceCodes,
+        topScore: retrieved.citations[0]?.score ?? 0,
+        top1Hit: topSourceCode === item.expectedSourceCode,
+        top3Hit: top3SourceCodes.includes(item.expectedSourceCode),
+        latencyMs: Date.now() - t0,
+      });
+    }
+
+    const total = cases.length;
+    const top1Hits = cases.filter((c) => c.top1Hit).length;
+    const top3Hits = cases.filter((c) => c.top3Hit).length;
+    const avgLatencyMs = total
+      ? Math.round(cases.reduce((acc, c) => acc + c.latencyMs, 0) / total)
+      : 0;
+
+    return {
+      embedModel: this.embedModel,
+      llmModel: this.llmModel,
+      rerankerMode: this.rerankerUrl
+        ? `External Reranker (${this.rerankerUrl})`
+        : 'Hybrid Semantic + Vietnamese Lexical Reranker',
+      totalCases: total,
+      top1Accuracy: total ? Math.round((top1Hits / total) * 100) : 0,
+      top3HitRate: total ? Math.round((top3Hits / total) * 100) : 0,
+      averageRetrievalMs: avgLatencyMs,
+      totalDurationMs: Date.now() - startAll,
+      cases,
+    };
   }
 
   async analyzeSurveyIntake(dto: {

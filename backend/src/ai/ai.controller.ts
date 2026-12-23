@@ -130,6 +130,20 @@ export class AiController {
     return this.aiService.reindexAll();
   }
 
+  @Get('kb/documents/:id/chunks')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  getDocumentChunks(@Param('id') id: string) {
+    return this.aiService.getDocumentChunks(id);
+  }
+
+  @Post('kb/evaluate')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  evaluateRagQuality() {
+    return this.aiService.evaluateRagQuality();
+  }
+
   @Get('faqs')
   listFaqs(
     @Req() req: any,
