@@ -54,19 +54,37 @@
             {
               "id": "wf08-set-total",
               "name": "totalTasks",
-              "value": "={{ $json.totalTasks || 10 }}",
+              "value": "={{ $json.body?.totalTasks !== undefined ? $json.body.totalTasks : ($json.totalTasks || 10) }}",
               "type": "number"
             },
             {
               "id": "wf08-set-completed",
               "name": "completedTasks",
-              "value": "={{ $json.completedTasks !== undefined ? $json.completedTasks : 3 }}",
+              "value": "={{ $json.body?.completedTasks !== undefined ? $json.body.completedTasks : ($json.completedTasks !== undefined ? $json.completedTasks : 3) }}",
               "type": "number"
             },
             {
               "id": "wf08-set-mentor",
               "name": "mentorEmail",
               "value": "={{ $json.body?.mentorEmail || $json.mentorEmail || $json.body?.employeeEmail || $json.employeeEmail || $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-subj",
+              "name": "approvedSubject",
+              "value": "={{ $json.body?.emailSubject || $json.emailSubject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-msg",
+              "name": "approvedBody",
+              "value": "={{ $json.body?.customMessage || $json.customMessage || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-approver",
+              "name": "approvedBy",
+              "value": "={{ $json.body?.approvedBy || $json.approvedBy || 'Phòng Nhân sự UpCareer' }}",
               "type": "string"
             }
           ]
@@ -265,11 +283,11 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "upcareercvresources@gmail.com",
         "toEmail": "={{ $json.mentorEmail || $json.email || $('7. Prepare Reminder Message').first().json.mentorEmail || $('7. Prepare Reminder Message').first().json.email }}",
-        "subject": "={{ $json.emailSubject || $('7. Prepare Reminder Message').first().json.emailSubject || '[Onboarding Check-in] Cảnh báo tiến độ tuần đầu' }}",
+        "subject": "={{ $('7. Prepare Reminder Message').first().json.approvedSubject || $json.emailSubject || $('7. Prepare Reminder Message').first().json.emailSubject || '[Onboarding Check-in] Cảnh báo tiến độ tuần đầu' }}",
         "emailFormat": "html",
-        "html": "=Xin chào Buddy / HR Mentor,<br><br>Hệ thống gửi thông báo rà soát tiến độ tuần đầu tiên:<br><b>Nhân sự:</b> {{ $('7. Prepare Reminder Message').first().json.fullName }} ({{ $('7. Prepare Reminder Message').first().json.email }})<br><b>Tiến độ:</b> {{ $('7. Prepare Reminder Message').first().json.progressPercent }}% ({{ $('7. Prepare Reminder Message').first().json.completedTasks }}/{{ $('7. Prepare Reminder Message').first().json.totalTasks }} việc hoàn thành)<br><b>Trạng thái:</b> {{ $('7. Prepare Reminder Message').first().json.checkinStatus }}<br><br>Vui lòng hỗ trợ nhân sự hoàn tất các nhiệm vụ hội nhập kịp thời.<br><br>Trân trọng,<br>Hệ thống Quản trị Onboarding",
+        "html": "={{ $('7. Prepare Reminder Message').first().json.approvedBody ? '<div style=\"font-family:Arial,sans-serif;line-height:1.6;\">' + $('7. Prepare Reminder Message').first().json.approvedBody.replace(/\\n/g, '<br/>') + '<hr/><small>Đã duyệt bán tự động bởi: ' + ($('7. Prepare Reminder Message').first().json.approvedBy || 'HR UpCareer') + '</small></div>' : 'Xin chào Buddy / HR Mentor,<br><br>Hệ thống gửi thông báo rà soát tiến độ tuần đầu tiên:<br><b>Nhân sự:</b> ' + $('7. Prepare Reminder Message').first().json.fullName + ' (' + $('7. Prepare Reminder Message').first().json.email + ')<br><b>Tiến độ:</b> ' + $('7. Prepare Reminder Message').first().json.progressPercent + '% (' + $('7. Prepare Reminder Message').first().json.completedTasks + '/' + $('7. Prepare Reminder Message').first().json.totalTasks + ' việc hoàn thành)<br><b>Trạng thái:</b> ' + $('7. Prepare Reminder Message').first().json.checkinStatus + '<br><br>Vui lòng hỗ trợ nhân sự hoàn tất các nhiệm vụ hội nhập kịp thời.<br><br>Trân trọng,<br>Hệ thống Quản trị Onboarding UpCareer' }}",
         "options": {}
       },
       "type": "n8n-nodes-base.emailSend",
@@ -362,6 +380,7 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "first-week-checkin",
+        "responseMode": "responseNode",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -373,6 +392,23 @@
       "name": "1b. Webhook Trigger",
       "id": "wf08-webhook-trigger",
       "webhookId": "first-week-checkin"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'success', message: 'WF_08 First Week Check-in dispatched successfully', checkinStatus: $json.checkinStatus || 'PROCESSED', progressPercent: $json.progressPercent ?? null, timestamp: new Date().toISOString() }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        200
+      ],
+      "name": "12. Respond to Webhook",
+      "id": "wf08-respond-webhook"
     }
   ],
   "connections": {
@@ -475,6 +511,28 @@
         [
           {
             "node": "11. Update DB State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Update DB State": {
+      "main": [
+        [
+          {
+            "node": "12. Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Flag Completed": {
+      "main": [
+        [
+          {
+            "node": "12. Respond to Webhook",
             "type": "main",
             "index": 0
           }

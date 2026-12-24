@@ -182,6 +182,7 @@
             }
           ]
         },
+        "includeOtherFields": true,
         "options": {}
       },
       "id": "wf10-node-7",
@@ -223,6 +224,7 @@
             }
           ]
         },
+        "includeOtherFields": true,
         "options": {}
       },
       "id": "wf10-node-8",
@@ -508,17 +510,6 @@
         [
           {
             "node": "4. Check Has Expiring Certs?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Respond to Webhook Trigger": {
-      "main": [
-        [
-          {
-            "node": "11. Dispatch HR & Mentor Slack Alert",
             "type": "main",
             "index": 0
           }

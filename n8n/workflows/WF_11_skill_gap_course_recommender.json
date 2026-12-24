@@ -228,7 +228,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "upcareercvresources@gmail.com",
         "toEmail": "={{ $json.email || 'dang.2006.qt@gmail.com' }}",
         "subject": "={{ $json.email_subject }}",
         "emailFormat": "html",
