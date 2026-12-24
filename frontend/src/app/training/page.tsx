@@ -325,7 +325,7 @@ export default function TrainingPage() {
         type: 'success',
         message:
           res.message ||
-          'Local LLM đã soạn bản nháp nhắc nhở theo Kho tri thức KB-TRAINING-01 và đưa vào Cổng Duyệt Bán Tự Động!',
+          'Trợ Lý UpCareer đã soạn bản nháp nhắc nhở theo chính sách đào tạo và đưa vào Cổng Duyệt Đề Xuất!',
       });
       setApprovalRefresh((n) => n + 1);
     } catch {
@@ -358,7 +358,7 @@ export default function TrainingPage() {
                     : 'KHÔNG GIAN NHÂN VIÊN · LỘ TRÌNH HỌC TẬP CÁ NHÂN'}
                 </span>
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-emerald-400">LOCAL LLM + KB-TRAINING-01</span>
+                <span className="text-emerald-400">TRỢ LÝ ĐÀO TẠO UPCAREER</span>
               </div>
               <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
                 <span>
@@ -369,7 +369,7 @@ export default function TrainingPage() {
               </h1>
               <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
                 {isHR
-                  ? 'Đối chiếu Khung năng lực kỹ sư IT (KB-TRAINING-01), tự động sinh đề xuất lộ trình học cá nhân hóa bằng Local LLM và phê duyệt bán tự động trước khi kích hoạt n8n gửi thông báo.'
+                  ? 'Đối chiếu Khung năng lực kỹ sư IT, tự động đề xuất lộ trình học cá nhân hóa và chờ HR phê duyệt trước khi gửi thông báo.'
                   : 'Theo dõi khoảng cách kỹ năng của riêng bạn, nhận gợi ý khóa học từ Kho tri thức nội bộ và cập nhật thời hạn hiệu lực chứng chỉ chuyên môn (được công ty tài trợ 100% phí thi).'}
               </p>
             </div>
@@ -409,8 +409,8 @@ export default function TrainingPage() {
           {isHR && (
             <SemiAutoApprovalPanel
               moduleFilter="TRAINING"
-              title="Cổng Duyệt Bán Tự Động Lộ Trình Đào Tạo & Nhắc Hạn Chứng Chỉ (WF_10 / WF_11)"
-              subtitle="Mọi lời nhắc gia hạn chứng chỉ hoặc đề xuất khóa học từ Local LLM đều chờ HR rà soát và phê duyệt trước khi n8n gửi email tới nhân sự."
+              title="Cổng Duyệt Lộ Trình Đào Tạo & Nhắc Hạn Chứng Chỉ"
+              subtitle="Mọi lời nhắc gia hạn chứng chỉ hoặc đề xuất khóa học từ Trợ Lý UpCareer đều chờ HR rà soát và phê duyệt trước khi gửi email tới nhân sự."
               refreshTrigger={approvalRefresh}
             />
           )}
@@ -425,13 +425,13 @@ export default function TrainingPage() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
                     {isHR
-                      ? 'Tổng Hợp Khoảng Trống Kỹ Năng Toàn Công Ty (LangChain RAG)'
+                      ? 'Tổng Hợp Khoảng Trống Kỹ Năng Toàn Công Ty'
                       : 'Khóa Học Đề Xuất Cá Nhân Hóa Dành Riêng Cho Bạn'}
                   </h2>
                   <p className="text-xs text-slate-500">
                     Đối chiếu trực tiếp từ dữ liệu năng lực nhân sự và quy chế{' '}
                     <Link href="/knowledge-base" className="text-indigo-600 font-semibold hover:underline">
-                      [KB-TRAINING-01]
+                      Khung Năng Lực IT
                     </Link>
                     .
                   </p>
@@ -476,7 +476,7 @@ export default function TrainingPage() {
                       </p>
                       {rec.study_allowance && (
                         <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-2 py-1 mt-2">
-                          ✓ Chính sách [{rec.kb_policy || 'KB-TRAINING-01'}]: {rec.study_allowance}
+                          ✓ Quyền lợi đào tạo: {rec.study_allowance}
                         </p>
                       )}
                     </div>
@@ -692,7 +692,7 @@ export default function TrainingPage() {
                       : 'Danh Sách Chứng Chỉ Của Tôi & Hiệu Lực'}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    Chính sách KB-TRAINING-01: Công ty tài trợ 100% chi phí thi & gia hạn chứng chỉ chiến lược.
+                    Chính sách đào tạo: Công ty tài trợ 100% chi phí thi & gia hạn chứng chỉ chiến lược.
                   </p>
                 </div>
 
@@ -782,10 +782,10 @@ export default function TrainingPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Soạn Bản Nháp Nhắc Nhở Đào Tạo & Chứng Chỉ Bằng Local LLM (Bán Tự Động)
+                    Soạn Bản Nháp Nhắc Nhở Đào Tạo & Chứng Chỉ
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Chỉ dành cho Quản trị HR: Local LLM đối chiếu quy chế KB-TRAINING-01 để soạn nháp email vào Cổng Duyệt Bán Tự Động phía trên trước khi gửi thật qua WF_10.
+                    Chỉ dành cho Quản trị HR: Trợ Lý UpCareer đối chiếu chính sách đào tạo để soạn nháp email vào Cổng Duyệt phía trên trước khi gửi tới nhân sự.
                   </p>
                 </div>
               </div>
@@ -906,7 +906,7 @@ export default function TrainingPage() {
                   <Send className="w-4 h-4" />
                   <span>
                     {loading
-                      ? 'Local LLM đang soạn bản nháp...'
+                      ? 'Trợ Lý UpCareer đang soạn bản nháp...'
                       : 'AI Soạn Bản Nháp Đưa Vào Cổng Chờ HR Duyệt'}
                   </span>
                 </button>

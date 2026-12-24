@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   BookOpen,
   Bot,
-  Cpu,
   Database,
   HelpCircle,
   Plus,
@@ -18,7 +17,6 @@ import {
   Edit3,
   CheckCircle2,
   AlertCircle,
-  Layers,
   Lock,
 } from 'lucide-react';
 import { Header } from '@/components/topdev/Header';
@@ -30,7 +28,6 @@ import {
   AiEngineStatus,
   FaqItem,
   KnowledgeDocItem,
-  RagEvaluationReport,
 } from '@/lib/api/ai';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -62,25 +59,25 @@ const AUDIENCE_LABELS: Record<string, { label: string; badge: string }> = {
 
 export default function KnowledgeBasePage() {
   const { user, isAuthenticated, initAuth } = useAuthStore();
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     initAuth();
   }, [initAuth]);
 
   const isHR = Boolean(
-    isAuthenticated && user && (user.role === 'HR' || user.role === 'MANAGER'),
+    mounted && isAuthenticated && user && (user.role === 'HR' || user.role === 'MANAGER'),
   );
-  const isEmployee = Boolean(isAuthenticated && user && user.role === 'EMPLOYEE');
+  const isEmployee = Boolean(mounted && isAuthenticated && user && user.role === 'EMPLOYEE');
 
   const [engineStatus, setEngineStatus] = useState<AiEngineStatus | null>(null);
   const [docs, setDocs] = useState<KnowledgeDocItem[]>([]);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'CHAT' | 'FAQS' | 'DOCS' | 'EVAL'>('FAQS');
+  const [activeTab, setActiveTab] = useState<'CHAT' | 'FAQS' | 'DOCS'>('FAQS');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [reindexing, setReindexing] = useState(false);
-  const [evaluatingRag, setEvaluatingRag] = useState(false);
-  const [evalReport, setEvalReport] = useState<RagEvaluationReport | null>(null);
   const [notice, setNotice] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -123,7 +120,7 @@ export default function KnowledgeBasePage() {
     {
       role: 'assistant',
       content:
-        'Chào mừng bạn đến với Trợ lý Hỏi đáp Tri thức UpCareer (Local LLM Qwen2.5 + LangChain Vector RAG). Mọi câu trả lời đều đối chiếu trực tiếp từ Kho tri thức nội bộ và đính kèm mã tài liệu trích dẫn.',
+        'Xin chào! Tôi là Trợ Lý UpCareer. Mọi câu trả lời đều đối chiếu trực tiếp từ Kho tri thức nội bộ và đính kèm tên tài liệu tham khảo.',
     },
   ]);
 
@@ -154,35 +151,15 @@ export default function KnowledgeBasePage() {
       await loadAll();
       setNotice({
         type: 'success',
-        text: `Huấn luyện & đồng bộ Vector LangChain hoàn tất: ${res.documentsIndexed} tài liệu -> ${res.chunksCreated} đoạn vector & ${res.faqsEmbedded} FAQ trong ${(res.durationMs / 1000).toFixed(1)}s!`,
+        text: `Đã cập nhật dữ liệu Kho tri thức cho Trợ Lý UpCareer (${res.documentsIndexed} tài liệu & ${res.faqsEmbedded} FAQ).`,
       });
     } catch (err: any) {
       setNotice({
         type: 'error',
-        text: err?.response?.data?.message || 'Lỗi khi đồng bộ Vector Knowledge Base.',
+        text: err?.response?.data?.message || 'Lỗi khi đồng bộ dữ liệu Kho tri thức.',
       });
     } finally {
       setReindexing(false);
-    }
-  };
-
-  const handleEvaluateRag = async () => {
-    setEvaluatingRag(true);
-    setNotice(null);
-    try {
-      const report = await aiApi.evaluateRag();
-      setEvalReport(report);
-      setNotice({
-        type: 'success',
-        text: `Đánh giá RAG hoàn tất (${report.totalCases} câu hỏi chuẩn): Top-1 chính xác ${report.top1Accuracy}%, Top-3 Hit Rate ${report.top3HitRate}% (trung bình ${report.averageRetrievalMs}ms).`,
-      });
-    } catch (err: any) {
-      setNotice({
-        type: 'error',
-        text: err?.response?.data?.message || 'Không thể chạy bộ đánh giá RAG.',
-      });
-    } finally {
-      setEvaluatingRag(false);
     }
   };
 
@@ -199,7 +176,7 @@ export default function KnowledgeBasePage() {
         });
         setNotice({
           type: 'success',
-          text: 'Đã cập nhật tài liệu quy chế & tự động nhúng lại Vector LangChain!',
+          text: 'Đã cập nhật tài liệu quy chế và đồng bộ dữ liệu thành công!',
         });
       } else if (selectedDocFile) {
         await aiApi.uploadDocument(selectedDocFile, {
@@ -210,13 +187,13 @@ export default function KnowledgeBasePage() {
         });
         setNotice({
           type: 'success',
-          text: `Đã trích xuất ${selectedDocFile.name}, lưu tài liệu và tạo vector RAG.`,
+          text: `Đã tải lên ${selectedDocFile.name} và cập nhật vào Kho tri thức thành công.`,
         });
       } else {
         await aiApi.createDocument(docForm);
         setNotice({
           type: 'success',
-          text: 'Đã nạp tài liệu mới vào Kho tri thức & sinh Vector Embeddings vào PostgreSQL!',
+          text: 'Đã thêm tài liệu mới vào Kho tri thức thành công!',
         });
       }
       setShowDocForm(false);
@@ -333,7 +310,7 @@ export default function KnowledgeBasePage() {
         ...prev,
         {
           role: 'assistant',
-          content: 'Không kết nối được tới dịch vụ Local LLM Ollama. Vui lòng thử lại sau.',
+          content: 'Hiện tại Trợ Lý UpCareer đang tạm gián đoạn. Vui lòng thử lại sau ít phút.',
         },
       ]);
     } finally {
@@ -375,10 +352,10 @@ export default function KnowledgeBasePage() {
               <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
               <span>
                 {isHR
-                  ? 'QUẢN TRỊ KHO TRI THỨC & HUẤN LUYỆN LANGCHAIN RAG'
+                  ? 'QUẢN TRỊ KHO TRI THỨC & FAQ DOANH NGHIỆP'
                   : isEmployee
-                    ? 'CẨM NANG CHÍNH SÁCH NỘI BỘ & TRỢ LÝ HỎI ĐÁP AI'
-                    : 'CỔNG HỎI ĐÁP TUYỂN DỤNG (PUBLIC FAQ)'}
+                    ? 'CẨM NANG CHÍNH SÁCH NỘI BỘ & TRỢ LÝ UPCAREER'
+                    : 'CỔNG HỎI ĐÁP TUYỂN DỤNG'}
               </span>
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
@@ -386,23 +363,23 @@ export default function KnowledgeBasePage() {
                 }`}
               />
               <span className="text-emerald-400">
-                {engineStatus?.llmModel || 'qwen2.5:3b'} · ZERO EXTERNAL KEY
+                {engineStatus?.ollamaHealthy ? 'TRỢ LÝ UPCAREER SẴN SÀNG' : 'ĐANG KHỞI ĐỘNG'}
               </span>
             </div>
 
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white">
               {isHR
-                ? '🧠 Kho Tri Thức Doanh Nghiệp (Knowledge Base) & Quản Lý FAQ'
+                ? 'Kho Tri Thức Doanh Nghiệp & Quản Lý FAQ'
                 : isEmployee
-                  ? '📚 Tra Cứu Quy Chế Nội Bộ & Hỏi Đáp Chính Sách Cùng AI'
-                  : '💬 Câu Hỏi Thường Gặp Dành Cho Ứng Viên Tuyển Dụng'}
+                  ? 'Tra Cứu Quy Chế Nội Bộ & Hỏi Đáp Chính Sách'
+                  : 'Câu Hỏi Thường Gặp Dành Cho Ứng Viên Tuyển Dụng'}
             </h1>
             <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
               {isHR
-                ? 'Nạp văn bản quy chế, khung kỹ năng và câu hỏi FAQ để huấn luyện ngữ cảnh riêng cho Local LLM qua LangChain Vector Embeddings (lưu trực tiếp trên PostgreSQL, không dùng bất kỳ API Key bên thứ 3 nào).'
+                ? 'Quản lý văn bản quy chế, khung năng lực và câu hỏi thường gặp để Trợ Lý UpCareer tra cứu và giải đáp chính xác cho nhân sự và ứng viên.'
                 : isEmployee
-                  ? 'Tra cứu nhanh quyền lợi nghỉ phép, phúc lợi Wellbeing, quy định hội nhập, tài trợ chứng chỉ và trò chuyện trực tiếp với Trợ lý AI nội bộ.'
-                  : 'Giải đáp minh bạch quy trình ứng tuyển, cách chấm điểm Rubric có bằng chứng và chính sách bảo mật hồ sơ tại UpCareer.'}
+                  ? 'Tra cứu nhanh quyền lợi nghỉ phép, phúc lợi Wellbeing, quy định hội nhập, tài trợ chứng chỉ và trò chuyện trực tiếp với Trợ Lý UpCareer.'
+                  : 'Giải đáp minh bạch quy trình ứng tuyển, cách đánh giá hồ sơ và chính sách bảo mật thông tin tại UpCareer.'}
             </p>
           </div>
 
@@ -419,7 +396,7 @@ export default function KnowledgeBasePage() {
                 className="inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 px-3.5 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-900 hover:bg-slate-100 shadow-md transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Nạp Tài Liệu Quy Chế</span>
+                <span>Thêm Tài Liệu Quy Chế</span>
               </button>
               <button
                 type="button"
@@ -440,7 +417,7 @@ export default function KnowledgeBasePage() {
                 className="inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 px-3.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? 'animate-spin' : ''}`} />
-                <span>{reindexing ? 'Đang nhúng Vector...' : 'Đồng Bộ Vector LangChain'}</span>
+                <span>{reindexing ? 'Đang đồng bộ...' : 'Đồng Bộ Dữ Liệu AI'}</span>
               </button>
             </div>
           )}
@@ -491,46 +468,33 @@ export default function KnowledgeBasePage() {
           </div>
         )}
 
-        {/* 4 Architecture Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* 3 Summary Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span>Mô Hình Local LLM</span>
-              <Cpu className="w-4 h-4 text-indigo-500" />
+              <span>Trạng Thái Trợ Lý UpCareer</span>
+              <Bot className="w-4 h-4 text-indigo-500" />
             </div>
-            <div className="mt-2 text-lg font-extrabold text-slate-900 font-mono">
-              {engineStatus?.llmModel || 'qwen2.5:3b'}
+            <div className="mt-2 text-lg font-extrabold text-slate-900">
+              {engineStatus?.ollamaHealthy ? 'Đang hoạt động' : 'Đang khởi động'}
             </div>
             <p className="text-[11px] text-emerald-600 font-semibold mt-1">
               {engineStatus?.ollamaHealthy
-                ? '🟢 Tự vận hành nội bộ · Không dùng Key AI ngoài'
-                : '🟠 Đang kiểm tra kết nối Ollama'}
+                ? 'Hỗ trợ tra cứu quy chế & giải đáp trực tiếp'
+                : 'Hệ thống đang kiểm tra kết nối'}
             </p>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span>Vector Embeddings (RAG)</span>
-              <Layers className="w-4 h-4 text-purple-500" />
-            </div>
-            <div className="mt-2 text-lg font-extrabold text-slate-900 font-mono">
-              {engineStatus?.knowledgeBase.vectorChunks ?? 0} Chunks ({engineStatus?.knowledgeBase.embeddingDimension ?? 768}d)
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Model nhúng: <code className="font-mono">{engineStatus?.embedModel || 'nomic-embed-text'}</code>
-            </p>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span>Tài Liệu Quy Chế Đã Nạp</span>
+              <span>Tài Liệu Quy Chế</span>
               <Database className="w-4 h-4 text-blue-500" />
             </div>
             <div className="mt-2 text-2xl font-extrabold text-slate-900">
               {docs.length}
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Lưu trữ bền vững trên PostgreSQL nội bộ
+              Phân loại theo danh mục chính sách doanh nghiệp
             </p>
           </div>
 
@@ -585,25 +549,11 @@ export default function KnowledgeBasePage() {
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
-              <span>{isHR ? 'Hỏi Đáp RAG' : 'Chat Chính Sách AI'}</span>
+              <span>Trò Chuyện Cùng Trợ Lý</span>
             </button>
-            {isHR && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('EVAL')}
-                className={`shrink-0 whitespace-nowrap px-3.5 py-2 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'EVAL'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Cpu className="w-3.5 h-3.5" />
-                <span>Mô Hình & Đánh Giá RAG</span>
-              </button>
-            )}
           </div>
 
-          {activeTab !== 'CHAT' && activeTab !== 'EVAL' && (
+          {activeTab !== 'CHAT' && (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <select
                 value={categoryFilter}
@@ -635,14 +585,14 @@ export default function KnowledgeBasePage() {
           <section className="bg-white rounded-2xl border border-indigo-200 p-6 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900">
               {editingDocId
-                ? 'Chỉnh Sửa Tài Liệu Quy Chế & Cập Nhật Vector'
-                : 'Nạp Tài Liệu Quy Chế Mới Để Dạy AI (LangChain Ingestion)'}
+                ? 'Chỉnh Sửa Tài Liệu Quy Chế'
+                : 'Thêm Tài Liệu Quy Chế Mới'}
             </h2>
             <form onSubmit={handleSaveDoc} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Mã tài liệu trích dẫn (VD: KB-POLICY-02)
+                    Mã tài liệu (tùy chọn)
                   </label>
                   <input
                     type="text"
@@ -734,7 +684,7 @@ export default function KnowledgeBasePage() {
               )}
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Nội dung chi tiết (LangChain sẽ tự cắt nhỏ Chunk & nhúng Vector) *
+                  Nội dung chi tiết *
                 </label>
                 <textarea
                   rows={6}
@@ -761,7 +711,7 @@ export default function KnowledgeBasePage() {
                   type="submit"
                   className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
                 >
-                  {selectedDocFile ? 'Tải file & Nhúng Vector' : 'Lưu & Nhúng Vector Ngay'}
+                  {selectedDocFile ? 'Tải lên & Lưu tài liệu' : 'Lưu tài liệu'}
                 </button>
               </div>
             </form>
@@ -954,19 +904,13 @@ export default function KnowledgeBasePage() {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded bg-slate-900 text-white">
-                        {d.sourceCode}
-                      </span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
                         {CATEGORY_LABELS[d.category] || d.category}
                       </span>
                       <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${aud.badge}`}
+                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded border ${aud.badge}`}
                       >
                         {aud.label}
-                      </span>
-                      <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                        ✓ {d.chunkCount} Vector Chunks
                       </span>
                     </div>
 
@@ -1020,11 +964,11 @@ export default function KnowledgeBasePage() {
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-indigo-600" />
                   <span className="text-xs font-bold text-slate-800">
-                    Hội thoại trực tiếp với Local LLM ({engineStatus?.llmModel || 'qwen2.5:3b'}) + LangChain Vector Store
+                    Hội thoại trực tiếp cùng Trợ Lý UpCareer
                   </span>
                 </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                  Zero External API Key
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  Nội bộ bảo mật
                 </span>
               </div>
 
@@ -1050,15 +994,15 @@ export default function KnowledgeBasePage() {
                         ).map((c) => (
                           <span
                             key={c.sourceCode}
-                            className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200"
                           >
-                            <ShieldCheck className="w-3 h-3" />
-                            Trích dẫn: {c.sourceCode} ({Math.round(c.score * 100)}% khớp)
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                            <span>Tham khảo: {c.title}</span>
                           </span>
                         ))}
                         {m.latencyMs && (
                           <span className="text-[11px] font-mono text-slate-400 self-center">
-                            · Phản hồi {(m.latencyMs / 1000).toFixed(2)}s
+                            · {(m.latencyMs / 1000).toFixed(2)}s
                           </span>
                         )}
                       </div>
@@ -1068,7 +1012,7 @@ export default function KnowledgeBasePage() {
                 {chatSending && (
                   <div className="text-xs text-indigo-600 font-semibold flex items-center gap-2">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Đang truy xuất Vector PostgreSQL & suy luận trên Local LLM...</span>
+                    <span>Trợ Lý UpCareer đang tìm câu trả lời...</span>
                   </div>
                 )}
               </div>
@@ -1084,7 +1028,7 @@ export default function KnowledgeBasePage() {
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Nhập câu hỏi kiểm tra tri thức nội bộ..."
+                  placeholder="Nhập câu hỏi tra cứu chính sách, quy trình..."
                   className="flex-1 min-w-0 px-3.5 py-2.5 text-base sm:text-xs md:text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />
                 <button
@@ -1105,8 +1049,8 @@ export default function KnowledgeBasePage() {
               <div className="space-y-2">
                 {(isHR
                   ? [
-                      'Nguyên tắc 3 bước duyệt Bán tự động trong KB-HR-SOP-01 là gì?',
-                      'Khi điểm khảo sát eNPS <= 4 thì AI đề xuất gói can thiệp nào?',
+                      'Nguyên tắc 3 bước phê duyệt đề xuất nhân sự của HR là gì?',
+                      'Khi điểm khảo sát eNPS <= 4 thì hệ thống đề xuất gói chăm sóc nào?',
                       'Chính sách tài trợ 100% chứng chỉ quốc tế áp dụng cho chứng chỉ nào?',
                       'Tỷ trọng điểm KPI và đánh giá 360 độ được tính ra sao?',
                     ]
@@ -1118,7 +1062,7 @@ export default function KnowledgeBasePage() {
                         'Công ty có tài trợ phí thi chứng chỉ AWS hay Kubernetes không?',
                       ]
                     : [
-                        'Quy trình chấm điểm CV bằng Local LLM và Rubric diễn ra như thế nào?',
+                        'Quy trình đánh giá và xét duyệt CV ứng tuyển diễn ra như thế nào?',
                         'Ứng viên nộp CV có bắt buộc tạo tài khoản trước không?',
                       ]
                 ).map((sample, i) => (
@@ -1131,163 +1075,6 @@ export default function KnowledgeBasePage() {
                   >
                     “{sample}”
                   </button>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* TAB 4 (HR ONLY): Open-Source Model Catalog & RAG Evaluation Benchmark */}
-        {isHR && activeTab === 'EVAL' && (
-          <section className="space-y-5">
-            {engineStatus?.knowledgeBase.dimensionMismatch && (
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
-                <div>
-                  <strong>Cảnh báo lệch chiều Vector:</strong> Dữ liệu hiện lưu ở{' '}
-                  <code>{engineStatus.knowledgeBase.embeddingDimension}d</code> trong khi model nhúng{' '}
-                  <code>{engineStatus.embedModel}</code> dùng{' '}
-                  <code>{engineStatus.knowledgeBase.expectedDimension}d</code>. Hãy bấm{' '}
-                  <strong>Đồng Bộ Vector LangChain</strong> để nhúng lại đồng nhất.
-                </div>
-                <button
-                  type="button"
-                  onClick={handleReindex}
-                  disabled={reindexing}
-                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0 cursor-pointer"
-                >
-                  Đồng bộ lại ngay
-                </button>
-              </div>
-            )}
-
-            {/* Live RAG Evaluation Benchmark Runner */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Đánh Giá Độ Chính Xác Truy Xuất RAG (Benchmark Tiếng Việt)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Reranker hiện tại:{' '}
-                    <span className="font-mono font-semibold text-indigo-700">
-                      {engineStatus?.rerankerMode || 'Hybrid Semantic + Vietnamese Lexical Reranker'}
-                    </span>
-                    {typeof engineStatus?.ragMetrics?.cacheHits === 'number' && (
-                      <> · Cache Hits: <strong>{engineStatus.ragMetrics.cacheHits}</strong></>
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleEvaluateRag}
-                  disabled={evaluatingRag}
-                  className="inline-flex items-center justify-center gap-2 min-h-11 sm:min-h-0 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50 cursor-pointer shrink-0"
-                >
-                  <Sparkles className={`w-4 h-4 ${evaluatingRag ? 'animate-spin' : ''}`} />
-                  <span>{evaluatingRag ? 'Đang chạy 6 bài kiểm thử...' : 'Chạy Đánh Giá RAG (6 Câu Hỏi Chuẩn)'}</span>
-                </button>
-              </div>
-
-              {evalReport && (
-                <div className="space-y-4 pt-2 border-t border-slate-100">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                      <div className="text-[11px] font-bold uppercase text-emerald-700">Độ chính xác Top-1</div>
-                      <div className="text-2xl font-black text-emerald-900 mt-1">{evalReport.top1Accuracy}%</div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200">
-                      <div className="text-[11px] font-bold uppercase text-indigo-700">Tỷ lệ trúng Top-3</div>
-                      <div className="text-2xl font-black text-indigo-900 mt-1">{evalReport.top3HitRate}%</div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <div className="text-[11px] font-bold uppercase text-slate-600">Độ trễ truy xuất TB</div>
-                      <div className="text-2xl font-black text-slate-900 mt-1">{evalReport.averageRetrievalMs} ms</div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {evalReport.cases.map((c) => (
-                      <div
-                        key={c.id}
-                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
-                              {c.role}
-                            </span>
-                            <span className="font-semibold text-slate-800">{c.question}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono">
-                            Kỳ vọng: <strong className="text-slate-800">{c.expectedSourceCode}</strong> · Top-1:{' '}
-                            <strong className={c.top1Hit ? 'text-emerald-700' : 'text-rose-700'}>
-                              {c.topSourceCode || 'N/A'}
-                            </strong>{' '}
-                            ({Math.round(c.topScore * 100)}%) · {c.latencyMs}ms
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 w-fit text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                            c.top1Hit
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : c.top3Hit
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {c.top1Hit ? 'PASS Top-1' : c.top3Hit ? 'PASS Top-3' : 'MISS'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* 5 Recommended Apache 2.0 / MIT Open-Source Models */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  Danh Mục 5 Mô Hình Mã Nguồn Mở Khuyến Nghị Cho UpCareer (Apache 2.0 / MIT)
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  LLM và embedding chạy local qua Ollama; reranker dùng Hybrid tích hợp hoặc service riêng. Đổi model bằng biến{' '}
-                  <code className="font-mono">OLLAMA_LLM_MODEL</code> / <code className="font-mono">OLLAMA_EMBED_MODEL</code> và chạy Reindex khi đổi embedding.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {(engineStatus?.recommendedModels || []).map((m) => (
-                  <div
-                    key={m.id}
-                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-slate-900">{m.id}</span>
-                        <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {m.role}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {m.license}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-700 leading-relaxed">{m.fitFor}</p>
-                    <p className="text-[11px] text-slate-500 leading-relaxed">{m.notes}</p>
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
-                      <span>Kích thước: {m.sizeHint}</span>
-                      {m.ollamaTag ? (
-                        <code className="bg-slate-900 text-emerald-300 px-2 py-0.5 rounded">
-                          ollama pull {m.ollamaTag}
-                        </code>
-                      ) : (
-                        <code className="bg-slate-900 text-emerald-300 px-2 py-0.5 rounded">
-                          RERANKER_URL / Hybrid tích hợp
-                        </code>
-                      )}
-                    </div>
-                  </div>
                 ))}
               </div>
             </div>

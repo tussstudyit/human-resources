@@ -53,6 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
   const router = useRouter();
   const pathname = usePathname();
 
+  const [mounted, setMounted] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [hrDropdownOpen, setHrDropdownOpen] = useState(false);
@@ -72,6 +73,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { user, isAuthenticated, logout, initAuth } = useAuthStore();
 
   useEffect(() => {
+    setMounted(true);
     initAuth();
   }, [initAuth]);
 
@@ -164,8 +166,9 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
-  const isHR = Boolean(isAuthenticated && user && (user.role === 'HR' || user.role === 'MANAGER'));
-  const isEmployee = Boolean(isAuthenticated && user && user.role === 'EMPLOYEE');
+  const isSignedIn = Boolean(mounted && isAuthenticated && user);
+  const isHR = Boolean(isSignedIn && user && (user.role === 'HR' || user.role === 'MANAGER'));
+  const isEmployee = Boolean(isSignedIn && user && user.role === 'EMPLOYEE');
 
   const getRoleBadgeInfo = (role?: string) => {
     switch (role) {
@@ -195,8 +198,8 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200/90 shadow-xs backdrop-blur-md bg-white/95">
-        <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-12">
-          <div className="flex items-center justify-between h-16 sm:h-18">
+        <div className="w-full px-4 sm:px-6 2xl:px-10">
+          <div className="flex items-center justify-between gap-2 h-16 sm:h-18">
             
             {/* Zone 1: Single Brand Wordmark */}
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -213,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-red-600">UP</span>
                     <span className="text-slate-900">CAREER</span>
                   </div>
-                  <span className="hidden sm:block text-[10px] font-semibold text-slate-500 tracking-wider uppercase leading-tight mt-0.5">
+                  <span className="hidden sm:block xl:hidden 2xl:block text-[10px] font-semibold text-slate-500 tracking-wider uppercase leading-tight mt-0.5">
                     Việc Làm IT & Công Nghệ Nhân Sự
                   </span>
                 </div>
@@ -221,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Zone 2: Navigation Links (Centered in the middle of navbar) */}
-            <nav className="hidden xl:flex items-center justify-center flex-1 mx-4 xl:mx-8 gap-4 xl:gap-6 text-xs xl:text-sm font-semibold text-slate-700">
+            <nav className="hidden xl:flex items-center justify-center flex-1 min-w-0 mx-2 2xl:mx-6 gap-2.5 2xl:gap-5 text-xs 2xl:text-sm font-semibold text-slate-700">
               <Link
                 href="/"
                 className={`hover:text-red-600 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 py-1.5 px-1 cursor-pointer ${
@@ -415,7 +418,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <BookOpen className={`w-3.5 h-3.5 xl:w-4 xl:h-4 ${pathname === '/knowledge-base' ? 'text-red-600' : 'text-indigo-500'}`} />
-                <span>Kho Tri Thức & Hỏi Đáp AI</span>
+                <span>Kho Tri Thức AI</span>
               </Link>
 
               <button
@@ -496,7 +499,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {/* Authenticated User Profile Box vs Guest Login */}
-              {isAuthenticated && user ? (
+              {isSignedIn && user ? (
                 <div className="relative" ref={dropdownRef}>
                   <button
                     onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
@@ -508,7 +511,7 @@ export const Header: React.FC<HeaderProps> = ({
                       {user.fullName ? user.fullName[0].toUpperCase() : 'U'}
                     </div>
                     <div className="hidden sm:flex flex-col text-left">
-                      <span className="text-xs font-bold text-slate-900 leading-tight max-w-[130px] truncate">
+                      <span className="text-xs font-bold text-slate-900 leading-tight max-w-[100px] 2xl:max-w-[130px] truncate">
                         {user.fullName}
                       </span>
                       <span className={`text-[10px] font-bold tracking-wide uppercase ${
@@ -707,7 +710,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Mobile Drawer Menu */}
         {mobileMenuOpen && (
           <div className="xl:hidden bg-white border-b border-slate-200 px-4 pt-3 pb-5 space-y-2 text-sm font-semibold">
-            {isAuthenticated && user && (
+            {isSignedIn && user && (
               <div className="p-3 mb-2 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-lg bg-linear-to-br from-red-600 to-rose-700 text-white font-extrabold text-xs flex items-center justify-center uppercase shadow-xs">

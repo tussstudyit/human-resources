@@ -130,7 +130,7 @@ export function ScoringTimeline({
   const items = [
     { name: "Tiếp nhận hồ sơ", time: started },
     ...(record?.claimedAt
-      ? [{ name: "WF04 nhận xử lý", time: record.claimedAt }]
+      ? [{ name: "Hệ thống tiếp nhận xử lý", time: record.claimedAt }]
       : []),
     ...events.map((e) => ({
       name: labels[String(e.data.step)],
@@ -165,7 +165,7 @@ export function ScoringTimeline({
             />
             <span>
               {last && working && items.length === 1
-                ? "Đã nhận hồ sơ · Chờ WF04"
+                ? "Đã nhận hồ sơ · Chờ thẩm định"
                 : name}
             </span>
             <time className="ml-auto text-xs tabular-nums text-slate-600">

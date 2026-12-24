@@ -403,8 +403,8 @@ export default function EngagementPage() {
       setStatusMessage({
         type: 'success',
         text: aiRes?.proposalCreated
-          ? `[Ghi Nhận Bảo Mật Thành Công] Cảm ơn chia sẻ của ${finalName} (${finalEmail}). Hệ thống Local LLM + LangChain đã ghi nhận góp ý (${aiCategory}) và chuyển đề xuất hỗ trợ kín đáo tới Ban Nhân sự xem xét phê duyệt theo chính sách [KB-BENEFITS-01].`
-          : `[Ghi Nhận Thành Công] Đã tiếp nhận khảo sát tuần của ${finalName} (${finalEmail}) qua Local LLM + LangChain RAG. Cảm ơn bạn đã đóng góp xây dựng môi trường làm việc tích cực!`,
+          ? `[Ghi Nhận Bảo Mật Thành Công] Cảm ơn chia sẻ của ${finalName} (${finalEmail}). Trợ Lý UpCareer đã ghi nhận góp ý (${aiCategory}) và chuyển đề xuất hỗ trợ kín đáo tới Ban Nhân sự xem xét phê duyệt theo Chính sách Phúc lợi & Wellbeing.`
+          : `[Ghi Nhận Thành Công] Đã tiếp nhận khảo sát tuần của ${finalName} (${finalEmail}). Cảm ơn bạn đã đóng góp xây dựng môi trường làm việc tích cực!`,
       });
 
       setApprovalRefresh((n) => n + 1);
@@ -456,7 +456,7 @@ export default function EngagementPage() {
         type: 'success',
         text:
           res.message ||
-          `[Bán Tự Động] Local LLM đã soạn nháp gói can thiệp Wellbeing cho ${wellbeingForm.employeeName} theo Kho tri thức [KB-BENEFITS-01]. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email (n8n)" ngay tại Cổng Duyệt Bán Tự Động bên dưới!`,
+          `[Bán Tự Động] Trợ Lý UpCareer đã soạn nháp gói chăm sóc Wellbeing cho ${wellbeingForm.employeeName}. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email" ngay tại Cổng Duyệt Đề Xuất bên dưới!`,
       });
 
       setApprovalRefresh((n) => n + 1);
@@ -694,7 +694,7 @@ export default function EngagementPage() {
                 Đã xử lý
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">Local LLM + LangChain RAG tự động đề xuất hành động</p>
+            <p className="text-[11px] text-slate-500 mt-2">Trợ Lý UpCareer tự động đề xuất phương án hỗ trợ</p>
           </div>
         </div>
 
@@ -702,8 +702,8 @@ export default function EngagementPage() {
         {isHR && (
           <SemiAutoApprovalPanel
             moduleFilter="ENGAGEMENT"
-            title="Cổng Duyệt Bán Tự Động Đề Xuất Chăm Sóc Wellbeing (WF_01 -> HR Duyệt -> WF_02)"
-            subtitle="Mọi trường hợp căng thẳng qua khảo sát hoặc đề xuất can thiệp phúc lợi đều được Local LLM + Kho tri thức [KB-BENEFITS-01] soạn nháp tại đây — chỉ gửi email thật khi HR phê duyệt."
+            title="Cổng Duyệt Đề Xuất Chăm Sóc Nhân Sự & Wellbeing"
+            subtitle="Mọi trường hợp căng thẳng qua khảo sát hoặc đề xuất chăm sóc phúc lợi đều được Trợ Lý UpCareer đối chiếu chính sách và soạn nháp tại đây — chỉ gửi email khi HR phê duyệt."
             refreshTrigger={approvalRefresh}
           />
         )}
@@ -757,7 +757,7 @@ export default function EngagementPage() {
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {isHR
-                  ? 'Local LLM + LangChain RAG tự động phân loại 5 chủ đề, tính điểm Burnout Risk, đồng bộ dữ liệu & cảnh báo sớm nhân viên căng thẳng.'
+                  ? 'Trợ Lý UpCareer tự động phân loại 5 chủ đề, đánh giá rủi ro kiệt sức, đồng bộ dữ liệu & cảnh báo sớm nhân viên căng thẳng.'
                   : 'Mọi đánh giá và ý kiến của bạn đều được AI bảo mật, ẩn danh và tổng hợp thành báo cáo chung.'}
               </p>
             </div>
@@ -785,7 +785,7 @@ export default function EngagementPage() {
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {isHR
-                  ? 'Local LLM + LangChain RAG lựa chọn gói hỗ trợ tối ưu (Coffee Voucher, Tư vấn tâm lý 1:1, Điều chỉnh khối lượng) gửi cho nhân viên.'
+                  ? 'Trợ Lý UpCareer gợi ý gói hỗ trợ phù hợp (Coffee Voucher, Tư vấn tâm lý 1:1, Điều chỉnh khối lượng) gửi cho nhân viên.'
                   : 'Hưởng 3 ngày phép Mental Health Day, Happy Friday hàng tuần, Coffee Voucher và các chương trình hỗ trợ sức khỏe toàn diện.'}
               </p>
             </div>
@@ -950,7 +950,7 @@ export default function EngagementPage() {
                   </h2>
                 </div>
                 <p className="text-xs md:text-sm text-slate-600 leading-relaxed">
-                  Để đảm bảo quyền riêng tư tuyệt đối, ý kiến khảo sát chi tiết của từng nhân sự được ẩn hoàn toàn với đồng nghiệp. Chỉ hệ thống <strong>Local LLM nội bộ (không gửi dữ liệu ra máy chủ AI bên ngoài)</strong> và Ban Chăm sóc Nhân sự chuyên trách tiếp nhận khi bạn cần hỗ trợ cân bằng công việc.
+                  Để đảm bảo quyền riêng tư tuyệt đối, ý kiến khảo sát chi tiết của từng nhân sự được ẩn hoàn toàn với đồng nghiệp. Chỉ <strong>hệ thống bảo mật nội bộ</strong> và Ban Chăm sóc Nhân sự chuyên trách tiếp nhận khi bạn cần hỗ trợ cân bằng công việc.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
@@ -958,7 +958,7 @@ export default function EngagementPage() {
                       🌿 03 Ngày Phép Mental Health Day / Năm
                     </div>
                     <p className="text-xs text-emerald-800 leading-relaxed">
-                      Hưởng nguyên 100% lương không cần giấy khám bệnh, chỉ cần thông báo trước tối thiểu 4 giờ theo quy chế [KB-BENEFITS-01].
+                      Hưởng nguyên 100% lương không cần giấy khám bệnh, chỉ cần thông báo trước tối thiểu 4 giờ theo chính sách phúc lợi nội bộ.
                     </p>
                   </div>
                   <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1">
@@ -1061,7 +1061,7 @@ export default function EngagementPage() {
               <div className="p-3 bg-rose-50/80 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>
-                  Khảo sát nhanh 60 giây. Mọi phản hồi đều được Local LLM + LangChain RAG bảo mật và tổng hợp tự động.
+                  Khảo sát nhanh 60 giây. Mọi phản hồi đều được bảo mật và tổng hợp tự động.
                 </span>
               </div>
 
@@ -1274,7 +1274,7 @@ export default function EngagementPage() {
                     onChange={(e) => setWellbeingForm({ ...wellbeingForm, actionType: e.target.value })}
                     className="w-full text-xs border border-slate-200 rounded-lg p-2.5 focus:outline-amber-500"
                   >
-                    <option value="AUTO">🤖 Tự động (Local LLM + LangChain RAG quyết định)</option>
+                    <option value="AUTO">Tự động (Trợ Lý UpCareer gợi ý)</option>
                     <option value="COFFEE_VOUCHER">☕ Voucher Cafe & Trò chuyện</option>
                     <option value="COUNSELING_CHAT">💬 Buổi tư vấn 1:1 Tâm lý</option>
                     <option value="WORKLOAD_RELIEF">🌴 Giảm tải việc & Nghỉ sạc pin</option>

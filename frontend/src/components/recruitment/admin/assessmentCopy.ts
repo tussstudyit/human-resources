@@ -1,6 +1,6 @@
 export const labels: Record<string,string> = {skills:'Kỹ năng phù hợp JD',projects:'Dự án và giải quyết vấn đề',production:'Vận hành hệ thống',discipline:'Chất lượng kỹ thuật'};
 export const reasons: Record<string,string> = {
-  WORKFLOW_UNAVAILABLE:'Không kết nối được WF04. Kiểm tra n8n trước khi chấm lại.',
+  WORKFLOW_UNAVAILABLE:'Không kết nối được hệ thống chấm điểm tự động. Vui lòng thử lại sau.',
   RUBRIC_APPROVAL_REQUIRED:'Lượt chấm cũ bị dừng vì thiếu rubric. Bấm Chấm lại để dùng rubric tự động.',
   JD_REQUIREMENTS_REQUIRED:'JD chưa có kỹ năng đủ rõ để tạo rubric. Bổ sung yêu cầu công việc rồi chấm lại.',
   DOCUMENT_UNREADABLE_OR_OCR_REQUIRED:'Không đọc được văn bản PDF. Cần bản CV có chữ hoặc HR đọc thủ công.',

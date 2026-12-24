@@ -584,10 +584,10 @@ export default function RecruitmentAdminClient() {
               data-color={online === null ? 'gray' : online ? 'green' : 'red'}
             >
               {online === null
-                ? 'Đang kiểm tra n8n'
+                ? 'Đang kiểm tra tự động hóa'
                 : online
-                  ? 'n8n sẵn sàng'
-                  : 'Mất kết nối n8n'}
+                  ? 'Hệ thống tự động sẵn sàng'
+                  : 'Tạm mất kết nối tự động hóa'}
             </span>
             <button
               className="uc-btn"

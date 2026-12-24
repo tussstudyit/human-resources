@@ -28,10 +28,6 @@ import { Footer } from './Footer';
 import {
   Briefcase,
   Filter,
-  Flame,
-  Sparkles,
-  DollarSign,
-  Laptop,
   RotateCcw,
   Bookmark,
   X,
@@ -540,46 +536,42 @@ export const UpCareerPortalClient: React.FC<UpCareerPortalClientProps> = ({
                 </button>
                 <button
                   onClick={() => setActiveTab('featured')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                     activeTab === 'featured'
                       ? 'bg-red-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   Nổi bật
                 </button>
                 <button
                   onClick={() => setActiveTab('urgent')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                     activeTab === 'urgent'
                       ? 'bg-red-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <Flame className="w-3.5 h-3.5 text-rose-500" />
                   Tuyển gấp
                 </button>
                 <button
                   onClick={() => setActiveTab('high_salary')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                     activeTab === 'high_salary'
                       ? 'bg-red-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
                   Lương cao ($2,000+)
                 </button>
                 <button
                   onClick={() => setActiveTab('remote')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                     activeTab === 'remote'
                       ? 'bg-red-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <Laptop className="w-3.5 h-3.5 text-blue-500" />
                   Hybrid / Remote
                 </button>
               </div>

@@ -345,7 +345,7 @@ export class RecruitmentService {
     const run = await this.triggerN8nCvWebhook(candidate.id, candidate.job);
     if (run.status === 'FAILED')
       throw new ConflictException(
-        'Không kết nối được WF04. Kiểm tra n8n trước khi chấm lại.',
+        'Không kết nối được hệ thống chấm điểm tự động. Vui lòng thử lại sau.',
       );
     return {
       message: 'Đã tiếp nhận yêu cầu đánh giá.',
@@ -522,7 +522,7 @@ export class RecruitmentService {
         status: engineHealthy ? ('ONLINE' as const) : ('OFFLINE' as const),
         isLive: engineHealthy,
         summary:
-          'Tự động bóc tách CV, chấm điểm tương thích bằng Local LLM + LangChain Rubric & duyệt bán tự động trước khi xếp lịch.',
+          'Tự động bóc tách CV, chấm điểm tương thích ứng viên & duyệt bán tự động trước khi xếp lịch phỏng vấn.',
         workflows: ['WF_04', 'WF_05', 'WF_06'],
         tasksProcessedCount: candidates.length,
         tasksProcessedLabel: `${candidates.length} hồ sơ đã tiếp nhận`,

@@ -236,7 +236,7 @@ export default function DashboardPage() {
       count: pipeline.evaluated.toString(),
       rate: formatRate(pipeline.evaluated),
       color: 'bg-sky-500',
-      desc: 'Local LLM + Rubric đã thẩm định năng lực',
+      desc: 'Trợ Lý UpCareer đã thẩm định năng lực hồ sơ',
     },
     {
       name: '4. Lịch Phỏng vấn (Meet)',
@@ -261,11 +261,11 @@ export default function DashboardPage() {
   const agents = [
     {
       title: 'AI Recruitment Agent',
-      desc: 'Phân tích CV, chấm điểm bằng Local LLM + LangChain Rubric & duyệt bán tự động trước khi xếp lịch Meet.',
+      desc: 'Phân tích CV, chấm điểm ứng viên & duyệt bán tự động trước khi xếp lịch Meet.',
       icon: Briefcase,
       tag: 'Cốt lõi',
       href: '/recruitment',
-      stats: ready==null?'Chưa xác nhận kết nối':ready?'n8n sẵn sàng':'Mất kết nối n8n',
+      stats: ready==null?'Chưa xác nhận kết nối':ready?'Hệ thống tự động sẵn sàng':'Tạm mất kết nối tự động hóa',
       tasksCount: totalCandidates > 0 ? `${totalCandidates} hồ sơ đã tiếp nhận` : 'Sẵn sàng tiếp nhận',
       active: !!ready,
       workflows: ['Trích xuất CV AI', 'Xếp lịch tự động', 'Kho dữ liệu nhân tài'],
@@ -312,7 +312,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2.5 bg-white/5 px-3.5 py-2 rounded-[8px] border border-white/10 text-xs font-mono">
                 <Shield className="h-4 w-4 text-red-500" aria-hidden="true" />
                 <div>
-                  <span className="text-slate-400 block text-[9px]">CURRENT_ROLE</span>
+                  <span className="text-slate-400 block text-[9px]">VAI TRÒ</span>
                   <span className="font-semibold text-white uppercase text-xs">{user.role}</span>
                 </div>
               </div>
@@ -487,18 +487,17 @@ export default function DashboardPage() {
           </div>
 
           <section
-            aria-label="Giám sát Local LLM và RAG"
+            aria-label="Trạng thái Trợ Lý UpCareer và Kho tri thức"
             className="rounded-[12px] border border-indigo-200 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)]"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <Cpu className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-                  Giám sát Local LLM & RAG
+                  Trợ Lý UpCareer & Kho Tri Thức Nội Bộ
                 </h2>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  {aiEngineStatus?.llmModel || 'Đang tải model...'}
-                  {aiEngineStatus?.embedModel ? ` · Embedding: ${aiEngineStatus.embedModel}` : ''}
+                  Tổng quan dữ liệu quy chế, câu hỏi thường gặp và hàng đợi phê duyệt dành cho HR
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -509,13 +508,13 @@ export default function DashboardPage() {
                       : 'border-amber-200 bg-amber-50 text-amber-700'
                   }`}
                 >
-                  {aiEngineStatus?.ollamaHealthy ? 'OLLAMA ONLINE' : 'OLLAMA CHƯA KẾT NỐI'}
+                  {aiEngineStatus?.ollamaHealthy ? 'ĐANG HOẠT ĐỘNG' : 'ĐANG KHỞI ĐỘNG'}
                 </span>
                 <button
                   type="button"
                   onClick={() => void refreshAiStatus()}
                   disabled={aiStatusLoading}
-                  aria-label="Làm mới trạng thái Local LLM và RAG"
+                  aria-label="Làm mới trạng thái Trợ Lý UpCareer"
                   className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${aiStatusLoading ? 'animate-spin' : ''}`} />
@@ -523,10 +522,10 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg bg-slate-50 p-3">
                 <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
-                  <Database className="h-3.5 w-3.5" /> Tài liệu
+                  <Database className="h-3.5 w-3.5" /> Tài liệu quy chế
                 </p>
                 <p className="mt-1 text-xl font-bold text-slate-900">
                   {aiEngineStatus?.knowledgeBase.documents ?? '—'}
@@ -534,43 +533,16 @@ export default function DashboardPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-3">
                 <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
-                  <Layers className="h-3.5 w-3.5" /> Vector chunks
-                </p>
-                <p className="mt-1 text-xl font-bold text-slate-900">
-                  {aiEngineStatus?.knowledgeBase.vectorChunks ?? '—'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-slate-50 p-3">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
-                  <HelpCircle className="h-3.5 w-3.5" /> FAQ
+                  <HelpCircle className="h-3.5 w-3.5" /> Câu hỏi FAQ
                 </p>
                 <p className="mt-1 text-xl font-bold text-slate-900">
                   {aiEngineStatus?.knowledgeBase.faqs ?? '—'}
                 </p>
               </div>
               <div className="rounded-lg bg-slate-50 p-3">
-                <p className="text-[10px] font-semibold uppercase text-slate-500">Chờ HR duyệt</p>
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Đề xuất chờ HR duyệt</p>
                 <p className="mt-1 text-xl font-bold text-slate-900">
                   {aiEngineStatus?.pendingApprovals ?? '—'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-slate-50 p-3">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-slate-500">
-                  <Clock className="h-3.5 w-3.5" /> RAG trung bình
-                </p>
-                <p className="mt-1 text-xl font-bold text-slate-900">
-                  {aiEngineStatus?.ragMetrics.averageLatencyMs == null
-                    ? '—'
-                    : `${aiEngineStatus.ragMetrics.averageLatencyMs} ms`}
-                </p>
-                <p className="text-[9px] text-slate-500">
-                  {aiEngineStatus?.ragMetrics.completedRequests ?? 0} lượt từ khi backend khởi động
-                </p>
-              </div>
-              <div className="rounded-lg bg-slate-50 p-3">
-                <p className="text-[10px] font-semibold uppercase text-slate-500">Vector dimension</p>
-                <p className="mt-1 text-xl font-bold text-slate-900">
-                  {aiEngineStatus?.knowledgeBase.embeddingDimension ?? '—'}d
                 </p>
               </div>
             </div>
@@ -638,11 +610,11 @@ export default function DashboardPage() {
                   <ArrowRight className="h-3 w-3 text-[#8f8f8f] group-hover:translate-x-0.5 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-[#4d4d4d] mt-1 line-clamp-2 leading-relaxed">
-                  Quản trị cẩm nang hội nhập [KB-ONBOARD-01], tài liệu quy chế & huấn luyện LangChain RAG.
+                  Quản trị cẩm nang hội nhập, tài liệu quy chế nội bộ & câu hỏi thường gặp.
                 </p>
                 <div className="mt-3 pt-2 border-t border-[#ebebeb] flex items-center justify-between text-[10px] font-mono text-emerald-600">
                   <span>TRẠNG THÁI</span>
-                  <span className="font-semibold">LangChain Vector KB</span>
+                  <span className="font-semibold">Kho Tri Thức Sẵn Sàng</span>
                 </div>
               </Link>
 
@@ -716,7 +688,7 @@ export default function DashboardPage() {
                   <ArrowRight className="h-3 w-3 text-[#8f8f8f] group-hover:translate-x-0.5 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-[#4d4d4d] mt-1 line-clamp-2 leading-relaxed">
-                  Khảo sát định kỳ, phân tích cảm xúc bằng Local LLM + LangChain RAG, duyệt bán tự động Wellbeing & eNPS.
+                  Khảo sát định kỳ, phân tích cảm xúc tự động, duyệt bán tự động Wellbeing & eNPS.
                 </p>
                 <div className="mt-3 pt-2 border-t border-[#ebebeb] flex items-center justify-between text-[10px] font-mono text-emerald-600">
                   <span>TRẠNG THÁI</span>
@@ -820,7 +792,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <p className="text-xs text-[#4d4d4d] mt-1.5 max-w-2xl leading-relaxed">
-                      Phân tích CV ứng viên, trích xuất bằng chứng bằng Local LLM (Ollama Qwen2.5), chấm điểm Rubric minh bạch và duyệt bán tự động trước khi xếp lịch phỏng vấn Google Meet.
+                      Phân tích CV ứng viên, trích xuất bằng chứng từ hồ sơ, chấm điểm minh bạch và duyệt bán tự động trước khi xếp lịch phỏng vấn Google Meet.
                     </p>
                     <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-mono text-[#8f8f8f]">
                       <span>Tác vụ:</span>
@@ -855,7 +827,7 @@ export default function DashboardPage() {
                     </div>
                     <p className="text-xs font-medium text-[#171717]">Trích xuất & Chấm điểm CV</p>
                     <p className="text-[11px] text-[#8f8f8f] mt-1 leading-snug">
-                      Local LLM (Qwen2.5) phân tích PDF, trích xuất dẫn chứng & chấm điểm Rubric (0-100%) không dùng API ngoài.
+                      Phân tích hồ sơ PDF, trích xuất dẫn chứng thực tế & chấm điểm phù hợp (0–100%).
                     </p>
                   </div>
 
@@ -912,7 +884,7 @@ export default function DashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#ebebeb]">
                 <div>
                   <div className="font-mono text-[10px] font-medium text-[#8f8f8f] uppercase tracking-wider">
-                    THẨM ĐỊNH TRỰC TIẾP QUA LOCAL LLM + RUBRIC
+                    THẨM ĐỊNH HỒ SƠ TỰ ĐỘNG
                   </div>
                   <h3 className="text-sm font-semibold text-[#171717] tracking-tight mt-0.5">
                     Hồ Sơ Được Thẩm Định Gần Nhất (Bán Tự Động)

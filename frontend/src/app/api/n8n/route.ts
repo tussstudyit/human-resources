@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
       endpoint,
       data,
       ...data,
-      message: data?.message || (res.ok ? 'Thực thi thành công qua n8n' : 'Lỗi phản hồi từ n8n'),
+      message: data?.message || (res.ok ? 'Thực thi tự động hóa thành công' : 'Lỗi phản hồi từ hệ thống tự động hóa'),
       timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
     });
   } catch (error: any) {
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       {
         status: 'error',
         success: false,
-        error: 'Không kết nối được tới n8n',
+        error: 'Không kết nối được tới hệ thống tự động hóa',
         message: error.message,
       },
       { status: 500 }

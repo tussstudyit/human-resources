@@ -475,7 +475,7 @@ const ApplicationForm: React.FC<ApplicationModalProps> = ({
 
               <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
                 <h4 className="mb-1 font-semibold">3. Xác nhận và gửi</h4>
-                Sau khi gửi, hệ thống dùng AI nội bộ (Local LLM) để đối chiếu nội dung CV với
+                Sau khi gửi, Trợ Lý UpCareer sẽ đối chiếu nội dung CV với
                 yêu cầu công việc. Bộ phận tuyển dụng xem xét kết quả và quyết
                 định bước tiếp theo.
               </div>

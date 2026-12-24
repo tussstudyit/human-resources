@@ -25,8 +25,8 @@ interface SemiAutoApprovalPanelProps {
 
 export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
   moduleFilter = 'ALL',
-  title = 'Cổng Duyệt Bán Tự Động AI (Human-in-the-Loop)',
-  subtitle = 'Local LLM + LangChain RAG phân tích dữ liệu, trích dẫn Kho tri thức và soạn sẵn bản nháp — chỉ kích hoạt n8n gửi Email khi HR phê duyệt.',
+  title = 'Cổng Duyệt Đề Xuất AI',
+  subtitle = 'Trợ Lý UpCareer phân tích dữ liệu, đối chiếu quy chế nội bộ và soạn sẵn bản nháp — chỉ gửi Email chính thức khi HR phê duyệt.',
   refreshTrigger = 0,
   onApprovedSuccess,
 }) => {
@@ -80,7 +80,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
       const res = await aiApi.approveProposal(item.id, overrides);
       setBanner({
         type: res.status === 'success' ? 'success' : 'error',
-        text: res.message || 'Đã phê duyệt & thực thi qua n8n thành công!',
+        text: res.message || 'Đã phê duyệt và gửi thông báo thành công!',
       });
       setEditingId(null);
       await loadProposals();
@@ -222,10 +222,10 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                         item.kbCitations.map((c, idx) => (
                           <span
                             key={idx}
-                            className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
                           >
-                            <BookOpen className="w-3 h-3" />
-                            Nguồn: {c.sourceCode}
+                            <BookOpen className="w-3 h-3 shrink-0" />
+                            <span>Tham khảo: {c.title || 'Quy chế nội bộ'}</span>
                           </span>
                         ))}
                       <span className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -237,10 +237,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                     <p className="text-xs text-slate-600 flex items-start gap-1.5 break-words">
                       <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                       <span className="min-w-0">
-                        Người nhận: <strong>{item.targetName}</strong> ({item.targetEmail}) · Webhook:{' '}
-                        <code className="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded break-all">
-                          {item.webhookPath}
-                        </code>
+                        Người nhận: <strong>{item.targetName}</strong> ({item.targetEmail})
                       </span>
                     </p>
                   </div>
@@ -259,7 +256,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                         ? `✓ Đã duyệt & gửi (${item.reviewedBy})`
                         : item.status === 'REJECTED'
                           ? `✕ Đã từ chối (${item.reviewedBy})`
-                          : '⚠ Lỗi kết nối n8n'}
+                          : '⚠ Lỗi gửi tự động'}
                     </span>
                   )}
                 </div>
@@ -267,7 +264,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                 <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-100 text-xs text-slate-700 leading-relaxed flex items-start gap-2">
                   <Sparkles className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold text-indigo-900">Phân tích Local LLM + RAG: </span>
+                    <span className="font-bold text-indigo-900">Phân tích Trợ Lý UpCareer: </span>
                     {item.aiSummary}
                   </div>
                 </div>
@@ -340,7 +337,7 @@ export const SemiAutoApprovalPanel: React.FC<SemiAutoApprovalPanelProps> = ({
                         <CheckCircle2 className="w-3.5 h-3.5" />
                       )}
                       <Send className="w-3 h-3" />
-                      <span>{isBusy ? 'Đang kích hoạt n8n...' : 'Duyệt & Gửi Email (n8n)'}</span>
+                      <span>{isBusy ? 'Đang gửi email...' : 'Duyệt & Gửi Email'}</span>
                     </button>
                   </div>
                 )}

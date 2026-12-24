@@ -82,7 +82,7 @@ it('distinguishes missing scores and years from zero, including boundary years',
  vi.mocked(getAllCandidates).mockResolvedValue([null,0,80,100].map((matchScore,i)=>({id:String(i),name:'Test',email:'test@example.invalid',jobId:'a',aiStatus:'DONE',matchScore,experienceYears:[null,1,2,5][i]})) as never);
  await act(async()=>{render(<RecruitmentAdminClient/>);});
  fireEvent.click(screen.getByRole('button',{name:'Theo cột'}));
- expect(screen.getByText('Mất kết nối n8n')).toBeInTheDocument();
+ expect(screen.getByText('Tạm mất kết nối tự động hóa')).toBeInTheDocument();
  expect(screen.getByText('60%')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Bộ lọc'}));
  fireEvent.click(screen.getByRole('button',{name:'< 50%'}));

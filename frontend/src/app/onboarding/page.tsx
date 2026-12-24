@@ -157,7 +157,7 @@ export default function OnboardingPage() {
       setLogs(prev => [
         {
           time: new Date().toLocaleTimeString('vi-VN'),
-          text: `[Lỗi Webhook]: ${err.message}`,
+          text: `[Lỗi hệ thống]: ${err.message}`,
           type: 'error'
         },
         ...prev
@@ -239,7 +239,7 @@ export default function OnboardingPage() {
                 <Compass className="w-3.5 h-3.5 text-indigo-400" />
                 <span>KHÔNG GIAN NHÂN VIÊN · HỘI NHẬP TUẦN ĐẦU</span>
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span className="text-emerald-400">CẤP PHÁT TỰ ĐỘNG WF_07</span>
+                <span className="text-emerald-400">CẤP PHÁT TỰ ĐỘNG</span>
               </div>
               <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
                 <span>🚀 Nhiệm Vụ Hội Nhập Của Tôi & Cấp Phát Tài Khoản IT</span>

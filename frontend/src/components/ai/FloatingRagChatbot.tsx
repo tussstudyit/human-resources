@@ -25,6 +25,7 @@ interface ChatMsg {
 export const FloatingRagChatbot: React.FC = () => {
   const pathname = usePathname();
   const { user, isAuthenticated } = useAuthStore();
+  const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -32,10 +33,14 @@ export const FloatingRagChatbot: React.FC = () => {
     {
       role: 'assistant',
       content:
-        'Xin chào! Tôi là Trợ lý AI nội bộ của UpCareer (vận hành bằng Local LLM Qwen2.5 + LangChain Knowledge Base, không dùng API Key bên ngoài). Bạn cần tra cứu chính sách, quy trình hay FAQ nào?',
+        'Xin chào! Tôi là Trợ Lý UpCareer. Bạn cần hỗ trợ tra cứu chính sách, quy trình hay câu hỏi thường gặp nào?',
     },
   ]);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -47,11 +52,11 @@ export const FloatingRagChatbot: React.FC = () => {
     return null;
   }
 
-  const isHR = Boolean(isAuthenticated && user && (user.role === 'HR' || user.role === 'MANAGER'));
-  const isEmployee = Boolean(isAuthenticated && user && user.role === 'EMPLOYEE');
+  const isHR = Boolean(mounted && isAuthenticated && user && (user.role === 'HR' || user.role === 'MANAGER'));
+  const isEmployee = Boolean(mounted && isAuthenticated && user && user.role === 'EMPLOYEE');
 
   const roleBadge = isHR
-    ? 'Quyền HR · Toàn bộ KB & SOP'
+    ? 'Quyền HR · Toàn bộ kho tri thức'
     : isEmployee
       ? 'Quyền Nhân viên · Sổ tay Nội bộ'
       : 'Ứng viên · FAQ Tuyển dụng';
@@ -103,7 +108,7 @@ export const FloatingRagChatbot: React.FC = () => {
         {
           role: 'assistant',
           content:
-            'Hiện tại dịch vụ Local LLM đang khởi động lại. Bạn có thể mở trang Kho Tri Thức & FAQ để tra cứu trực tiếp nhé!',
+            'Hiện tại Trợ Lý UpCareer đang tạm gián đoạn. Bạn có thể mở trang Kho Tri Thức & FAQ để tra cứu trực tiếp nhé!',
         },
       ]);
     } finally {
@@ -129,7 +134,7 @@ export const FloatingRagChatbot: React.FC = () => {
               </div>
               <div>
                 <div className="text-xs font-extrabold flex items-center gap-1.5">
-                  <span>Trợ Lý AI Tri Thức (RAG)</span>
+                  <span>Trợ Lý UpCareer</span>
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                 </div>
                 <div className="text-[10px] text-indigo-200 font-mono flex items-center gap-1">
@@ -183,16 +188,16 @@ export const FloatingRagChatbot: React.FC = () => {
                         key={c.sourceCode}
                         href="/knowledge-base"
                         onClick={() => setOpen(false)}
-                        className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 max-w-[220px] truncate"
                         title={c.title}
                       >
-                        <BookOpen className="w-2.5 h-2.5" />
-                        <span>{c.sourceCode}</span>
+                        <BookOpen className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{c.title}</span>
                       </Link>
                     ))}
                     {m.latencyMs && (
                       <span className="text-[10px] text-slate-400 font-mono self-center">
-                        · {(m.latencyMs / 1000).toFixed(1)}s (Local LLM)
+                        · {(m.latencyMs / 1000).toFixed(1)}s
                       </span>
                     )}
                   </div>
@@ -202,7 +207,7 @@ export const FloatingRagChatbot: React.FC = () => {
             {sending && (
               <div className="flex items-center gap-2 text-xs text-indigo-600 bg-white border border-indigo-100 rounded-xl px-3 py-2 w-fit">
                 <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                <span>Local LLM đang tra cứu Kho tri thức...</span>
+                <span>Trợ Lý UpCareer đang tìm câu trả lời...</span>
               </div>
             )}
             <div ref={bottomRef} />
@@ -253,13 +258,13 @@ export const FloatingRagChatbot: React.FC = () => {
           type="button"
           onClick={() => setOpen(true)}
           className="group flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full bg-gradient-to-r from-indigo-600 to-violet-700 hover:from-indigo-700 hover:to-violet-800 text-white shadow-xl shadow-indigo-900/25 transition-all hover:scale-105 cursor-pointer border border-indigo-400/30"
-          title="Hỏi Trợ lý Tri thức AI (Local LLM + LangChain)"
+          title="Trò chuyện với Trợ Lý UpCareer"
         >
           <div className="relative">
             <Bot className="w-5 h-5" />
             <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-indigo-700" />
           </div>
-          <span className="text-xs font-extrabold tracking-tight">Hỏi Đáp Tri Thức AI</span>
+          <span className="text-xs font-extrabold tracking-tight">Trợ Lý UpCareer</span>
         </button>
       )}
     </div>

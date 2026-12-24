@@ -292,13 +292,13 @@ export default function CandidateDetailModal({
   };
 
   const handleReject = async () => {
-    if(!window.confirm(`Gửi thư từ chối ứng tuyển đến ${candidate.email} cho hồ sơ ${candidate.name}?\nWF_06 sẽ gửi email phản hồi và chuyển hồ sơ sang Đã từ chối sau khi xác nhận gửi thành công. Hồ sơ không được tự lưu vào Talent Pool.`))return;
+    if(!window.confirm(`Gửi thư từ chối ứng tuyển đến ${candidate.email} cho hồ sơ ${candidate.name}?\nHệ thống sẽ gửi email phản hồi và chuyển hồ sơ sang Đã từ chối sau khi xác nhận gửi thành công. Hồ sơ không được tự lưu vào Talent Pool.`))return;
     setRejecting(true);
     try{
       const response=await rejectCandidate(candidate.id);
       if(!response.success)throw new Error(response.message);
       setDeliveryPending(true);
-      showToast({type:'info',title:'Đã tiếp nhận yêu cầu từ chối',message:'WF_06 đang xử lý thư phản hồi. Trạng thái gửi sẽ cập nhật trong lịch sử.'});
+      showToast({type:'info',title:'Đã tiếp nhận yêu cầu từ chối',message:'Hệ thống đang xử lý thư phản hồi. Trạng thái gửi sẽ cập nhật trong lịch sử.'});
     }catch(error:any){showToast({type:'error',title:'Chưa gửi được thư từ chối',message:error?.response?.data?.message||error?.message||'Vui lòng kiểm tra lịch sử và thử lại.'});}
     finally{setRejecting(false);}
   };
@@ -385,7 +385,7 @@ export default function CandidateDetailModal({
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2">
             {canDelete && <button onClick={handleReject} disabled={blocked||upcoming}
-              title={approved?'Gửi thư phản hồi từ chối qua WF_06':'Cần HR duyệt kết quả sau khi xem bằng chứng trước khi gửi thư'}
+              title={approved?'Gửi thư phản hồi từ chối cho ứng viên':'Cần HR duyệt kết quả sau khi xem bằng chứng trước khi gửi thư'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50">
               <XCircle className="h-3.5 w-3.5" aria-hidden="true"/>{rejected?'Đã từ chối':rejecting?'Đang gửi yêu cầu…':'Từ chối / Gửi phản hồi'}
             </button>}
@@ -418,7 +418,7 @@ export default function CandidateDetailModal({
               onClick={handleReEvaluate}
               disabled={reEvaluating || rejecting || deleting || deliveryPending || isPending}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium transition-colors disabled:opacity-50 shadow-xs cursor-pointer focus-ring"
-              title="Gửi lại CV cho Local LLM (Ollama) phân tích"
+              title="Gửi lại CV cho Trợ Lý UpCareer phân tích"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${reEvaluating || isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{isPending ? 'Đang chấm...' : 'Chấm lại AI'}</span>
@@ -540,7 +540,7 @@ export default function CandidateDetailModal({
               {isPending && (
                 <div className="p-2.5 rounded-[6px] bg-[#fffbeb] border border-[#fde68a] text-[#854d0e] flex items-center space-x-2 text-xs font-sans">
                   <Sparkles className="w-4 h-4 text-[#d97706] shrink-0 animate-spin" />
-                  <span>Local LLM (Ollama) đang thẩm định lại hồ sơ... Kết quả sẽ tự động cập nhật sau vài giây.</span>
+                  <span>Trợ Lý UpCareer đang thẩm định lại hồ sơ... Kết quả sẽ tự động cập nhật sau vài giây.</span>
                 </div>
               )}
 

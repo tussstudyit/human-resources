@@ -69,6 +69,7 @@ export default function PerformancePage() {
     }
 
     // Fallback nếu chưa kết nối được CSDL
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const fallbackList: EmployeeReview[] = [
       {
         id: 1,
@@ -78,7 +79,7 @@ export default function PerformancePage() {
         dept: 'Kỹ thuật & AI',
         status: 'Chờ nộp',
         completed: false,
-        magicLink: 'http://localhost:3000/bieu-mau-danh-gia-360.html?token=ml_john_9821&period=2026-Q4&name=John%20Developer',
+        magicLink: `${origin}/bieu-mau-danh-gia-360?token=ml_john_9821&period=2026-Q4&name=John%20Developer`,
         reminded: false,
       },
       {
@@ -89,7 +90,7 @@ export default function PerformancePage() {
         dept: 'Phòng Nhân sự',
         status: 'Đã hoàn thành',
         completed: true,
-        magicLink: 'http://localhost:3000/bieu-mau-danh-gia-360.html?token=ml_hr_4410&period=2026-Q4&name=Nguy%E1%BB%85n%20V%C4%83n%20HR',
+        magicLink: `${origin}/bieu-mau-danh-gia-360?token=ml_hr_4410&period=2026-Q4&name=Nguy%E1%BB%85n%20V%C4%83n%20HR`,
         reminded: false,
       },
       {
@@ -100,7 +101,7 @@ export default function PerformancePage() {
         dept: 'Kỹ thuật & AI',
         status: 'Chờ nộp',
         completed: false,
-        magicLink: 'http://localhost:3000/bieu-mau-danh-gia-360.html?token=ml_tester_7732&period=2026-Q4&name=Ki%E1%BB%83m%20Th%E1%BB%AD%20Vi%C3%AAn%2017296',
+        magicLink: `${origin}/bieu-mau-danh-gia-360?token=ml_tester_7732&period=2026-Q4&name=Ki%E1%BB%83m%20Th%E1%BB%AD%20Vi%C3%AAn%2017296`,
         reminded: false,
       },
       {
@@ -111,7 +112,7 @@ export default function PerformancePage() {
         dept: 'Phòng Nhân sự',
         status: 'Đã hoàn thành',
         completed: true,
-        magicLink: 'http://localhost:3000/bieu-mau-danh-gia-360.html?token=ml_tunguyen_1109&period=2026-Q4&name=%C4%90%E1%BA%B7ng%20T%C3%BA%20Nguy%C3%AAn',
+        magicLink: `${origin}/bieu-mau-danh-gia-360?token=ml_tunguyen_1109&period=2026-Q4&name=%C4%90%E1%BA%B7ng%20T%C3%BA%20Nguy%C3%AAn`,
         reminded: false,
       },
     ];
@@ -198,7 +199,7 @@ export default function PerformancePage() {
       console.error('Lỗi gửi Magic Link:', err);
       setNotification({
         type: 'error',
-        message: 'Lỗi trong quá trình kích hoạt quy trình gửi tự động qua n8n.'
+        message: 'Lỗi trong quá trình kích hoạt quy trình gửi thông báo tự động.'
       });
     } finally {
       setLoading(false);

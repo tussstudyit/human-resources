@@ -107,7 +107,7 @@ const RAG_EVAL_BENCHMARK: Array<{
     id: 'eval-onboarding-1',
     role: 'EMPLOYEE',
     question: 'Nhân viên mới được cấp tài khoản Email, Jira, Slack và check-in tuần đầu như thế nào?',
-    expectedSourceCode: 'KB-ONBOARDING-01',
+    expectedSourceCode: 'KB-ONBOARD-01',
   },
   {
     id: 'eval-training-1',
@@ -279,6 +279,10 @@ export class AiService implements OnModuleInit {
   }
 
   async bootstrapKnowledgeBase() {
+    const legacyDevPattern =
+      /Local LLM|LangChain|Ollama|Qwen2\.5|WF_0|WF_1|n8n|KB-TRAINING-01|\(\/onboarding\)|\(\/engagement\)/i;
+    let updatedLegacySeed = false;
+
     const existingDocs = await this.prisma.knowledgeDocument.count();
     if (existingDocs === 0) {
       for (const doc of INITIAL_KNOWLEDGE_DOCS) {
@@ -292,6 +296,28 @@ export class AiService implements OnModuleInit {
             createdBy: 'system-seed',
           },
         });
+      }
+    } else {
+      for (const doc of INITIAL_KNOWLEDGE_DOCS) {
+        const current = await this.prisma.knowledgeDocument.findUnique({
+          where: { sourceCode: doc.sourceCode },
+        });
+        if (
+          current &&
+          current.createdBy === 'system-seed' &&
+          (legacyDevPattern.test(current.title) ||
+            legacyDevPattern.test(current.content))
+        ) {
+          await this.prisma.knowledgeDocument.update({
+            where: { id: current.id },
+            data: {
+              title: doc.title,
+              content: doc.content,
+              indexedAt: null,
+            },
+          });
+          updatedLegacySeed = true;
+        }
       }
     }
 
@@ -308,6 +334,63 @@ export class AiService implements OnModuleInit {
           },
         });
       }
+    } else {
+      const dbFaqs = await this.prisma.faqItem.findMany();
+      for (const dbFaq of dbFaqs) {
+        if (
+          legacyDevPattern.test(dbFaq.question) ||
+          legacyDevPattern.test(dbFaq.answer)
+        ) {
+          const matchedSeed = INITIAL_FAQS.find(
+            (s) =>
+              s.category === dbFaq.category &&
+              s.audience === dbFaq.audience &&
+              (s.question === dbFaq.question ||
+                s.keywords.some((kw) =>
+                  dbFaq.question.toLowerCase().includes(kw.toLowerCase()),
+                )),
+          );
+          if (matchedSeed) {
+            await this.prisma.faqItem.update({
+              where: { id: dbFaq.id },
+              data: {
+                question: matchedSeed.question,
+                answer: matchedSeed.answer,
+                keywords: matchedSeed.keywords,
+                embedding: [],
+              },
+            });
+            updatedLegacySeed = true;
+          }
+        }
+      }
+    }
+
+    // Clean legacy technical jargon in existing seeded proposals if present
+    const legacyProposals = await this.prisma.aiActionProposal.findMany({
+      where: {
+        OR: [
+          { aiSummary: { contains: 'Local LLM' } },
+          { aiSummary: { contains: 'KB-' } },
+          { draftBody: { contains: 'KB-' } },
+        ],
+      },
+    });
+    for (const p of legacyProposals) {
+      const cleanedSummary = (p.aiSummary || '')
+        .replace(/Local LLM\s*\([^)]*\)/gi, 'Trợ Lý UpCareer')
+        .replace(/Local LLM/gi, 'Trợ Lý UpCareer')
+        .replace(/quy chế KB-BENEFITS-01\s*\(Mục \d+\)/gi, 'Chính sách Phúc lợi & Wellbeing')
+        .replace(/quy chế KB-TRAINING-01\s*\(Mục \d+\)/gi, 'Chính sách Đào tạo & Tài trợ Chứng chỉ')
+        .replace(/\[?KB-[A-Z0-9-]+\]?/g, 'quy chế nội bộ')
+        .replace(/qua WF_\d+/gi, 'tới nhân sự');
+      const cleanedBody = (p.draftBody || '')
+        .replace(/theo chính sách \[?KB-TRAINING-01\]?/gi, 'theo Chính sách Đào tạo')
+        .replace(/\[?KB-[A-Z0-9-]+\]?/g, 'quy chế nội bộ');
+      await this.prisma.aiActionProposal.update({
+        where: { id: p.id },
+        data: { aiSummary: cleanedSummary, draftBody: cleanedBody },
+      });
     }
 
     const unindexedDocs = await this.prisma.knowledgeDocument.count({
@@ -319,7 +402,7 @@ export class AiService implements OnModuleInit {
     });
     const needsFaqEmbed = faqsWithoutVec.some((f) => !f.embedding?.length);
 
-    if (unindexedDocs > 0 || needsFaqEmbed) {
+    if (updatedLegacySeed || unindexedDocs > 0 || needsFaqEmbed) {
       await this.reindexAll();
     }
 
@@ -375,7 +458,7 @@ export class AiService implements OnModuleInit {
           title:
             'Đề xuất can thiệp giảm tải Sprint & chăm sóc tinh thần cho Nguyễn Thành Nhân',
           aiSummary:
-            'Local LLM (qwen2.5:3b) ghi nhận khảo sát nhịp đập tuần đạt 4/10 điểm (Sentiment -0.55, chủ đề: Khối lượng công việc). Đối chiếu quy chế KB-BENEFITS-01 (Mục 2), nhân sự thuộc ngưỡng Quá tải Sprint — đề xuất gói WORKLOAD_RELIEF chờ HR phê duyệt trước khi gửi thư hỗ trợ.',
+            'Trợ Lý UpCareer ghi nhận khảo sát nhịp đập tuần đạt 4/10 điểm (chủ đề: Khối lượng công việc). Đối chiếu Chính sách Phúc lợi & Wellbeing, nhân sự thuộc ngưỡng quá tải Sprint — đề xuất gói hỗ trợ giảm tải chờ HR phê duyệt trước khi gửi thư hỗ trợ.',
           kbCitations: [
             {
               sourceCode: 'KB-BENEFITS-01',
@@ -407,18 +490,18 @@ export class AiService implements OnModuleInit {
           title:
             'Đề xuất nhắc gia hạn chứng chỉ AWS Solutions Architect & tài trợ 100% lệ phí',
           aiSummary:
-            'Hệ thống phát hiện chứng chỉ AWS Certified Solutions Architect của Trần Anh Tân sắp tới kỳ gia hạn và có khoảng trống kỹ năng Cloud DevOps (Cấp 2 -> 4). Theo quy chế KB-TRAINING-01 (Mục 3), công ty tài trợ 100% chi phí tái cấp chứng chỉ — bản nháp thông báo đang chờ HR duyệt gửi.',
+            'Hệ thống phát hiện chứng chỉ AWS Certified Solutions Architect của Trần Anh Tân sắp tới kỳ gia hạn và có khoảng trống kỹ năng Cloud DevOps (Cấp 2 -> 4). Theo Chính sách Đào tạo & Tài trợ Chứng chỉ, công ty tài trợ 100% chi phí tái cấp chứng chỉ — bản nháp thông báo đang chờ HR duyệt gửi.',
           kbCitations: [
             {
               sourceCode: 'KB-TRAINING-01',
               title:
-                'Khung Năng lực Kỹ sư IT (Skill Matrix) & Chính sách Tài trợ Chứng chỉ',
+                'Khung Năng lực Kỹ sư IT & Chính sách Tài trợ Chứng chỉ',
             },
           ],
           draftSubject:
             '[UpCareer L&D] Nhắc kế hoạch gia hạn chứng chỉ AWS Solutions Architect (Tài trợ 100%)',
           draftBody:
-            'Xin chào Trần Anh Tân, Phòng Đào tạo & Phát triển Kỹ năng thông báo chứng chỉ AWS Solutions Architect của bạn sắp đến hạn gia hạn. Công ty tài trợ 100% lệ phí thi lại theo chính sách KB-TRAINING-01 và phân bổ 4 giờ ôn tập/tuần.',
+            'Xin chào Trần Anh Tân, Phòng Đào tạo & Phát triển Kỹ năng thông báo chứng chỉ AWS Solutions Architect của bạn sắp đến hạn gia hạn. Công ty tài trợ 100% lệ phí thi lại theo Chính sách Đào tạo và phân bổ 4 giờ ôn tập/tuần.',
           payload: {
             employeeName: 'Trần Anh Tân',
             employeeEmail: 'anhtanht1905@gmail.com',
@@ -1045,12 +1128,12 @@ export class AiService implements OnModuleInit {
       .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${m.content}`)
       .join('\n');
 
-    const systemPrompt = `Bạn là Trợ lý Tri thức Nhân sự AI nội bộ của nền tảng UpCareer (vận hành bằng mô hình Local LLM ${this.llmModel} + LangChain RAG, không sử dụng API ngoài).
+    const systemPrompt = `Bạn là Trợ Lý UpCareer — trợ lý hỗ trợ nhân sự và tuyển dụng chính thức của UpCareer.
 Vai trò người hỏi hiện tại: ${roleLabel}.
 NGUYÊN TẮC BẮT BUỘC:
 1. Chỉ trả lời bằng tiếng Việt rõ ràng, lịch sự, ngắn gọn, bám sát NGỮ CẢNH TRI THỨC & FAQ được cung cấp bên dưới.
-2. Luôn trích dẫn mã tài liệu nguồn (ví dụ: [Nguồn: KB-BENEFITS-01]) khi nêu chính sách cụ thể.
-3. Nếu câu hỏi vượt ngoài phạm vi quyền hạn của người hỏi hoặc không có trong Kho tri thức, hãy thông báo lịch sự rằng thông tin này thuộc quy chế riêng hoặc chưa được cập nhật trong Kho tri thức và hướng dẫn liên hệ Phòng Nhân sự, tuyệt đối không tự bịa số liệu.`;
+2. Khi trích dẫn quy định, chỉ nêu tên chính sách tự nhiên (ví dụ: Chính sách Phúc lợi & Nghỉ phép, Cẩm nang Hội nhập), KHÔNG hiển thị mã file hay mã kỹ thuật (như KB-..., WF_...), KHÔNG nhắc đến cấu hình kỹ thuật hay công nghệ xây dựng (như Local LLM, Ollama, Qwen, LangChain, n8n, API Key, Vector, PostgreSQL).
+3. Nếu câu hỏi vượt ngoài phạm vi quyền hạn của người hỏi hoặc không có trong Kho tri thức, hãy thông báo lịch sự rằng thông tin này thuộc quy chế riêng hoặc chưa được cập nhật và hướng dẫn liên hệ Phòng Nhân sự, tuyệt đối không tự bịa số liệu.`;
 
     const userPrompt = `${historyText ? `Lịch sử trao đổi gần đây:\n${historyText}\n\n` : ''}NGỮ CẢNH KHO TRI THỨC & FAQ UPCAREER:
 ${retrieved.contextBlock || 'Chưa có tài liệu phù hợp.'}
@@ -1255,7 +1338,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
             targetEmail: employeeEmail,
             department,
             title: `Đề xuất hỗ trợ Wellbeing (${actionType}) cho ${employeeName}`,
-            aiSummary: `Khảo sát tuần ${enpsScore}/10 điểm — Chủ đề: ${aiCategory}, Rủi ro: ${burnoutRisk} (Sentiment ${sentimentScore}). Đề xuất theo [${kb.citations[0]?.sourceCode || 'KB-BENEFITS-01'}]: ${actionRecommendation}`,
+            aiSummary: `Khảo sát tuần ${enpsScore}/10 điểm — Chủ đề: ${aiCategory}, Mức độ ưu tiên: ${burnoutRisk}. Đề xuất hỗ trợ: ${actionRecommendation}`,
             kbCitations: kb.citations as any,
             draftSubject:
               parsed.draftSubject ||
@@ -1294,8 +1377,8 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         proposalCreated: Boolean(proposal),
         proposalId: proposal?.id || null,
         message: proposal
-          ? 'Đã ghi nhận khảo sát ẩn danh & tạo Đề xuất hỗ trợ Wellbeing chờ HR phê duyệt (Bán tự động).'
-          : 'Đã ghi nhận khảo sát gắn kết tuần thành công qua Local LLM + LangChain!',
+          ? 'Đã ghi nhận khảo sát ẩn danh & tạo Đề xuất hỗ trợ Wellbeing chờ HR phê duyệt.'
+          : 'Đã ghi nhận khảo sát gắn kết tuần thành công!',
       };
     } catch {
       const needsIntervention = enpsScore <= 6;
@@ -1324,7 +1407,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
             targetEmail: employeeEmail,
             department,
             title: `Đề xuất hỗ trợ Wellbeing (${actionType}) cho ${employeeName}`,
-            aiSummary: `Khảo sát tuần đạt ${enpsScore}/10 điểm (${burnoutRisk}). Chờ HR xem xét duyệt gửi gói ${actionType} theo [KB-BENEFITS-01].`,
+            aiSummary: `Khảo sát tuần đạt ${enpsScore}/10 điểm (${burnoutRisk}). Chờ HR xem xét duyệt gửi gói hỗ trợ ${actionType}.`,
             kbCitations: kb.citations as any,
             draftSubject: `🌿 [UpCareer Wellbeing] Đồng hành cùng ${employeeName}`,
             draftBody: `Xin chào ${employeeName}, Phòng Nhân sự mong muốn đồng hành hỗ trợ bạn thông qua gói ${actionType}.`,
@@ -1381,8 +1464,8 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
     }
 
     let draftSubject = `🌿 [UpCareer Wellbeing] Gói chăm sóc tinh thần dành cho ${dto.employeeName}`;
-    let draftBody = `Chào ${dto.employeeName}, dựa trên chính sách chăm sóc đời sống nhân sự [KB-BENEFITS-01], Phòng Nhân sự gửi tới bạn gói hỗ trợ ${chosenAction} nhằm giúp bạn tái tạo năng lượng và cân bằng công việc.`;
-    let aiSummary = `Local LLM đối chiếu [KB-BENEFITS-01]: Điểm cảm xúc ${score} (${risk}) -> Đề xuất gói ${chosenAction} chờ HR duyệt gửi qua WF_02.`;
+    let draftBody = `Chào ${dto.employeeName}, dựa trên Chính sách Phúc lợi & Chăm sóc Nhân sự, Phòng Nhân sự gửi tới bạn gói hỗ trợ ${chosenAction} nhằm giúp bạn tái tạo năng lượng và cân bằng công việc.`;
+    let aiSummary = `Trợ Lý UpCareer đối chiếu Chính sách Phúc lợi: Đề xuất gói ${chosenAction} chờ HR phê duyệt trước khi gửi thư hỗ trợ.`;
 
     try {
       const llmRes = await this.jsonModel.invoke([
@@ -1428,7 +1511,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
       status: 'success',
       proposal,
       message:
-        'Local LLM đã soạn nháp gói can thiệp Wellbeing theo Kho tri thức. Vui lòng kiểm tra và bấm "Duyệt & Kích hoạt" trong Hàng đợi Bán tự động!',
+        'Trợ Lý UpCareer đã soạn nháp gói chăm sóc Wellbeing theo quy chế nội bộ. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email" trong Cổng Duyệt Đề Xuất!',
     };
   }
 
@@ -1515,12 +1598,12 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
           },
         });
         if (!exists) {
-          let aiSummary = `Chênh lệch ${item.skill_gap} cấp độ (${item.priority}). Đối chiếu [${item.kb_policy}]: ${item.study_allowance}. Khóa học gợi ý: ${item.recommended_course}.`;
-          let draftBody = `Xin chào ${item.employee_name}, dựa trên khung năng lực kỹ thuật [${item.kb_policy}], Phòng Đào tạo đề xuất khóa học "${item.recommended_course}" giúp nâng kỹ năng ${item.skill_name} từ Cấp ${item.current_level} lên Cấp ${item.required_level}. Quyền lợi áp dụng: ${item.study_allowance}.`;
+          let aiSummary = `Chênh lệch ${item.skill_gap} cấp độ (${item.priority}). Quyền lợi: ${item.study_allowance}. Khóa học gợi ý: ${item.recommended_course}.`;
+          let draftBody = `Xin chào ${item.employee_name}, dựa trên Khung năng lực kỹ thuật, Phòng Đào tạo đề xuất khóa học "${item.recommended_course}" giúp nâng kỹ năng ${item.skill_name} từ Cấp ${item.current_level} lên Cấp ${item.required_level}. Quyền lợi áp dụng: ${item.study_allowance}.`;
           try {
             const llmRes = await this.jsonModel.invoke([
               new SystemMessage(
-                'Bạn là Cố vấn Đào tạo Kỹ thuật L&D (Local LLM + LangChain RAG). Dựa trên Khung năng lực KB-TRAINING-01, hãy giải thích ngắn gọn lý do đề xuất khóa học cho khoảng trống kỹ năng này và soạn lời nhắn khích lệ nhân sự bằng tiếng Việt. Trả về JSON: {"rationale": "...", "draftBody": "..."}',
+                'Bạn là Cố vấn Đào tạo Kỹ thuật L&D của UpCareer. Dựa trên Khung năng lực kỹ sư IT, hãy giải thích ngắn gọn lý do đề xuất khóa học cho khoảng trống kỹ năng này và soạn lời nhắn khích lệ nhân sự bằng tiếng Việt (không nhắc mã file hay tên công nghệ nội bộ). Trả về JSON: {"rationale": "...", "draftBody": "..."}',
               ),
               new HumanMessage(
                 `QUY CHẾ:\n${kb.contextBlock}\n\nNHÂN SỰ: ${item.employee_name} | Kỹ năng: ${item.skill_name} (Hiện tại: Cấp ${item.current_level}, Yêu cầu: Cấp ${item.required_level}) | Khóa học: ${item.recommended_course} | Chế độ: ${item.study_allowance}`,
@@ -1528,7 +1611,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
             ]);
             const parsed = this.extractJsonObject(String(llmRes.content));
             if (parsed.rationale) {
-              aiSummary = `${String(parsed.rationale)} (Đối chiếu [${item.kb_policy}] — ${item.study_allowance})`;
+              aiSummary = `${String(parsed.rationale)} (${item.study_allowance})`;
             }
             if (parsed.draftBody) {
               draftBody = String(parsed.draftBody);
@@ -1592,12 +1675,12 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
     );
 
     let draftSubject = `[UpCareer L&D] Nhắc kế hoạch hoàn thành khóa học / chứng chỉ: ${dto.courseName}`;
-    let draftBody = `Xin chào ${dto.employeeName}, Phòng Đào tạo nhắc bạn lịch hoàn thành "${dto.courseName}" vào hạn ${dto.dueDate}. Theo chính sách [KB-TRAINING-01], công ty tài trợ 100% chi phí thi chứng chỉ liên quan.`;
+    let draftBody = `Xin chào ${dto.employeeName}, Phòng Đào tạo nhắc bạn lịch hoàn thành "${dto.courseName}" vào hạn ${dto.dueDate}. Theo Chính sách Đào tạo & Tài trợ Chứng chỉ, công ty tài trợ 100% chi phí thi chứng chỉ liên quan.`;
 
     try {
       const llmRes = await this.jsonModel.invoke([
         new SystemMessage(
-          `Bạn là Trợ lý Quản trị Đào tạo L&D (Local LLM + LangChain RAG). Hãy soạn bản nháp email nhắc nhở hoàn thành khóa học / gia hạn chứng chỉ bằng tiếng Việt lịch sự, khích lệ, có nêu quyền lợi tài trợ theo quy chế KB-TRAINING-01. Trả về JSON: {"draftSubject": "...", "draftBody": "..."}`,
+          `Bạn là Trợ lý Quản trị Đào tạo L&D của UpCareer. Hãy soạn bản nháp email nhắc nhở hoàn thành khóa học / gia hạn chứng chỉ bằng tiếng Việt lịch sự, khích lệ, có nêu quyền lợi tài trợ 100% theo quy chế đào tạo (không nhắc mã file hay công nghệ nội bộ). Trả về JSON: {"draftSubject": "...", "draftBody": "..."}`,
         ),
         new HumanMessage(
           `QUY CHẾ:\n${kb.contextBlock}\n\nTHÔNG TIN:\n- Nhân viên: ${dto.employeeName} (${dto.employeeEmail})\n- Khóa học / Chứng chỉ: ${dto.courseName}\n- Hạn hoàn thành: ${dto.dueDate}\n- Tiến độ hiện tại: ${dto.progress ?? 80}%`,
@@ -1616,7 +1699,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
         targetEmail: dto.employeeEmail.trim(),
         department: 'Khối Kỹ thuật & Công nghệ',
         title: `Nhắc nhở đào tạo & chứng chỉ "${dto.courseName}" cho ${dto.employeeName}`,
-        aiSummary: `Local LLM đã đối chiếu quy chế [${kb.citations[0]?.sourceCode || 'KB-TRAINING-01'}] và soạn nháp thư nhắc hạn (${dto.dueDate}) chờ HR duyệt gửi qua WF_10.`,
+        aiSummary: `Trợ Lý UpCareer đã đối chiếu Chính sách Đào tạo và soạn nháp thư nhắc hạn (${dto.dueDate}) chờ HR phê duyệt trước khi gửi.`,
         kbCitations: kb.citations as any,
         draftSubject,
         draftBody,
@@ -1637,7 +1720,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
       semiAutomaticMode: true,
       proposal,
       message:
-        'AI đã soạn bản nháp nhắc nhở đào tạo theo quy chế KB-TRAINING-01. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email" ở bảng Duyệt Bán Tự Động!',
+        'Trợ Lý UpCareer đã soạn bản nháp nhắc nhở đào tạo. Vui lòng kiểm tra và bấm "Duyệt & Gửi Email" ở Cổng Duyệt Đề Xuất!',
     };
   }
 
@@ -1670,7 +1753,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
       return {
         status: 'success',
         digest:
-          'Chỉ số gắn kết tuần duy trì tích cực. Đề xuất tiếp tục áp dụng chính sách Hybrid Working và rà soát sớm các đề xuất Wellbeing trong cổng duyệt bán tự động [KB-BENEFITS-01].',
+          'Chỉ số gắn kết tuần duy trì tích cực. Đề xuất tiếp tục áp dụng chính sách Hybrid Working và rà soát sớm các đề xuất Wellbeing trong Cổng Duyệt Đề Xuất.',
         model: this.llmModel,
       };
     }
@@ -1778,8 +1861,8 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
       n8nResponse,
       message:
         finalStatus === 'APPROVED_EXECUTED'
-          ? `Đã phê duyệt & kích hoạt tự động hóa n8n gửi tới ${proposal.targetName} (${proposal.targetEmail}) thành công!`
-          : `Đã lưu phê duyệt nhưng n8n trả lỗi kết nối: ${n8nResponse?.error}`,
+          ? `Đã phê duyệt và gửi thông báo tới ${proposal.targetName} (${proposal.targetEmail}) thành công!`
+          : `Đã lưu phê duyệt nhưng hệ thống gửi tự động gặp lỗi kết nối: ${n8nResponse?.error}`,
     };
   }
 
