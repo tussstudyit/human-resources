@@ -7,14 +7,23 @@ cd "$(dirname "$0")/../backend"
 CONTAINER="${DB_CONTAINER:-hr_postgres}"
 BACKUP_DIR="${DB_BACKUP_DIR:-$HOME/hr-db-backups}"
 
-# Chỉ lấy tên database, không in địa chỉ kết nối vì có mật khẩu.
-DB_NAME="$(node --env-file=.env -e '
+# Chỉ lấy cổng và tên database, không in địa chỉ kết nối vì có mật khẩu.
+TARGET="$(node --env-file=.env -e '
 const u = new URL(process.env.DATABASE_URL);
 if (!["localhost", "127.0.0.1"].includes(u.hostname)) {
   console.error("DATABASE_URL không trỏ tới máy này. Hãy sao lưu và migrate bằng tay.");
   process.exit(1);
 }
-process.stdout.write(decodeURIComponent(u.pathname.slice(1)));')"
+process.stdout.write((u.port || "5432") + " " + decodeURIComponent(u.pathname.slice(1)));')"
+DB_PORT="${TARGET%% *}"
+DB_NAME="${TARGET#* }"
+
+# Sao lưu và migrate phải vào cùng một PostgreSQL.
+if ! docker port "$CONTAINER" 5432/tcp | grep ":$DB_PORT\$" > /dev/null; then
+    echo "Container $CONTAINER không phục vụ cổng $DB_PORT trong DATABASE_URL. Chưa thay đổi gì." >&2
+    echo "Hãy đặt DB_CONTAINER là container đúng rồi chạy lại." >&2
+    exit 1
+fi
 
 in_db() { docker exec -e DB_NAME="$DB_NAME" "$CONTAINER" sh -c "$1"; }
 ask() { in_db "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$DB_NAME\" -tAc \"$1\""; }

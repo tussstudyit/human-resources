@@ -45,11 +45,15 @@ do npx prisma migrate resolve --applied "$m"; done
 
 ## Khôi phục bản sao lưu
 
-Dừng backend trước. Lệnh này thay toàn bộ dữ liệu hiện tại bằng dữ liệu lúc sao lưu:
+Khôi phục vào một database mới rồi đổi tên. Không dùng `pg_restore --clean` trên database đang chạy: các bảng mới có khóa ngoại tới bảng cũ nên lệnh đó sẽ báo lỗi. Database hiện tại được giữ lại dưới tên khác.
 
 ```bash
 pm2 stop hr-backend
-docker exec -i hr_postgres sh -c 'pg_restore --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ~/hr-db-backups/TEN_FILE.dump
+docker exec hr_postgres sh -c 'createdb -U "$POSTGRES_USER" hr_restore'
+docker exec -i hr_postgres sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d hr_restore' < ~/hr-db-backups/TEN_FILE.dump
+docker exec hr_postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+  -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO hr_truoc_khoi_phuc" \
+  -c "ALTER DATABASE hr_restore RENAME TO \"$POSTGRES_DB\""'
 ```
 
-`--clean` không xóa các bảng mới thêm sau lúc sao lưu. Hãy quay code về bản cũ trước khi bật lại backend.
+Nếu lệnh đổi tên báo database đang được dùng, hãy đóng pgAdmin hoặc chương trình khác đang nối vào rồi chạy lại. Quay code về bản cũ, build lại, rồi mới bật backend.
