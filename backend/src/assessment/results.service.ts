@@ -213,10 +213,15 @@ export class ResultsService {
     const mail =
       dto.decision === 'NOT_PASSED' && dto.notify
         ? await this.mail(() =>
-            this.evaluations.followup(candidateId, 'TALENT_POOL', {
-              stage: 'TECHNICAL_TEST',
-              decision: 'REJECT',
-            }, { id: attemptId, decision: dto.decision }),
+            this.evaluations.followup(
+              candidateId,
+              'TALENT_POOL',
+              {
+                stage: 'TECHNICAL_TEST',
+                decision: 'REJECT',
+              },
+              { id: attemptId, decision: dto.decision },
+            ),
           )
         : null;
     return { decided: true, mail };
@@ -266,9 +271,14 @@ export class ResultsService {
     if (row.todo !== 'INTERVIEW')
       throw new ConflictException('Ứng viên này không ở bước mời phỏng vấn.');
     await this.evaluations.approveForTest(candidateId, actor);
-    const mail = await this.evaluations.followup(candidateId, 'INTERVIEW', {
-      ...dto,
-    }, { id: attemptId, decision: row.decision });
+    const mail = await this.evaluations.followup(
+      candidateId,
+      'INTERVIEW',
+      {
+        ...dto,
+      },
+      { id: attemptId, decision: row.decision },
+    );
     return { mail };
   }
 

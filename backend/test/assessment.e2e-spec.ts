@@ -19,6 +19,7 @@ import { AttemptService } from '../src/assessment/attempt.service.js';
 import { NoticeService } from '../src/assessment/notice.service.js';
 import { vi } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { EvaluationService } from '../src/recruitment/evaluation.service.js';
 import { RecruitmentService } from '../src/recruitment/recruitment.service.js';
 
 // Needs a throw-away local database, because row locks cannot be faked:
@@ -344,8 +345,14 @@ describe.skipIf(!safe)('taking a test', () => {
     await call('post', '/start', { consent: true }).expect(200);
     await rewind(attempt.id, 31);
     await call('post', '/start', { consent: true }).expect(409);
-    const saved = await db.testAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
-    expect(saved).toMatchObject({ status: 'SUBMITTED', submitReason: 'TIMEOUT', score: 0 });
+    const saved = await db.testAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    expect(saved).toMatchObject({
+      status: 'SUBMITTED',
+      submitReason: 'TIMEOUT',
+      score: 0,
+    });
     expect(saved.submittedAt).toEqual(saved.expiresAt);
   });
 
@@ -1011,9 +1018,94 @@ describe.skipIf(!safe)('taking a test', () => {
 
     it('holds a low score with warnings for review without sending mail', async () => {
       const { id } = await finished(1, false);
-      expect(await row(id)).toMatchObject({ group: 'REVIEW', todo: 'REVIEW', decision: null });
-      await http().post('/recruitment/candidates/' + id + '/reject').set('Authorization', hr).expect(409);
+      expect(await row(id)).toMatchObject({
+        group: 'REVIEW',
+        todo: 'REVIEW',
+        decision: null,
+      });
+      await http()
+        .post('/recruitment/candidates/' + id + '/reject')
+        .set('Authorization', hr)
+        .expect(409);
       expect(sent).toEqual([]);
+    });
+
+    describe('turning down someone who never took the test', () => {
+      const reject = (id: string) =>
+        http()
+          .post(`/recruitment/candidates/${id}/reject`)
+          .set('Authorization', hr);
+      const approveCv = async (id: string) => {
+        const user = await db.user.findUniqueOrThrow({
+          where: { email: 'hr@e2e.test' },
+        });
+        await app.get(EvaluationService).approveForTest(id, user);
+      };
+      const missed = async () => {
+        const person = await apply();
+        await approveCv(person.id);
+        await db.testAttempt.update({
+          where: { id: person.attempt.id },
+          data: {
+            opensAt: new Date(Date.now() - 2 * 1440 * MINUTE),
+            closesAt: new Date(Date.now() - MINUTE),
+          },
+        });
+        return person;
+      };
+
+      it('mails a candidate whose test closed unused, once', async () => {
+        const { id } = await missed();
+        expect(await row(id)).toMatchObject({ state: 'MISSED' });
+        const replies = await Promise.all([reject(id), reject(id)]);
+        expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
+        expect(sent.map((s) => s.path)).toEqual(['/rejection']);
+      });
+
+      it('mails a candidate who waits for the invitation, and never invites after that', async () => {
+        const { id } = await apply();
+        await approveCv(id);
+        await db.testAttempt.deleteMany({ where: { candidateId: id } });
+        await db.candidate.update({
+          where: { id },
+          data: { awaitingTest: true },
+        });
+        await reject(id).expect(201);
+        await attempts.inviteScored();
+        expect(sent.map((s) => s.path)).toEqual(['/rejection']);
+        expect(await db.testAttempt.count({ where: { candidateId: id } })).toBe(
+          0,
+        );
+      });
+
+      it('waits while the test can still be taken or is running', async () => {
+        const { id, attempt, call } = await apply();
+        await approveCv(id);
+        await reject(id).expect(409);
+        await openNow(attempt.id);
+        await reject(id).expect(409);
+        await call('post', '/start', { consent: true }).expect(200);
+        await reject(id).expect(409);
+        expect(sent).toEqual([]);
+      });
+
+      it('goes by the newest test only', async () => {
+        const { id } = await missed();
+        await db.testAttempt.create({
+          data: {
+            candidateId: id,
+            number: 2,
+            opensAt: new Date(),
+            closesAt: new Date(Date.now() + 1440 * MINUTE),
+            durationMinutes: 10,
+            questionCount: 5,
+            skills: ['E2E'],
+            passPercent: 60,
+          },
+        });
+        await reject(id).expect(409);
+        expect(sent).toEqual([]);
+      });
     });
 
     it('needs HR to accept warnings first and records who did', async () => {
@@ -1107,7 +1199,12 @@ describe.skipIf(!safe)('taking a test', () => {
       await cv().expect(401);
       await cv(sign(Role.EMPLOYEE)).expect(401);
       const { cvUrl } = await db.candidate.findUniqueOrThrow({ where: { id } });
-      for (const invalid of ['../' + cvUrl, 'folder\\' + cvUrl, '..', cvUrl + ':stream.pdf']) {
+      for (const invalid of [
+        '../' + cvUrl,
+        'folder\\' + cvUrl,
+        '..',
+        cvUrl + ':stream.pdf',
+      ]) {
         await db.candidate.update({ where: { id }, data: { cvUrl: invalid } });
         await cv(hr).expect(404);
       }

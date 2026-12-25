@@ -43,6 +43,43 @@ export function ensureOpenForAction(data: any, action: string) {
     );
 }
 
+type LatestTest = {
+  id: string;
+  status: string;
+  decision: string | null;
+  closesAt: Date;
+};
+/**
+ * A mail about the outcome must fit the newest test. reviewed is the result
+ * that HR had on screen; the buttons in the candidate's file do not send one.
+ */
+export function ensureTestAllows(
+  action: string,
+  latest: LatestTest | undefined,
+  awaitingTest: boolean,
+  reviewed?: { id: string; decision: string | null },
+  now = new Date(),
+) {
+  if (!latest && !awaitingTest && !reviewed) return;
+  const turnDown = action === 'TALENT_POOL';
+  if (latest?.status !== 'SUBMITTED') {
+    const neverTaken = latest
+      ? latest.status === 'SCHEDULED' && latest.closesAt < now
+      : awaitingTest;
+    if (turnDown && neverTaken && !reviewed) return;
+    throw new ConflictException(
+      'Ứng viên chưa làm Bài thi. Chỉ gửi được thư từ chối khi ứng viên chưa được mời thi hoặc bài thi đã quá hạn.',
+    );
+  }
+  const seen =
+    latest.id === reviewed?.id && latest.decision === reviewed.decision;
+  const notPassed = latest.decision === 'NOT_PASSED';
+  if (turnDown ? notPassed && (seen || !reviewed) : seen && !notPassed) return;
+  throw new ConflictException(
+    'Hãy xem kết quả mới nhất trong mục Bài thi trước khi gửi thư.',
+  );
+}
+
 export async function ensureNoPendingDelivery(
   tx: Prisma.TransactionClient,
   candidateId: string,
