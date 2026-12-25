@@ -29,12 +29,17 @@ const tabs: [QuestionStatus, string][] = [
 export default function QuestionBank({
   jobs,
   changed,
+  initialStatus = 'DRAFT',
+  initialSkill = '',
 }: {
   jobs: JobTestRow[];
   changed: () => void;
+  initialStatus?: QuestionStatus;
+  initialSkill?: string;
 }) {
-  const [status, setStatus] = useState<QuestionStatus>('DRAFT');
-  const [skill, setSkill] = useState('');
+  const [status, setStatus] = useState<QuestionStatus>(initialStatus);
+  const [skill, setSkill] = useState(initialSkill);
+  const [difficulty, setDifficulty] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<QuestionPage>();
@@ -53,6 +58,7 @@ export default function QuestionBank({
             params: {
               status,
               skill: skill || undefined,
+              difficulty: difficulty || undefined,
               q: query.trim() || undefined,
               page,
             },
@@ -74,7 +80,7 @@ export default function QuestionBank({
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [status, skill, query, page, revision]);
+  }, [status, skill, difficulty, query, page, revision]);
   const refresh = () => {
     setEditing('');
     setRevision((n) => n + 1);
@@ -92,7 +98,12 @@ export default function QuestionBank({
       setBusy(false);
     }
   }
-  const skills = [...new Set(data?.counts.map((c) => c.skill))];
+  const skills = [
+    ...new Set([
+      ...(skill ? [skill] : []),
+      ...(data?.counts ?? []).map((c) => c.skill),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
   const total = (key: QuestionStatus) =>
     data?.counts
       .filter((c) => c.status === key)
@@ -159,6 +170,22 @@ export default function QuestionBank({
             <option key={s}>{s}</option>
           ))}
         </select>
+        <select
+          aria-label="Lọc theo độ khó"
+          className={field + ' max-w-40'}
+          value={difficulty}
+          onChange={(e) => {
+            setDifficulty(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Mọi độ khó</option>
+          {Object.entries(levels).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
         <input
           type="search"
           aria-label="Tìm câu hỏi"
@@ -202,6 +229,12 @@ export default function QuestionBank({
       {data && !data.items.length && (
         <p className={card}>Không có câu hỏi nào ở mục này.</p>
       )}
+      {status === 'APPROVED' && (
+        <p className="text-sm text-slate-600">
+          Câu đã dùng từ 10 lần: trên 90% trả lời đúng thì gắn “Quá dễ”, dưới
+          20% thì gắn “Kiểm tra lại đáp án”.
+        </p>
+      )}
       <ul className="space-y-3">
         {data?.items.map((q) => (
           <li key={q.id} className={card}>
@@ -215,6 +248,7 @@ export default function QuestionBank({
             ) : (
               <Row
                 question={q}
+                hint={q.status === 'DRAFT' ? unblocks(jobs, q) : ''}
                 picked={picked.includes(q.id)}
                 pick={(on) =>
                   setPicked((old) =>
@@ -274,13 +308,33 @@ export default function QuestionBank({
   );
 }
 
+/** Which exam this draft brings closer to being usable. */
+function unblocks(jobs: JobTestRow[], q: TestQuestion) {
+  const waiting = jobs.filter((job) =>
+    job.gaps.some((g) => g.skill === q.skill && g.difficulty === q.difficulty),
+  );
+  if (!waiting.length) return '';
+  const first = waiting.find((job) => job.missing === 1) ?? waiting[0];
+  const more = waiting.length > 1 ? ` và ${waiting.length - 1} đề khác` : '';
+  return first.missing === 1
+    ? `Duyệt câu này là đủ câu cho đề “${first.title}”${more}.`
+    : `Đề “${first.title}”${more} đang thiếu câu loại này, còn thiếu tổng cộng ${first.missing} câu.`;
+}
+
+const flags = {
+  TOO_EASY: 'Quá dễ',
+  CHECK_KEY: 'Kiểm tra lại đáp án',
+} as const;
+
 function Row({
   question: q,
+  hint,
   picked,
   pick,
   children,
 }: {
   question: TestQuestion;
+  hint: string;
   picked: boolean;
   pick: (on: boolean) => void;
   children: React.ReactNode;
@@ -322,6 +376,20 @@ function Row({
                 : `chọn ${LETTERS[q.aiAnswer]}.`}
             </p>
           )}
+          {q.explanation && (
+            <p className="whitespace-pre-wrap text-slate-600">
+              {doubtful ? 'Lập luận của AI khi giải lại' : 'Giải thích'}:{' '}
+              {q.explanation}
+            </p>
+          )}
+          {hint && (
+            <p className="rounded-lg bg-rose-50 p-2 text-rose-900">{hint}</p>
+          )}
+          {q.flag && (
+            <p className="rounded-lg bg-amber-50 p-2 font-semibold text-amber-950">
+              {flags[q.flag]}
+            </p>
+          )}
           <p className="text-xs text-slate-600">
             {q.skill} · {levels[q.difficulty]} ·{' '}
             {q.source === 'AI'
@@ -329,6 +397,10 @@ function Row({
               : q.source === 'IMPORT'
                 ? 'Nhập từ tệp'
                 : 'HR soạn'}
+            {q.status !== 'DRAFT' &&
+              (q.used
+                ? ` · Đã dùng ${q.used} lần, ${q.correctRate}% trả lời đúng`
+                : ' · Chưa dùng')}
           </p>
         </div>
       </div>

@@ -14,6 +14,7 @@ import { stage, stages } from './stage';
 import { useAuthStore } from '@/store/useAuthStore';
 import './recruitment.css';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Briefcase,
   Plus,
@@ -53,11 +54,15 @@ import {
 import RecruitmentKanbanBoard from './RecruitmentKanbanBoard';
 import CandidateDetailModal from './CandidateDetailModal';
 import JobManageModal from './JobManageModal';
-import AssessmentAdmin from '@/components/assessment/AssessmentAdmin';
+import ExamAdmin from '@/components/assessment/ExamAdmin';
+import { EXAM_ROOT, goTo, isExamPath } from '@/components/assessment/routes';
 import { useToastStore } from '@/store/useToastStore';
 
 export default function RecruitmentAdminClient() {
-  const [view, setView] = useState<View>('board');
+  // Exams have their own address, the other views do not.
+  const onExams = isExamPath(usePathname());
+  const [chosen, setView] = useState<View>('board');
+  const view: View = onExams ? 'tests' : chosen;
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>('ALL');
   const candidateRequest = useRef(0);
@@ -444,8 +449,25 @@ export default function RecruitmentAdminClient() {
     setPlannedSlot(slot);
     setSelectedCandidate(row);
   };
+  const openById = async (id: string) => {
+    const known = candidates.find((c) => c.id === id);
+    try {
+      const row = known ?? (await getAllCandidates()).find((c) => c.id === id);
+      if (row) openCandidate(row);
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'Không mở được hồ sơ',
+        message: 'Vui lòng thử lại.',
+      });
+    }
+  };
   const navigate = (next: View) => {
-    setView(next);
+    if (next === 'tests') goTo(EXAM_ROOT);
+    else {
+      if (onExams) goTo('/recruitment');
+      setView(next);
+    }
     setMenu(false);
     setPositions(false);
   };
@@ -577,7 +599,13 @@ export default function RecruitmentAdminClient() {
             <div className="uc-breadcrumb">
               Tuyển dụng <ChevronRight size={14} /> {title}
             </div>
-            <h1>{view === 'board' ? 'Hồ sơ ứng tuyển' : title}</h1>
+            <h1>
+              {view === 'board'
+                ? 'Hồ sơ ứng tuyển'
+                : view === 'tests'
+                  ? 'Quản trị bài thi'
+                  : title}
+            </h1>
           </div>
           <div className="uc-actions">
             <span
@@ -591,6 +619,7 @@ export default function RecruitmentAdminClient() {
                   ? 'Hệ thống tự động sẵn sàng'
                   : 'Tạm mất kết nối tự động hóa'}
             </span>
+            {view !== 'tests' && (
             <button
               className="uc-btn"
               onClick={handleExportCsv}
@@ -599,6 +628,7 @@ export default function RecruitmentAdminClient() {
               <Download size={16} />
               Xuất CSV ({visible.length})
             </button>
+            )}
             <button
               className="uc-btn uc-primary"
               onClick={() => {
@@ -652,7 +682,10 @@ export default function RecruitmentAdminClient() {
           </div>
         )}
         {view === 'tests' ? (
-          <AssessmentAdmin />
+          <ExamAdmin
+            openCandidate={(id) => void openById(id)}
+            profileOpen={!!selectedCandidate}
+          />
         ) : (
           <>
         <div className="uc-toolbar">

@@ -27,7 +27,7 @@ export const views = [
   ["score", "Chấm CV", FileSearch],
   ["calendar", "Lịch phỏng vấn", CalendarDays],
   ["mail", "Hộp thư HR", Mail],
-  ["tests", "Bài trắc nghiệm", ListChecks],
+  ["tests", "Bài thi", ListChecks],
   ["report", "Thống kê", ChartNoAxesCombined],
 ] as const;
 export type View = (typeof views)[number][0];

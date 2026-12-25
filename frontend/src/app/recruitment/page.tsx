@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
 import RecruitmentAdminClient from '@/components/recruitment/admin/RecruitmentAdminClient';
@@ -66,5 +66,10 @@ export default function RecruitmentAdminPage() {
     );
   }
 
-  return <RecruitmentAdminClient />;
+  // The exam pages read their filters from the address.
+  return (
+    <Suspense>
+      <RecruitmentAdminClient />
+    </Suspense>
+  );
 }

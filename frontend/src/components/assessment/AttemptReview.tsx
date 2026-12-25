@@ -16,6 +16,9 @@ const names: Record<AttemptChange['action'], string> = {
   WAIVE_CAMERA: 'Miễn camera',
   INVITE: 'Mời thi',
   RETAKE: 'Cho thi lại',
+  ACCEPTED: 'Chấp nhận kết quả',
+  NOT_PASSED: 'Xác nhận không đạt',
+  INVITE_ANYWAY: 'Vẫn mời phỏng vấn',
 };
 
 /** Test results of one candidate, inside their profile. */
@@ -221,8 +224,8 @@ function Result({
               <li key={c.id}>
                 {showTime(c.createdAt)}, {c.actor}: {names[c.action]}
                 {c.detail?.minutes && ` ${c.detail.minutes} phút`}
-                {c.detail?.to && ` tới ${showTime(c.detail.to)}`}. Lý do:{' '}
-                {c.reason}
+                {c.detail?.to && ` tới ${showTime(c.detail.to)}`}.
+                {c.reason && ` Lý do: ${c.reason}`}
               </li>
             ))}
           </ul>
@@ -236,8 +239,13 @@ const mails: Record<TestNotice['kind'], string> = {
   SCHEDULED: 'Xác nhận lịch thi',
   OPENED: 'Bài thi đã mở',
   CLOSING: 'Nhắc trước khi đóng 24 giờ',
+  REMINDER: 'HR nhắc làm bài',
 };
-function mailState({ status, detail, sentAt }: TestNotice) {
+export function mailState({
+  status,
+  detail,
+  sentAt,
+}: Pick<TestNotice, 'status' | 'detail' | 'sentAt'>) {
   switch (status) {
     case 'SENT':
       return 'đã gửi lúc ' + showTime(sentAt!);
@@ -441,14 +449,20 @@ function Photo({ path, label }: { path: string; label: string }) {
 }
 
 /** Every change to a test needs a reason, which stays in its history. */
-function Action({
+export function Action({
   title,
   extra,
+  note,
+  optional = false,
   send,
   done,
 }: {
   title: string;
   extra?: 'minutes' | 'closesAt';
+  /** What the button will do, shown before it is pressed. */
+  note?: string;
+  /** The reason may stay empty. */
+  optional?: boolean;
   send: (body: object) => Promise<unknown>;
   done: () => void;
 }) {
@@ -490,6 +504,7 @@ function Action({
         }
       }}
     >
+      {note && <p>{note}</p>}
       {extra && (
         <label className="block space-y-1">
           <span className="font-medium">
@@ -509,10 +524,12 @@ function Action({
         </label>
       )}
       <label className="block space-y-1">
-        <span className="font-medium">Lý do</span>
+        <span className="font-medium">
+          {optional ? 'Ghi chú (không bắt buộc)' : 'Lý do'}
+        </span>
         <input
           className={field}
-          required
+          required={!optional}
           minLength={5}
           maxLength={500}
           value={why}

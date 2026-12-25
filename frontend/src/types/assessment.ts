@@ -6,6 +6,7 @@ export interface QuestionInput {
   correct: number;
   skill: string;
   difficulty: Difficulty;
+  explanation?: string | null;
 }
 export interface TestQuestion extends QuestionInput {
   id: string;
@@ -14,12 +15,21 @@ export interface TestQuestion extends QuestionInput {
   /** Whether a second AI pass, without the key, chose the same option. */
   aiAgrees: boolean | null;
   aiAnswer: number | null;
+  /** In submitted tests, with the present text. */
+  used: number;
+  correctRate: number | null;
+  flag: 'TOO_EASY' | 'CHECK_KEY' | null;
 }
 export interface QuestionPage {
   items: TestQuestion[];
   total: number;
   pages: number;
-  counts: { skill: string; status: QuestionStatus; count: number }[];
+  counts: {
+    skill: string;
+    status: QuestionStatus;
+    difficulty: Difficulty;
+    count: number;
+  }[];
 }
 export interface Generation {
   status: 'RUNNING' | 'DONE' | 'STOPPED' | 'FAILED';
@@ -34,8 +44,7 @@ export interface Generation {
 export interface ImportReport {
   saved: number;
   rows: ({ row: number; text: string } & (
-    | { question: QuestionInput; error?: undefined }
-    | { error: string }
+    { question: QuestionInput; error?: undefined } | { error: string }
   ))[];
 }
 export interface JobTestConfig {
@@ -44,15 +53,88 @@ export interface JobTestConfig {
   durationMinutes: number;
   openAfterDays: number;
   closeAfterDays: number;
+  /** Share of right answers needed to pass. */
+  passPercent: number;
   skills: string[];
+  /** Null for a test set up before the table of skills existed. */
+  blueprint?: BlueprintRow[] | null;
+}
+export type Stock = Record<Difficulty, number>;
+export type BlueprintRow = { skill: string; required: boolean } & Stock;
+export type JobLevel =
+  'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'LEAD';
+export interface JobAnalysis {
+  method: 'AI' | 'RULES';
+  errorCode: string | null;
+  level: JobLevel;
+  skills: {
+    skill: string;
+    required: boolean;
+    quote: string;
+    foundBy: 'AI' | 'RULES';
+    oneOf?: string[];
+  }[];
+  dropped: { text: string; reason: 'SOFT' | 'NO_EVIDENCE' | 'INSTRUCTION' }[];
+  /** The post was edited after it was read. */
+  outdated: boolean;
 }
 export interface JobTestRow {
   id: string;
   title: string;
   status: 'OPEN' | 'CLOSED';
   suggestedSkills: string[];
-  test: JobTestConfig | null;
+  analysis: JobAnalysis | null;
+  test: (JobTestConfig & { outdated: boolean }) | null;
   approved: number;
+  state: 'NONE' | 'SHORT' | 'READY' | 'ACTIVE';
+  missing: number;
+  gaps: { skill: string; difficulty: Difficulty; count: number }[];
+}
+
+export interface ExamOverview {
+  steps: Record<
+    'applied' | 'invited' | 'submitted' | 'passed' | 'interview',
+    number
+  >;
+  todo: Record<
+    'review' | 'interview' | 'confirm' | 'shortJobs' | 'drafts',
+    number
+  >;
+  tabs: Record<'todo' | 'jobs' | 'questions' | 'results', number>;
+}
+export type ResultGroup =
+  'REVIEW' | 'PASSED' | 'FAILED' | 'UNFINISHED' | 'INTERVIEW';
+export type ResultTodo = 'REVIEW' | 'INTERVIEW' | 'CONFIRM';
+export type Decision = 'ACCEPTED' | 'NOT_PASSED' | 'INVITE_ANYWAY';
+export interface ExamResult {
+  candidateId: string;
+  name: string;
+  email: string;
+  jobId: string;
+  jobTitle: string;
+  cvScore: number | null;
+  attemptId: string | null;
+  number: number | null;
+  state:
+    'AWAITING_CV' | 'WAITING' | 'OPEN' | 'MISSED' | 'IN_PROGRESS' | 'SUBMITTED';
+  opensAt: string | null;
+  closesAt: string | null;
+  submittedAt: string | null;
+  score: number | null;
+  questionCount: number | null;
+  needed: number | null;
+  passPercent: number | null;
+  passed: boolean;
+  monitoring: Attempt['monitoring'];
+  skillScores: { skill: string; correct: number; total: number }[];
+  supportAt: string | null;
+  notice: Pick<TestNotice, 'kind' | 'status' | 'detail' | 'sentAt'> | null;
+  decision: Decision | null;
+  closed: 'REJECTED' | 'TALENT_POOL' | null;
+  interviewAt: string | null;
+  mail: { kind: 'INTERVIEW' | 'RESULT'; status: string } | null;
+  group: ResultGroup;
+  todo: ResultTodo | null;
 }
 
 /** What a candidate may know about their own test. */
@@ -104,7 +186,7 @@ export interface MonitoringEvent {
 /** A mail to the candidate about this test. */
 export interface TestNotice {
   id: string;
-  kind: 'SCHEDULED' | 'OPENED' | 'CLOSING';
+  kind: 'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER';
   status:
     | 'WAITING'
     | 'REQUESTED'
@@ -124,7 +206,8 @@ export interface AttemptChange {
     | 'ADD_TIME'
     | 'WAIVE_CAMERA'
     | 'INVITE'
-    | 'RETAKE';
+    | 'RETAKE'
+    | Decision;
   reason: string;
   detail: { minutes?: number; from?: string; to?: string } | null;
   actor: string;
