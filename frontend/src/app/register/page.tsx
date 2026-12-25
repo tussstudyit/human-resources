@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useAuthStore, Role } from '@/store/useAuthStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { api } from '@/lib/api';
 import {
   Lock,
@@ -31,7 +31,6 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<Role>('EMPLOYEE');
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState<Department[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -57,10 +56,10 @@ export default function RegisterPage() {
         email,
         password,
         fullName,
-        role,
+        role: 'EMPLOYEE',
         departmentId: departmentId || undefined,
       });
-      router.push('/dashboard');
+      router.push('/onboarding');
     } catch {
       // Handled by store
     } finally {
@@ -92,24 +91,27 @@ export default function RegisterPage() {
               </div>
               <div>
                 <span className="font-extrabold text-base text-slate-900 tracking-tight block leading-tight">
-                  <span className="text-red-600">TOP</span>DEV <span className="text-slate-700 font-semibold text-sm">HR Platform</span>
+                  <span className="text-red-600">UP</span>CAREER <span className="text-slate-700 font-semibold text-sm">HR Platform</span>
                 </span>
                 <span className="font-mono text-[9px] text-slate-400 uppercase tracking-wider block">
-                  Enterprise ATS & Recruitment
+                  Hệ Sinh Thái Nhân Sự & Tuyển Dụng
                 </span>
               </div>
             </Link>
 
             <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 mr-1 animate-pulse" />
-              PORTAL_REGISTER
+              NHÂN VIÊN
             </span>
           </div>
 
           <div className="pt-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Đăng ký
+              Đăng ký tài khoản Nhân viên
             </h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Tài khoản Quản trị HR được công ty cấp nội bộ (dùng chung email công ty), không đăng ký công khai tại đây.
+            </p>
           </div>
         </div>
 
@@ -199,44 +201,31 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#171717] mb-1.5">
-                Vai trò (Role)
-              </label>
-              <div className="relative">
-                <Shield className="absolute left-3 top-3 h-4 w-4 text-[#8f8f8f]" aria-hidden="true" />
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as Role)}
-                  className="w-full pl-9 pr-3 py-2.5 bg-white text-[#171717] border border-[#ebebeb] rounded-[8px] text-xs font-medium focus-ring transition cursor-pointer"
-                >
-                  <option value="EMPLOYEE">EMPLOYEE (Nhân viên)</option>
-                  <option value="HR">HR (Nhân sự & Tuyển dụng)</option>
-                  <option value="MANAGER">MANAGER (Quản lý)</option>
-                </select>
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#171717] mb-1.5">
+              Phòng ban
+            </label>
+            <div className="relative">
+              <Building className="absolute left-3.5 top-3 h-4 w-4 text-[#8f8f8f]" aria-hidden="true" />
+              <select
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="w-full pl-10 pr-3 py-2.5 bg-white text-[#171717] border border-[#ebebeb] rounded-[8px] text-xs font-medium focus-ring transition cursor-pointer"
+              >
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#171717] mb-1.5">
-                Phòng ban
-              </label>
-              <div className="relative">
-                <Building className="absolute left-3 top-3 h-4 w-4 text-[#8f8f8f]" aria-hidden="true" />
-                <select
-                  value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2.5 bg-white text-[#171717] border border-[#ebebeb] rounded-[8px] text-xs font-medium focus-ring transition cursor-pointer"
-                >
-                  {departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+          <div className="flex items-start gap-2.5 p-3 rounded-[8px] bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+            <Shield className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Tài khoản tạo mới mặc định có vai trò <strong>Nhân viên (EMPLOYEE)</strong>. Bộ phận HR vui lòng đăng nhập bằng tài khoản công ty đã được cấp.
+            </span>
           </div>
 
           <button
