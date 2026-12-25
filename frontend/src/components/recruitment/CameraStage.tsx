@@ -9,6 +9,11 @@ import {
   type Box,
   type Sample,
 } from './vision';
+import {
+  captureRectangularFrame,
+  getCameraErrorMessage,
+  requestCameraStream,
+} from '@/lib/camera-permission';
 
 export type StageState = {
   stream?: MediaStream;
@@ -55,13 +60,10 @@ export default function CameraStage({
         exit.current('Camera bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.');
     };
     async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) throw Error();
-      media = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'user',
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
+      media = await requestCameraStream({
+        facingMode: 'user',
+        width: 640,
+        height: 480,
       });
       if (stopped) {
         media.getTracks().forEach((t) => t.stop());
@@ -69,6 +71,8 @@ export default function CameraStage({
       }
       media.getTracks().forEach((t) => (t.onended = fail));
       player.srcObject = media;
+      player.setAttribute('playsinline', 'true');
+      player.setAttribute('webkit-playsinline', 'true');
       await player.play();
       blockTelemetry();
       const { FilesetResolver, FaceLandmarker } =
@@ -88,17 +92,12 @@ export default function CameraStage({
       setStream(media);
       setCapture(() => async () => {
         if (!player.videoWidth || player.readyState < 2) return null;
-        const photo = document.createElement('canvas');
-        photo.width = 320;
-        photo.height = Math.round(
-          (320 * player.videoHeight) / player.videoWidth,
-        );
-        photo
-          .getContext('2d')!
-          .drawImage(player, 0, 0, photo.width, photo.height);
-        return new Promise<Blob | null>((done) =>
-          photo.toBlob(done, 'image/jpeg', 0.6),
-        );
+        const shot = await captureRectangularFrame(player, {
+          aspectRatio: 4 / 3,
+          maxWidth: 320,
+          quality: 0.6,
+        });
+        return shot ? shot.blob : null;
       });
       const canvas = document.createElement('canvas');
       canvas.width = 48;
@@ -143,12 +142,7 @@ export default function CameraStage({
       }, 85);
     }
     start().catch((e) => {
-      if (!stopped)
-        exit.current(
-          e?.name === 'NotAllowedError'
-            ? `Hãy cho phép sử dụng camera trong trình duyệt.`
-            : `Không mở được thiết bị hoặc mô hình. Hãy dùng HTTPS hoặc localhost và kiểm tra quyền camera.`,
-        );
+      if (!stopped) exit.current(getCameraErrorMessage(e));
     });
     return () => {
       stopped = true;
@@ -160,20 +154,28 @@ export default function CameraStage({
   }, []);
   return (
     <>
-      <div className={'relative overflow-hidden rounded-xl bg-slate-950'}>
+      <div className="relative aspect-4/3 w-full overflow-hidden rounded-lg bg-slate-950">
         <video
-          className="max-h-80 w-full -scale-x-100"
+          className="h-full w-full object-cover -scale-x-100"
           ref={video}
           muted
           playsInline
           autoPlay
         />
+        {!compact && (
+          <div className="pointer-events-none absolute inset-[8%] border-2 border-emerald-400/75">
+            <span className="absolute -top-0.5 -left-0.5 h-4 w-4 border-t-4 border-l-4 border-emerald-300" />
+            <span className="absolute -top-0.5 -right-0.5 h-4 w-4 border-t-4 border-r-4 border-emerald-300" />
+            <span className="absolute -bottom-0.5 -left-0.5 h-4 w-4 border-b-4 border-l-4 border-emerald-300" />
+            <span className="absolute -bottom-0.5 -right-0.5 h-4 w-4 border-b-4 border-r-4 border-emerald-300" />
+          </div>
+        )}
         <svg
           aria-hidden
           data-testid="face-frame"
           className="pointer-events-none absolute inset-0 size-full -scale-x-100"
           viewBox={`0 0 ${view.width} ${view.height}`}
-          preserveAspectRatio="xMidYMid meet"
+          preserveAspectRatio="xMidYMid slice"
         >
           {boxes.map((box, i) => (
             <rect

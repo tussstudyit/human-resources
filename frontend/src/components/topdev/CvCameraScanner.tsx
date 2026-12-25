@@ -9,12 +9,21 @@ import {
   ImagePlus,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   SwitchCamera,
   Trash2,
   AlertCircle,
 } from 'lucide-react';
 import { getBaseApiUrl } from '@/lib/api/recruitment';
+import {
+  type CameraPermissionState,
+  captureRectangularFrame,
+  getCameraErrorMessage,
+  getCameraPermissionState,
+  requestCameraPermission,
+  requestCameraStream,
+} from '@/lib/camera-permission';
 
 export interface CvCameraScanResult {
   file: File;
@@ -190,6 +199,9 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
     'environment',
   );
+  const [permissionState, setPermissionState] =
+    useState<CameraPermissionState>('prompt');
+  const [requestingPerm, setRequestingPerm] = useState(false);
   const [enhanceText, setEnhanceText] = useState(true);
   const [pages, setPages] = useState<CapturedPage[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -208,42 +220,65 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    void getCameraPermissionState().then((next) => {
+      if (!cancelled && next !== 'prompt') {
+        setPermissionState(next);
+      }
+    });
     return () => {
+      cancelled = true;
       stopCamera();
     };
   }, [stopCamera]);
+
+  const handleRequestPermission = async () => {
+    setError(null);
+    setScanBanner(null);
+    setRequestingPerm(true);
+    try {
+      const res = await requestCameraPermission(facingMode);
+      setPermissionState(res.state);
+      if (res.granted) {
+        setScanBanner(res.message);
+      } else {
+        setError(res.message);
+      }
+    } finally {
+      setRequestingPerm(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.setAttribute('playsinline', 'true');
+    videoEl.setAttribute('webkit-playsinline', 'true');
+    if (videoEl.srcObject !== streamRef.current) {
+      videoEl.srcObject = streamRef.current;
+    }
+    void videoEl.play().catch(() => {});
+  }, [cameraActive]);
 
   const startCamera = useCallback(
     async (mode: 'environment' | 'user' = facingMode) => {
       setError(null);
       stopCamera();
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError(
-          'Trình duyệt không hỗ trợ Camera trực tiếp. Bạn có thể chọn ảnh chụp CV từ thiết bị bên dưới.',
-        );
-        return;
-      }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: mode },
-            width: { ideal: 1600 },
-            height: { ideal: 1200 },
-          },
-          audio: false,
+        const stream = await requestCameraStream({
+          facingMode: mode,
+          width: 1600,
+          height: 1200,
         });
+        setPermissionState('granted');
         streamRef.current = stream;
         setCameraActive(true);
-        requestAnimationFrame(() => {
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            void videoRef.current.play().catch(() => {});
-          }
-        });
-      } catch {
-        setError(
-          'Không thể mở Camera (chưa cấp quyền hoặc thiết bị không có webcam). Hãy chọn ảnh chụp CV từ máy.',
-        );
+      } catch (err) {
+        const nextPerm = await getCameraPermissionState();
+        setPermissionState(nextPerm === 'granted' ? 'denied' : nextPerm);
+        setError(getCameraErrorMessage(err));
       }
     },
     [facingMode, stopCamera],
@@ -260,35 +295,23 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
   const captureFromVideo = async () => {
     if (!videoRef.current || pages.length >= 4) return;
     setError(null);
-    const video = videoRef.current;
-    const width = video.videoWidth || 1280;
-    const height = video.videoHeight || 960;
+    const captured = await captureRectangularFrame(videoRef.current, {
+      aspectRatio: 4 / 3,
+      maxWidth: 1600,
+      quality: 0.9,
+      postProcess: enhanceText ? enhanceDocumentCanvas : undefined,
+    });
+    if (!captured) return;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.drawImage(video, 0, 0, width, height);
-    if (enhanceText) {
-      enhanceDocumentCanvas(ctx, width, height);
-    }
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
-    );
-    if (!blob) return;
-
-    const previewUrl = URL.createObjectURL(blob);
+    const previewUrl = URL.createObjectURL(captured.blob);
     setPages((prev) => [
       ...prev,
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         previewUrl,
-        blob,
-        width,
-        height,
+        blob: captured.blob,
+        width: captured.width,
+        height: captured.height,
       },
     ]);
   };
@@ -456,24 +479,32 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
         </div>
       )}
 
-      {/* Camera Live Preview */}
+      {/* Camera Live Preview — Rectangular 4:3 Capture Frame */}
       {cameraActive && (
-        <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+        <div className="relative mx-auto aspect-4/3 w-full max-w-xl overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
           <video
             ref={videoRef}
             autoPlay
             playsInline
             muted
-            className="max-h-72 w-full object-contain"
+            className="h-full w-full object-cover"
           />
-          {/* A4 alignment frame guide */}
-          <div className="pointer-events-none absolute inset-4 rounded-lg border-2 border-dashed border-emerald-400/80" />
+          {/* Rectangular document frame guide */}
+          <div className="pointer-events-none absolute inset-[7%] border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]">
+            <span className="absolute -top-0.5 -left-0.5 h-5 w-5 border-t-4 border-l-4 border-emerald-300" />
+            <span className="absolute -top-0.5 -right-0.5 h-5 w-5 border-t-4 border-r-4 border-emerald-300" />
+            <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 border-b-4 border-l-4 border-emerald-300" />
+            <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 border-b-4 border-r-4 border-emerald-300" />
+          </div>
+          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold text-white">
+            Đặt trang CV vừa khung hình chữ nhật
+          </div>
           <div className="absolute bottom-2.5 left-1/2 flex -translate-x-1/2 items-center gap-2">
             <button
               type="button"
               onClick={captureFromVideo}
               disabled={disabled || isScanning || pages.length >= 4}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               <Camera className="h-3.5 w-3.5" />
               <span>Chụp trang {pages.length + 1}</span>
@@ -482,14 +513,14 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
               type="button"
               onClick={toggleFacingMode}
               title="Đổi camera trước/sau"
-              className="rounded-full bg-slate-800/85 p-2 text-white hover:bg-slate-700 cursor-pointer"
+              className="rounded-lg bg-slate-800/85 p-2 text-white hover:bg-slate-700 cursor-pointer"
             >
               <SwitchCamera className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={stopCamera}
-              className="rounded-full bg-rose-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+              className="rounded-lg bg-rose-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
             >
               Tắt
             </button>
@@ -500,15 +531,35 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
       {/* Action Buttons Row */}
       <div className="flex flex-wrap items-center gap-2">
         {!cameraActive && (
-          <button
-            type="button"
-            disabled={disabled || isScanning || pages.length >= 4}
-            onClick={() => void startCamera()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            <span>Mở Camera chụp CV</span>
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={disabled || isScanning || pages.length >= 4}
+              onClick={() => void startCamera()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>Mở Camera chụp CV</span>
+            </button>
+
+            {permissionState !== 'granted' && (
+              <button
+                type="button"
+                disabled={disabled || isScanning || requestingPerm}
+                onClick={() => void handleRequestPermission()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>
+                  {requestingPerm
+                    ? 'Đang xin quyền...'
+                    : permissionState === 'denied'
+                      ? 'Cấp lại quyền Camera (Android/iOS)'
+                      : 'Xin quyền Camera (Android/iOS)'}
+                </span>
+              </button>
+            )}
+          </>
         )}
 
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
@@ -548,7 +599,7 @@ export const CvCameraScanner: React.FC<CvCameraScannerProps> = ({
                 <img
                   src={page.previewUrl}
                   alt={`Trang CV ${index + 1}`}
-                  className="h-28 w-full rounded object-cover"
+                  className="aspect-4/3 w-full rounded object-cover"
                 />
                 <span className="absolute left-2 top-2 rounded bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
                   Trang {index + 1}

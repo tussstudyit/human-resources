@@ -15,6 +15,14 @@ import {
   SwitchCamera,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import {
+  type CameraPermissionState,
+  captureRectangularFrame,
+  getCameraErrorMessage,
+  getCameraPermissionState,
+  requestCameraPermission,
+  requestCameraStream,
+} from '@/lib/camera-permission';
 
 export interface ScannedCertificationRecord {
   id: string;
@@ -42,6 +50,9 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
     'environment',
   );
+  const [permissionState, setPermissionState] =
+    useState<CameraPermissionState>('prompt');
+  const [requestingPerm, setRequestingPerm] = useState(false);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -70,44 +81,66 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    void getCameraPermissionState().then((next) => {
+      if (!cancelled && next !== 'prompt') {
+        setPermissionState(next);
+      }
+    });
     return () => {
+      cancelled = true;
       stopCamera();
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [stopCamera, previewUrl]);
 
+  const handleRequestPermission = async () => {
+    setError(null);
+    setNotice(null);
+    setRequestingPerm(true);
+    try {
+      const res = await requestCameraPermission(facingMode);
+      setPermissionState(res.state);
+      if (res.granted) {
+        setNotice(res.message);
+      } else {
+        setError(res.message);
+      }
+    } finally {
+      setRequestingPerm(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.setAttribute('playsinline', 'true');
+    videoEl.setAttribute('webkit-playsinline', 'true');
+    if (videoEl.srcObject !== streamRef.current) {
+      videoEl.srcObject = streamRef.current;
+    }
+    void videoEl.play().catch(() => {});
+  }, [cameraActive]);
+
   const startCamera = useCallback(
     async (mode: 'environment' | 'user' = facingMode) => {
       setError(null);
       stopCamera();
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError(
-          'Trình duyệt không hỗ trợ mở Camera trực tiếp. Bạn có thể chọn ảnh chụp chứng chỉ từ thiết bị.',
-        );
-        return;
-      }
-
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: mode },
-            width: { ideal: 1600 },
-            height: { ideal: 1200 },
-          },
-          audio: false,
+        const stream = await requestCameraStream({
+          facingMode: mode,
+          width: 1600,
+          height: 1200,
         });
+        setPermissionState('granted');
         streamRef.current = stream;
         setCameraActive(true);
-        requestAnimationFrame(() => {
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            void videoRef.current.play().catch(() => {});
-          }
-        });
-      } catch {
-        setError(
-          'Không thể mở Camera (chưa cấp quyền hoặc không tìm thấy thiết bị). Hãy chọn ảnh chụp chứng chỉ từ máy.',
-        );
+      } catch (err) {
+        const nextPerm = await getCameraPermissionState();
+        setPermissionState(nextPerm === 'granted' ? 'denied' : nextPerm);
+        setError(getCameraErrorMessage(err));
       }
     },
     [facingMode, stopCamera],
@@ -132,19 +165,13 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
 
   const captureSnapshot = async () => {
     if (!videoRef.current) return;
-    const video = videoRef.current;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 960;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92),
-    );
-    if (blob) {
-      setPhoto(blob);
+    const captured = await captureRectangularFrame(videoRef.current, {
+      aspectRatio: 4 / 3,
+      maxWidth: 1600,
+      quality: 0.92,
+    });
+    if (captured) {
+      setPhoto(captured.blob);
       stopCamera();
     }
   };
@@ -316,22 +343,30 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
         </div>
       )}
 
-      {/* Camera Live Feed */}
+      {/* Camera Live Feed — Rectangular 4:3 Certificate Frame */}
       {cameraActive && (
-        <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+        <div className="relative mx-auto aspect-4/3 w-full max-w-xl overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
           <video
             ref={videoRef}
             autoPlay
             playsInline
             muted
-            className="max-h-80 w-full object-contain"
+            className="h-full w-full object-cover"
           />
-          <div className="pointer-events-none absolute inset-4 rounded-lg border-2 border-dashed border-amber-400/80" />
+          <div className="pointer-events-none absolute inset-[7%] border-2 border-amber-400/90 shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]">
+            <span className="absolute -top-0.5 -left-0.5 h-5 w-5 border-t-4 border-l-4 border-amber-300" />
+            <span className="absolute -top-0.5 -right-0.5 h-5 w-5 border-t-4 border-r-4 border-amber-300" />
+            <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 border-b-4 border-l-4 border-amber-300" />
+            <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 border-b-4 border-r-4 border-amber-300" />
+          </div>
+          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold text-white">
+            Căn chỉnh chứng chỉ vào khung hình chữ nhật
+          </div>
           <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2">
             <button
               type="button"
               onClick={() => void captureSnapshot()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
             >
               <Camera className="h-4 w-4" />
               <span>Chụp ảnh chứng chỉ</span>
@@ -340,14 +375,14 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
               type="button"
               onClick={toggleFacing}
               title="Đổi camera"
-              className="rounded-full bg-slate-800/85 p-2 text-white hover:bg-slate-700 cursor-pointer"
+              className="rounded-lg bg-slate-800/85 p-2 text-white hover:bg-slate-700 cursor-pointer"
             >
               <SwitchCamera className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={stopCamera}
-              className="rounded-full bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+              className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
             >
               Đóng
             </button>
@@ -366,6 +401,24 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
             <Camera className="h-4 w-4" />
             <span>Mở Camera chụp chứng chỉ</span>
           </button>
+
+          {permissionState !== 'granted' && (
+            <button
+              type="button"
+              disabled={requestingPerm}
+              onClick={() => void handleRequestPermission()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>
+                {requestingPerm
+                  ? 'Đang xin quyền...'
+                  : permissionState === 'denied'
+                    ? 'Cấp lại quyền Camera (Android/iOS)'
+                    : 'Xin quyền Camera (Android/iOS)'}
+              </span>
+            </button>
+          )}
 
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             <ImagePlus className="h-4 w-4 text-indigo-600" />
@@ -389,11 +442,11 @@ export const CertCameraScanner: React.FC<CertCameraScannerProps> = ({
       {previewUrl && (
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="space-y-2.5">
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-1.5">
               <img
                 src={previewUrl}
                 alt="Ảnh chụp chứng chỉ gốc"
-                className="max-h-72 w-full rounded-lg object-contain"
+                className="aspect-4/3 w-full rounded object-cover"
               />
             </div>
 
