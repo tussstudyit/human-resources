@@ -151,23 +151,37 @@ export class ResultsService {
    */
   async overview(now = new Date()) {
     const since = new Date(now.getTime() - WEEK);
-    const reached = (some: Prisma.TestAttemptWhereInput) =>
-      this.prisma.candidate.count({
-        where: { createdAt: { gte: since }, testAttempts: { some } },
-      });
-    const [rows, jobs, drafts, applied, approved, invited, submitted] =
+    const [rows, jobs, drafts, applied, approved, invited, taken] =
       await Promise.all([
         this.results(),
         this.bank.jobs(),
         this.prisma.testQuestion.count({ where: { status: 'DRAFT' } }),
         this.prisma.candidate.count({ where: { createdAt: { gte: since } } }),
         this.prisma.testQuestion.count({ where: { status: 'APPROVED' } }),
-        reached({ notices: { some: { status: 'SENT' } } }),
-        reached({ status: 'SUBMITTED' }),
+        this.prisma.candidate.count({
+          where: {
+            createdAt: { gte: since },
+            testAttempts: { some: { notices: { some: { status: 'SENT' } } } },
+          },
+        }),
+        this.prisma.testAttempt.findMany({
+          where: {
+            status: 'SUBMITTED',
+            candidate: { createdAt: { gte: since } },
+          },
+          select: {
+            candidateId: true,
+            score: true,
+            questionCount: true,
+            passPercent: true,
+          },
+        }),
       ]);
     const todo = (kind: string) => rows.filter((r) => r.todo === kind).length;
     const recent = rows.filter((r) => r.appliedAt >= since);
     const done = recent.filter((r) => r.state === 'SUBMITTED');
+    const people = (list: { candidateId: string }[]) =>
+      new Set(list.map((t) => t.candidateId)).size;
     const counts = {
       review: todo('REVIEW'),
       interview: todo('INTERVIEW'),
@@ -179,8 +193,12 @@ export class ResultsService {
       steps: {
         applied,
         invited,
-        submitted,
-        passed: done.filter((r) => r.passed).length,
+        submitted: people(taken),
+        passed: people(
+          taken.filter(
+            (t) => t.score! >= neededToPass(t.questionCount, t.passPercent),
+          ),
+        ),
         interview: done.filter((r) => r.group === 'INTERVIEW').length,
       },
       todo: counts,

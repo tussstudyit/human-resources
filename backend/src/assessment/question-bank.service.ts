@@ -74,7 +74,6 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list({ status, skill, difficulty, q, page = 1 }: QuestionListDto) {
-    const asOf = new Date();
     const where: Prisma.TestQuestionWhereInput = {
       status,
       difficulty,
@@ -100,8 +99,6 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     ]);
     const usage = await this.usage(items.map((q) => q.id));
     return {
-      /** Approving sends this back, so nobody approves what they did not see. */
-      asOf,
       items: items.map((q) => ({
         ...q,
         skill: canonicalSkill(q.skill),
@@ -198,8 +195,12 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async approve(ids: string[], asOf: Date, actorId: string) {
-    const unique = [...new Set(ids)];
+  async approve(
+    questions: { id: string; updatedAt: string }[],
+    actorId: string,
+  ) {
+    const seen = new Map(questions.map((q) => [q.id, new Date(q.updatedAt)]));
+    const unique = [...seen.keys()];
     // Doubtful AI answers need a look one by one, not a bulk click.
     if (
       unique.length > 1 &&
@@ -217,9 +218,8 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.testQuestion.updateMany({
         where: {
-          id: { in: unique },
           status: { not: 'APPROVED' },
-          updatedAt: { lte: asOf },
+          OR: [...seen].map(([id, updatedAt]) => ({ id, updatedAt })),
         },
         data: {
           status: 'APPROVED',

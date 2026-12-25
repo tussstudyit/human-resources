@@ -10,6 +10,7 @@ export interface QuestionInput {
 }
 export interface TestQuestion extends QuestionInput {
   id: string;
+  updatedAt: string;
   status: QuestionStatus;
   source: 'HR' | 'IMPORT' | 'AI';
   /** Whether a second AI pass, without the key, chose the same option. */
@@ -21,7 +22,6 @@ export interface TestQuestion extends QuestionInput {
   flag: 'TOO_EASY' | 'CHECK_KEY' | null;
 }
 export interface QuestionPage {
-  asOf: string;
   items: TestQuestion[];
   total: number;
   pages: number;

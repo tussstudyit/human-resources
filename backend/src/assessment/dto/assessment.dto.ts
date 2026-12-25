@@ -40,14 +40,18 @@ export class QuestionDto {
   @IsIn(DIFFICULTIES) difficulty: Difficulty;
   @IsOptional() @IsString() @MaxLength(1200) explanation?: string;
 }
+export class SeenQuestionDto {
+  @IsUUID('4') id: string;
+  /** From the list, so nobody approves a version they did not see. */
+  @IsISO8601({ strict: true }) updatedAt: string;
+}
 export class ApproveQuestionsDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(200)
-  @IsUUID('4', { each: true })
-  ids: string[];
-  /** When the list that HR looked at was read. */
-  @IsISO8601({ strict: true }) asOf: string;
+  @ValidateNested({ each: true })
+  @Type(() => SeenQuestionDto)
+  questions: SeenQuestionDto[];
 }
 export class QuestionListDto {
   @IsOptional() @IsIn(['DRAFT', 'APPROVED', 'RETIRED']) status?: string;

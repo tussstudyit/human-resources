@@ -23,6 +23,7 @@ const question = (id: string, extra = {}) => ({
   correct: 1,
   skill: 'React',
   difficulty: 'MEDIUM',
+  updatedAt: '2026-12-25T07:00:00.000Z',
   status: 'DRAFT',
   source: 'AI',
   aiAgrees: true,
@@ -126,7 +127,6 @@ beforeEach(() => {
             : url === '/assessment/generation'
               ? { generation }
               : {
-                  asOf: '2026-12-25T07:00:00.000Z',
                   items: [
                     question('A'),
                     question('B', { aiAgrees: false, aiAnswer: 2 }),
@@ -149,8 +149,7 @@ it('bulk-approves only questions whose answer is not in doubt', async () => {
     screen.getByRole('button', { name: 'Duyệt 1 câu đã chọn' }),
   );
   expect(post).toHaveBeenCalledWith('/assessment/questions/approve', {
-    ids: ['A'],
-    asOf: '2026-12-25T07:00:00.000Z',
+    questions: [{ id: 'A', updatedAt: '2026-12-25T07:00:00.000Z' }],
   });
 });
 

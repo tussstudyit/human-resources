@@ -3,7 +3,13 @@ import { automaticRequiredSkills } from '../recruitment/automatic-rubric.js';
 import { requirementGroups } from '../recruitment/scoring.js';
 import type { Level } from './blueprint.js';
 import { AiError, askJson, type AiCall } from './question-ai.js';
-import { canonicalSkill, findSkills, mentions, skillKey } from './skills.js';
+import {
+  canonicalSkill,
+  findSkills,
+  hasWord,
+  mentions,
+  skillKey,
+} from './skills.js';
 
 export type JobText = {
   title: string;
@@ -242,7 +248,7 @@ export async function analyseJob(
       !post.includes(flat(quote)) ||
       !mentions(quote, name) ||
       // The quote may be cut out of a longer word: "Java" from "JavaScript".
-      !mentions(whole, name)
+      !(mentions(whole, name) || hasWord(whole, name))
     ) {
       dropped.push({ text: name, reason: 'NO_EVIDENCE' });
       continue;
