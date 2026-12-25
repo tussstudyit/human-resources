@@ -11,13 +11,24 @@ export type QuestionInput = {
   explanation?: string | null;
 };
 
-const tidy = (value: unknown) =>
-  String(value ?? '')
-    // Line breaks stay: some questions contain code.
+/** Line breaks and indentation stay: some questions contain code. */
+function tidy(value: unknown) {
+  const lines = String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .trim();
+    // Text copied from a web page is often indented with these.
+    .replace(/\u00a0/g, ' ')
+    .trimEnd()
+    .replace(/^(\s*\n)+/, '')
+    .split('\n');
+  // The first line starts at the margin, the others keep their place to it.
+  const margin = lines[0].search(/\S|$/);
+  return lines
+    .map((line) => line.slice(Math.min(margin, line.search(/\S|$/))).trimEnd())
+    .join('\n');
+}
 export const keyOf = (text: string) =>
   text
     .normalize('NFC')

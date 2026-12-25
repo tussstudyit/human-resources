@@ -91,6 +91,38 @@ describe('question file', () => {
       question: { explanation: 'SELECT đọc bảng.' },
     });
   });
+  it('keeps the indentation of code', async () => {
+    const code =
+      'Đoạn mã sau in gì?\n\ndef f(x):\n    if x:\n        return 1\n    return 2';
+    const cell = (s: string) => `"${s}"`;
+    const [row] = await readQuestionFile(
+      Buffer.from(
+        head +
+          [
+            cell(code.replaceAll('\n', '  \r\n')),
+            cell('  if x:\n      return 1'),
+            cell('if x:\n\treturn 1\n'),
+            cell('if x:\nreturn 1'),
+            'A;Python;Dễ\r\n',
+          ].join(';'),
+      ),
+    );
+    // The second option only differs from the first by a tab for its spaces.
+    expect(row).toMatchObject({ error: 'Có hai lựa chọn giống nhau.' });
+    const cleaned = checkQuestion({
+      ...good,
+      text: '\n' + code.replaceAll('\n', '  \r\n') + '\n',
+      options: ['  if x:\n      return 1', 'if x:\nreturn 1', '      x'],
+      explanation: 'Vì:\n\tthụt lề',
+    });
+    expect(cleaned).toMatchObject({
+      question: {
+        text: code,
+        options: ['if x:\n    return 1', 'if x:\nreturn 1', 'x'],
+        explanation: 'Vì:\n    thụt lề',
+      },
+    });
+  });
   it('refuses other files, missing columns and too many rows', async () => {
     for (const bad of [
       Buffer.from([0xff, 0xd8, 0xff, 0x00]),

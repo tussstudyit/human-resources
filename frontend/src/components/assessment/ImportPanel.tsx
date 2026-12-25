@@ -91,7 +91,10 @@ export default function ImportPanel({ changed }: { changed: () => void }) {
                   (r) =>
                     r.error === undefined && (
                       <li key={r.row}>
-                        <b>Dòng {r.row}.</b> {r.question.text}
+                        <b>Dòng {r.row}.</b>{' '}
+                        <span className="whitespace-pre-wrap">
+                          {r.question.text}
+                        </span>
                         <span className="block text-slate-600">
                           Đáp án {LETTERS[r.question.correct]}:{' '}
                           {r.question.options[r.question.correct]} ·{' '}
