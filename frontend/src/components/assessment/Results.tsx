@@ -335,12 +335,15 @@ function Detail({
                     {s.correct}/{s.total}
                   </span>
                 </span>
-                <progress
-                  aria-label={'Điểm ' + s.skill}
-                  className="block w-full accent-rose-700"
-                  max={s.total}
-                  value={s.correct}
-                />
+                <span
+                  aria-hidden="true"
+                  className="mt-1 block h-2 overflow-hidden rounded-full bg-slate-200"
+                >
+                  <span
+                    className="block h-full bg-rose-700"
+                    style={{ width: `${(100 * s.correct) / s.total}%` }}
+                  />
+                </span>
               </li>
             ))}
           </ul>

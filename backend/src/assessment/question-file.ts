@@ -36,6 +36,7 @@ export async function readQuestionFile(buffer: Buffer): Promise<FileRow[]> {
     correct: find((h) => h.startsWith('dap an')),
     skill: find((h) => h.startsWith('ky nang')),
     difficulty: find((h) => h.startsWith('do kho')),
+    explanation: find((h) => h.startsWith('giai thich')),
     options: [...LETTERS].map((l) =>
       find((h) => h === 'lua chon ' + l.toLowerCase()),
     ),
@@ -65,6 +66,7 @@ export async function readQuestionFile(buffer: Buffer): Promise<FileRow[]> {
       correct: letter.length === 1 ? LETTERS.indexOf(letter) : -1,
       skill: at(columns.skill),
       difficulty: levels[plain(at(columns.difficulty))],
+      explanation: at(columns.explanation),
     });
     if (checked.error !== undefined)
       return result.push({ row, text, error: checked.error });
