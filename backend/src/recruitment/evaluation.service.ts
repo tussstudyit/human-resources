@@ -33,6 +33,7 @@ import { automaticRequiredSkills, RUBRIC_VERSION } from './automatic-rubric.js';
 import {
   ensureNoPendingDelivery,
   ensureOpenForAction,
+  ensureTestAllows,
   reserveSlot,
   scheduleOptions,
 } from './delivery-policy.js';
@@ -705,7 +706,7 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
           testAttempts: {
             orderBy: { number: 'desc' },
             take: 1,
-            select: { id: true, decision: true, status: true },
+            select: { id: true, decision: true, status: true, closesAt: true },
           },
         },
       });
@@ -713,15 +714,13 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException(
           'Evaluate and approve this candidate first',
         );
-      // Recheck under the candidate lock. Legacy HR routes have no reviewed attempt.
-      const latest = candidate.testAttempts?.[0];
-      if (candidate.awaitingTest || ((latest || reviewed) && (
-        !latest || latest.status !== 'SUBMITTED' ||
-        latest.id !== reviewed?.id || latest.decision !== reviewed.decision ||
-        (action === 'INTERVIEW') === (latest.decision === 'NOT_PASSED')
-      ))) {
-        throw new ConflictException('Hãy xem kết quả mới nhất trong mục Bài thi trước khi gửi thư.');
-      }
+      // Checked again here, under the lock of the candidate.
+      ensureTestAllows(
+        action,
+        candidate.testAttempts?.[0],
+        !!candidate.awaitingTest,
+        reviewed,
+      );
       const run = await tx.evaluationRun.findUniqueOrThrow({
         where: { id: candidate.latestEvaluationId },
       });
@@ -763,6 +762,12 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         await reserveSlot(tx, schedule.start, schedule.end);
         options = schedule;
       }
+      // Turned down before the invitation went out: it must not follow.
+      if (candidate.awaitingTest)
+        await tx.candidate.update({
+          where: { id: candidateId },
+          data: { awaitingTest: false },
+        });
       const attemptId = randomUUID();
       // n8n limits these workflows to 180s. Allow another two minutes for callbacks.
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();

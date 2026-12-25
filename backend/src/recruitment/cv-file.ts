@@ -13,10 +13,17 @@ export async function openCv(filename: string) {
     if (!(await lstat(dir)).isDirectory()) throw new Error();
     const before = await lstat(file);
     if (!before.isFile()) throw new Error();
-    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await open(
+      file,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
     try {
       const after = await handle.stat();
-      if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino)
+      if (
+        !after.isFile() ||
+        before.dev !== after.dev ||
+        before.ino !== after.ino
+      )
         throw new Error();
       return handle;
     } catch (err) {

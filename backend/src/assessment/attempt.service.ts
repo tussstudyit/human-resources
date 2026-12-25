@@ -583,7 +583,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       return { changed: true };
     });
     // Let locked() commit an automatic submission before reporting a conflict.
-    if (!result) throw new ConflictException('Bài thi đã nộp. Hãy tạo lượt thi lại nếu cần.');
+    if (!result)
+      throw new ConflictException(
+        'Bài thi đã nộp. Hãy tạo lượt thi lại nếu cần.',
+      );
     return result;
   }
 
