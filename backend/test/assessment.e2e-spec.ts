@@ -1075,6 +1075,21 @@ describe.skipIf(!safe)('taking a test', () => {
       ).toMatchObject([{ kind: 'REMINDER', status: 'WAITING' }]);
     });
 
+    it('streams the stored CV to HR without a file name in the headers', async () => {
+      const { id } = await apply();
+      const cv = (who?: string) => {
+        const get = http().get(`/recruitment/candidates/${id}/cv`);
+        return who ? get.set('Authorization', who) : get;
+      };
+      const file = await cv(hr).buffer().expect(200);
+      expect(file.body.toString()).toBe('%PDF-1.4 test');
+      expect(file.headers['content-type']).toBe('application/pdf');
+      // A name there makes IDM take the file away from the page.
+      expect(file.headers['content-disposition']).toBeUndefined();
+      await cv().expect(401);
+      await cv(sign(Role.EMPLOYEE)).expect(401);
+    });
+
     it('is for HR and managers only', async () => {
       for (const path of ['overview', 'results', 'jobs', 'questions']) {
         const get = () => http().get('/assessment/' + path);

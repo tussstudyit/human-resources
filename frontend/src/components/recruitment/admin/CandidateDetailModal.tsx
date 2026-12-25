@@ -19,7 +19,6 @@ import {
   Mail,
   Phone,
   Briefcase,
-  AlertCircle,
   Archive,
   DollarSign,
   Code2,
@@ -59,7 +58,8 @@ export default function CandidateDetailModal({
 }: CandidateDetailModalProps) {
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfFailed, setPdfFailed] = useState(false);
+  const [savingCv, setSavingCv] = useState(false);
   const [reEvaluating, setReEvaluating] = useState(false);
   const [showSchedule,setShowSchedule]=useState(false);
   const [slot,setSlot]=useState('');
@@ -132,7 +132,8 @@ export default function CandidateDetailModal({
     let createdUrl: string | null = null;
 
     setLoadingPdf(true);
-    setPdfError(null);
+    setPdfFailed(false);
+    setPdfBlobUrl(null);
 
     fetchCandidateCvBlob(candidate.id)
       .then((blob) => {
@@ -140,10 +141,8 @@ export default function CandidateDetailModal({
         createdUrl = URL.createObjectURL(blob);
         setPdfBlobUrl(createdUrl);
       })
-      .catch((err) => {
-        if (!active) return;
-        console.error('Lỗi tải CV PDF:', err);
-        setPdfError('Không thể tải bản xem trước CV. Vui lòng thử lại sau.');
+      .catch(() => {
+        if (active) setPdfFailed(true);
       })
       .finally(() => {
         if (active) setLoadingPdf(false);
@@ -304,14 +303,24 @@ export default function CandidateDetailModal({
     finally{setRejecting(false);}
   };
 
-  const handleDownload = () => {
-    if (!pdfBlobUrl) return;
-    const a = document.createElement('a');
-    a.href = pdfBlobUrl;
-    a.download = `CV_${candidate.name.replace(/\s+/g, '_')}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  // Saved from memory: there is no plain link to the file, only the request
+  // that carries the login.
+  const handleDownload = async () => {
+    setSavingCv(true);
+    try {
+      const url = URL.createObjectURL(await fetchCandidateCvBlob(candidate.id));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `CV_${candidate.name.trim().replace(/[\s\\/:*?"<>|]+/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      showToast({ type: 'error', title: 'Chưa tải được CV', message: 'Vui lòng thử lại.' });
+    } finally {
+      setSavingCv(false);
+    }
   };
 
   const handleCopyMeetUrl = (url: string) => {
@@ -425,13 +434,14 @@ export default function CandidateDetailModal({
               <span>{isPending ? 'Đang chấm...' : 'Chấm lại AI'}</span>
             </button>
 
-            {pdfBlobUrl && (
+            {candidate.cvUrl && (
               <button
-                onClick={handleDownload}
+                onClick={() => void handleDownload()}
+                disabled={savingCv}
                 className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-[6px] bg-white hover:bg-[#fafafa] text-[#171717] border border-[#ebebeb] text-xs font-medium transition-colors shadow-[0px_1px_1px_rgba(0,0,0,0.04)] cursor-pointer focus-ring"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Tải CV</span>
+                <span>{savingCv ? 'Đang tải…' : 'Tải CV'}</span>
               </button>
             )}
 
@@ -479,11 +489,10 @@ export default function CandidateDetailModal({
                 </div>
               )}
 
-              {pdfError && !loadingPdf && (
-                <div className="text-center p-6 max-w-sm">
-                  <AlertCircle className="w-6 h-6 text-[#ee0000] mx-auto mb-2" />
-                  <p className="text-xs text-[#ee0000] mb-3">{pdfError}</p>
-                </div>
+              {pdfFailed && !loadingPdf && (
+                <p className="p-6 max-w-sm text-center text-sm text-slate-600">
+                  Chưa mở được bản xem trước. Bấm “Tải CV” ở phía trên để xem trên máy.
+                </p>
               )}
 
               {pdfBlobUrl && !loadingPdf && (

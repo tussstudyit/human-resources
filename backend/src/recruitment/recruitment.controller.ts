@@ -343,11 +343,12 @@ export class RecruitmentController {
   @UseGuards(HrOrApiKeyGuard)
   @Get('candidates/:id/cv')
   async getCandidateCv(@Param('id') id: string, @Res() res: Response) {
-    const { filePath, filename } =
-      await this.recruitmentService.getCandidateCvPath(id);
+    const { filePath } = await this.recruitmentService.getCandidateCvPath(id);
 
+    // No file name in the headers: download managers such as IDM take over
+    // responses that carry one, and the page then gets nothing.
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
 
     const stream = fs.createReadStream(filePath);
     stream.on('error', () => {
