@@ -55,7 +55,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nif (!items.length || items[0].json?.error || !items[0].json?.id) {\n  return [{\n    json: {\n      id: \"65430ac5-7625-4355-9bc9-a569ead3c933\",\n      name: \"AWS Certified Solutions Architect\",\n      issuer: \"Amazon Web Services\",\n      employee_name: \"Đoàn Thanh Huy\",\n      email: \"dang.2006.qt@gmail.com\",\n      days_left: 4,\n      expiry_formatted: \"2026-10-28\",\n      is_expired: false\n    }\n  }];\n}\n\nreturn items.map(({ json: row }) => {\n  const expiry = new Date(row.expirationDate || '2026-10-28');\n  const now = new Date();\n  const daysLeft = Math.ceil((expiry - now) / 86400000);\n  return {\n    json: {\n      ...row,\n      email: row.email || 'dang.2006.qt@gmail.com',\n      employee_name: row.employee_name || 'Đoàn Thanh Huy',\n      days_left: daysLeft,\n      expiry_formatted: expiry.toISOString().split('T')[0],\n      is_expired: daysLeft < 0\n    }\n  };\n});"
+        "jsCode": "const items = $input.all();\nif (!items.length || items[0].json?.error || !items[0].json?.id) {\n  return [{\n    json: {\n      id: \"\",\n      name: \"\",\n      email: \"\"\n    }\n  }];\n}\n\nreturn items.map(({ json: row }) => {\n  const expiry = new Date(row.expirationDate || Date.now());\n  const now = new Date();\n  const daysLeft = Math.ceil((expiry - now) / 86400000);\n  return {\n    json: {\n      ...row,\n      email: row.email || '',\n      employee_name: row.employee_name || 'Nhân sự',\n      days_left: daysLeft,\n      expiry_formatted: expiry.toISOString().split('T')[0],\n      is_expired: daysLeft < 0\n    }\n  };\n});"
       },
       "id": "wf10-node-3",
       "name": "3. Calculate Days Left & Expiry Status",
@@ -182,6 +182,7 @@
             }
           ]
         },
+        "includeOtherFields": true,
         "options": {}
       },
       "id": "wf10-node-7",
@@ -223,6 +224,7 @@
             }
           ]
         },
+        "includeOtherFields": true,
         "options": {}
       },
       "id": "wf10-node-8",
@@ -236,7 +238,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const data = $json;\nconst customSubj = data.approved_subject;\nconst customMsg = data.approved_body;\nconst defaultSubject = `[${data.urgencyLevel === 'CRITICAL_URGENT' ? '🚨 KHẨN CẤP' : '⚠️ NHẮC NHỞ'}] Chứng chỉ ${data.name} sắp hết hạn (còn ${data.days_left} ngày)`;\n\nconst emailHtml = `<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body style=\"font-family: Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);\">\n    <div style=\"background: ${data.colorHex}; padding: 16px 24px; color: #ffffff; font-weight: bold; font-size: 16px;\">\n      ${data.alertBadge}\n    </div>\n    <div style=\"padding: 24px;\">\n      <p style=\"font-size: 15px;\">Xin chào <strong>${data.employee_name}</strong>,</p>\n      <p style=\"font-size: 14px; line-height: 1.6; color: #334155;\">\n        Hệ thống Quản lý Kỹ năng & Đào tạo nhận thấy chứng chỉ chuyên môn của bạn sắp hết hạn hiệu lực:\n      </p>\n      <div style=\"background: #f1f5f9; border-left: 4px solid ${data.colorHex}; padding: 14px 18px; border-radius: 6px; margin: 18px 0; font-size: 14px;\">\n        <p style=\"margin: 4px 0;\"><strong>Chứng chỉ:</strong> ${data.name}</p>\n        <p style=\"margin: 4px 0;\"><strong>Đơn vị cấp:</strong> ${data.issuer || 'Tổ chức chuyên môn'}</p>\n        <p style=\"margin: 4px 0;\"><strong>Ngày hết hạn:</strong> ${data.expiry_formatted} (<strong>còn ${data.days_left} ngày</strong>)</p>\n        <p style=\"margin: 4px 0; color: ${data.colorHex}; font-weight: bold;\"><strong>Hành động:</strong> ${data.actionRequired}</p>\n      </div>\n      <p style=\"font-size: 13px; color: #64748b;\">\n        Mọi chi phí tái cấp chứng chỉ được công ty tài trợ 100% theo chính sách Phát triển Nhân tài năm 2026.\n      </p>\n      <hr style=\"border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;\">\n      <p style=\"font-size: 13px; color: #94a3b8; margin: 0;\">Trân trọng,<br><strong>Phòng Quản lý Kỹ năng & Đào tạo HR Tech</strong></p>\n    </div>\n  </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    ...data,\n    email_subject: customSubj || defaultSubject,\n    email_html: customMsg ? `<div style=\"font-family:Arial,sans-serif;padding:24px;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;\">${customMsg.replace(/\\n/g, \"<br/>\")}<hr style=\"margin:20px 0;border:0;border-top:1px solid #e2e8f0;\"/><small style=\"color:#64748b;\">Đã kiểm duyệt bán tự động bởi: ${data.approved_by || \"Phòng Nhân sự UpCareer\"}</small></div>` : emailHtml,\n    slack_payload: {\n      channel: \"#hr-certifications-alert\",\n      text: `*${data.alertBadge}*\nNhân sự: *${data.employee_name}*\nChứng chỉ: *${data.name}*\nThời hạn còn: *${data.days_left} ngày* (Hết hạn: ${data.expiry_formatted})\n${data.actionRequired}`\n    },\n    audit_log: {\n      certId: data.id,\n      certName: data.name,\n      employee: data.employee_name,\n      urgency: data.urgencyLevel,\n      loggedAt: new Date().toISOString()\n    }\n  }\n}];"
+        "jsCode": "const data = $json;\nconst customSubj = data.approved_subject;\nconst customMsg = data.approved_body;\nconst defaultSubject = `[${data.urgencyLevel === 'CRITICAL_URGENT' ? '🚨 KHẨN CẤP' : '⚠️ NHẮC NHỞ'}] Chứng chỉ ${data.name} sắp hết hạn (còn ${data.days_left} ngày)`;\n\nconst emailHtml = `<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body style=\"font-family: Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);\">\n    <div style=\"background: ${data.colorHex}; padding: 16px 24px; color: #ffffff; font-weight: bold; font-size: 16px;\">\n      ${data.alertBadge}\n    </div>\n    <div style=\"padding: 24px;\">\n      <p style=\"font-size: 15px;\">Xin chào <strong>${data.employee_name}</strong>,</p>\n      <p style=\"font-size: 14px; line-height: 1.6; color: #334155;\">\n        Hệ thống Quản lý Kỹ năng & Đào tạo nhận thấy chứng chỉ chuyên môn của bạn sắp hết hạn hiệu lực:\n      </p>\n      <div style=\"background: #f1f5f9; border-left: 4px solid ${data.colorHex}; padding: 14px 18px; border-radius: 6px; margin: 18px 0; font-size: 14px;\">\n        <p style=\"margin: 4px 0;\"><strong>Chứng chỉ:</strong> ${data.name}</p>\n        <p style=\"margin: 4px 0;\"><strong>Đơn vị cấp:</strong> ${data.issuer || 'Tổ chức chuyên môn'}</p>\n        <p style=\"margin: 4px 0;\"><strong>Ngày hết hạn:</strong> ${data.expiry_formatted} (<strong>còn ${data.days_left} ngày</strong>)</p>\n        <p style=\"margin: 4px 0; color: ${data.colorHex}; font-weight: bold;\"><strong>Hành động:</strong> ${data.actionRequired}</p>\n      </div>\n      <p style=\"font-size: 13px; color: #64748b;\">\n        Mọi chi phí tái cấp chứng chỉ được công ty tài trợ 100% theo chính sách Phát triển Nhân tài năm 2026.\n      </p>\n      <hr style=\"border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;\">\n      <p style=\"font-size: 13px; color: #94a3b8; margin: 0;\">Trân trọng,<br><strong>Phòng Quản lý Kỹ năng & Đào tạo HR Tech</strong></p>\n    </div>\n  </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    ...data,\n    email_subject: customSubj || defaultSubject,\n    email_html: customMsg ? `<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#1e293b;\"><div style=\"background:#0f172a;padding:18px 24px;color:#ffffff;\"><div style=\"font-size:16px;font-weight:bold;\">UpCareer · Phòng Nhân sự & Đào tạo</div><div style=\"font-size:12px;color:#cbd5e1;margin-top:4px;\">Thông báo kế hoạch đào tạo & gia hạn chứng chỉ</div></div><div style=\"padding:24px;font-size:14px;line-height:1.65;\">${customMsg.replace(/\\n/g, \"<br/>\")}<hr style=\"margin:20px 0 12px;border:0;border-top:1px solid #e2e8f0;\"/><div style=\"font-size:12px;color:#64748b;\">Phòng Nhân sự & Đào tạo UpCareer · upcareercvresources@gmail.com</div></div></div>` : emailHtml,\n    slack_payload: {\n      channel: \"#hr-certifications-alert\",\n      text: `*${data.alertBadge}*\nNhân sự: *${data.employee_name}*\nChứng chỉ: *${data.name}*\nThời hạn còn: *${data.days_left} ngày* (Hết hạn: ${data.expiry_formatted})\n${data.actionRequired}`\n    },\n    audit_log: {\n      certId: data.id,\n      certName: data.name,\n      employee: data.employee_name,\n      urgency: data.urgencyLevel,\n      loggedAt: new Date().toISOString()\n    }\n  }\n}];"
       },
       "id": "wf10-node-9",
       "name": "9. Consolidate Alert Stream",
@@ -249,11 +251,13 @@
     },
     {
       "parameters": {
-        "fromEmail": "upcareercvresources@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.email }}",
         "subject": "={{ $json.email_subject }}",
         "html": "={{ $json.email_html }}",
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "id": "wf10-node-10",
       "name": "10. Send Expiration Warning Email",
@@ -333,7 +337,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst employee_name = raw.employeeName || 'Nhân sự';\nconst email = raw.employeeEmail || '';\nconst name = raw.courseName || 'Khóa đào tạo chuyên môn';\nconst dueDateStr = raw.dueDate || '30/12/2026';\n\nlet expiry = new Date();\nif (dueDateStr.includes('/')) {\n  const parts = dueDateStr.split('/');\n  if (parts.length === 3) {\n    expiry = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);\n  }\n} else {\n  expiry = new Date(dueDateStr);\n}\nif (isNaN(expiry.getTime())) {\n  expiry = new Date(Date.now() + 7 * 86400000);\n}\n\nconst now = new Date();\nconst daysLeft = Math.ceil((expiry - now) / 86400000);\n\nreturn [{\n  json: {\n    id: 'reminder-' + Date.now(),\n    name,\n    issuer: 'Hệ Thống Đào Tạo Doanh Nghiệp (L&D UpCareer)',\n    employee_name,\n    email,\n    days_left: daysLeft,\n    expiry_formatted: expiry.toISOString().split('T')[0],\n    is_expired: daysLeft < 0,\n    approved_subject: raw.emailSubject || '',\n    approved_body: raw.customMessage || '',\n    approved_by: raw.approvedBy || 'HR L&D'\n  }\n}];"
+        "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst employee_name = raw.employeeName || 'Nhân sự';\nconst email = raw.employeeEmail || '';\nconst name = raw.courseName || 'Khóa đào tạo chuyên môn';\nconst dueDateStr = raw.dueDate || '30/12/2026';\n\nlet expiry = new Date();\nif (dueDateStr.includes('/')) {\n  const parts = dueDateStr.split('/').map((p) => p.trim());\n  if (parts.length === 3) {\n    const dd = parts[0].padStart(2, '0');\n    const mm = parts[1].padStart(2, '0');\n    expiry = new Date(`${parts[2]}-${mm}-${dd}`);\n  }\n} else {\n  expiry = new Date(dueDateStr);\n}\nif (isNaN(expiry.getTime())) {\n  expiry = new Date(Date.now() + 7 * 86400000);\n}\n\nconst now = new Date();\nconst daysLeft = Math.ceil((expiry - now) / 86400000);\n\nreturn [{\n  json: {\n    id: 'reminder-' + Date.now(),\n    name,\n    issuer: 'Hệ Thống Đào Tạo Doanh Nghiệp (L&D UpCareer)',\n    employee_name,\n    email,\n    days_left: daysLeft,\n    expiry_formatted: expiry.toISOString().split('T')[0],\n    is_expired: daysLeft < 0,\n    approved_subject: raw.emailSubject || '',\n    approved_body: raw.customMessage || '',\n    approved_by: raw.approvedBy || 'HR L&D'\n  }\n}];"
       },
       "id": "9a723826-1291-4f01-982f-216c5cb982dc",
       "name": "Parse Reminder Form Payload",
@@ -508,17 +512,6 @@
         [
           {
             "node": "4. Check Has Expiring Certs?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Respond to Webhook Trigger": {
-      "main": [
-        [
-          {
-            "node": "11. Dispatch HR & Mentor Slack Alert",
             "type": "main",
             "index": 0
           }

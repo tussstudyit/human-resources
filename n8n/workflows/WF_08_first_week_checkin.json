@@ -36,7 +36,7 @@
             {
               "id": "wf08-set-uid",
               "name": "userId",
-              "value": "={{ $json.userId || 'usr-dev-001' }}",
+              "value": "={{ $json.body?.userId || $json.userId || 'usr-dev-001' }}",
               "type": "string"
             },
             {
@@ -54,19 +54,37 @@
             {
               "id": "wf08-set-total",
               "name": "totalTasks",
-              "value": "={{ $json.totalTasks || 10 }}",
+              "value": "={{ $json.body?.totalTasks !== undefined ? $json.body.totalTasks : ($json.totalTasks || 10) }}",
               "type": "number"
             },
             {
               "id": "wf08-set-completed",
               "name": "completedTasks",
-              "value": "={{ $json.completedTasks !== undefined ? $json.completedTasks : 3 }}",
+              "value": "={{ $json.body?.completedTasks !== undefined ? $json.body.completedTasks : ($json.completedTasks !== undefined ? $json.completedTasks : 3) }}",
               "type": "number"
             },
             {
               "id": "wf08-set-mentor",
               "name": "mentorEmail",
-              "value": "={{ $json.body?.mentorEmail || $json.mentorEmail || $json.body?.employeeEmail || $json.employeeEmail || $json.email }}",
+              "value": "={{ $json.body?.mentorEmail || $json.mentorEmail || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-subj",
+              "name": "approvedSubject",
+              "value": "={{ $json.body?.emailSubject || $json.emailSubject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-msg",
+              "name": "approvedBody",
+              "value": "={{ $json.body?.customMessage || $json.customMessage || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "wf08-set-approver",
+              "name": "approvedBy",
+              "value": "={{ $json.body?.approvedBy || $json.approvedBy || 'Phòng Nhân sự UpCareer' }}",
               "type": "string"
             }
           ]
@@ -265,12 +283,14 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.mentorEmail || $json.email || $('7. Prepare Reminder Message').first().json.mentorEmail || $('7. Prepare Reminder Message').first().json.email }}",
-        "subject": "={{ $json.emailSubject || $('7. Prepare Reminder Message').first().json.emailSubject || '[Onboarding Check-in] Cảnh báo tiến độ tuần đầu' }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.email || $('7. Prepare Reminder Message').first().json.email || $json.mentorEmail || $('7. Prepare Reminder Message').first().json.mentorEmail }}",
+        "subject": "={{ $('7. Prepare Reminder Message').first().json.approvedSubject || $json.emailSubject || $('7. Prepare Reminder Message').first().json.emailSubject || '[UpCareer] Cập nhật tiến độ hội nhập tuần đầu' }}",
         "emailFormat": "html",
-        "html": "=Xin chào Buddy / HR Mentor,<br><br>Hệ thống gửi thông báo rà soát tiến độ tuần đầu tiên:<br><b>Nhân sự:</b> {{ $('7. Prepare Reminder Message').first().json.fullName }} ({{ $('7. Prepare Reminder Message').first().json.email }})<br><b>Tiến độ:</b> {{ $('7. Prepare Reminder Message').first().json.progressPercent }}% ({{ $('7. Prepare Reminder Message').first().json.completedTasks }}/{{ $('7. Prepare Reminder Message').first().json.totalTasks }} việc hoàn thành)<br><b>Trạng thái:</b> {{ $('7. Prepare Reminder Message').first().json.checkinStatus }}<br><br>Vui lòng hỗ trợ nhân sự hoàn tất các nhiệm vụ hội nhập kịp thời.<br><br>Trân trọng,<br>Hệ thống Quản trị Onboarding",
-        "options": {}
+        "html": "={{ '<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#1e293b;\"><div style=\"background:#0f172a;padding:18px 24px;color:#ffffff;\"><div style=\"font-size:16px;font-weight:bold;\">UpCareer · Phòng Nhân sự</div><div style=\"font-size:12px;color:#cbd5e1;margin-top:4px;\">Đồng hành hội nhập nhân sự mới</div></div><div style=\"padding:24px;font-size:14px;line-height:1.65;\">' + ($('7. Prepare Reminder Message').first().json.approvedBody ? $('7. Prepare Reminder Message').first().json.approvedBody.replace(/\\n/g, '<br/>') : 'Chào <b>' + $('7. Prepare Reminder Message').first().json.fullName + '</b>,<br/><br/>Phòng Nhân sự UpCareer ghi nhận tiến độ hội nhập của bạn hiện đạt <b>' + $('7. Prepare Reminder Message').first().json.progressPercent + '%</b> (' + $('7. Prepare Reminder Message').first().json.completedTasks + '/' + $('7. Prepare Reminder Message').first().json.totalTasks + ' nhiệm vụ). Nếu cần hỗ trợ thêm, bạn vui lòng phản hồi trực tiếp email này hoặc trao đổi cùng HR Mentor.<br/><br/>Trân trọng,<br/>Phòng Nhân sự UpCareer') + '<hr style=\"border:0;border-top:1px solid #e2e8f0;margin:20px 0 12px;\"/><div style=\"font-size:12px;color:#64748b;\">Phòng Nhân sự UpCareer · upcareercvresources@gmail.com</div></div></div>' }}",
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
@@ -362,6 +382,7 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "first-week-checkin",
+        "responseMode": "responseNode",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -373,6 +394,56 @@
       "name": "1b. Webhook Trigger",
       "id": "wf08-webhook-trigger",
       "webhookId": "first-week-checkin"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'success', message: 'WF_08 First Week Check-in dispatched successfully', checkinStatus: $json.checkinStatus || 'PROCESSED', progressPercent: $json.progressPercent ?? null, timestamp: new Date().toISOString() }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        200
+      ],
+      "name": "12. Respond to Webhook",
+      "id": "wf08-respond-webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-approved-body",
+              "leftValue": "={{ $json.approvedBody }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -100,
+        320
+      ],
+      "name": "6b. Check HR Approved Email?",
+      "id": "wf08-check-approved-email"
     }
   ],
   "connections": {
@@ -475,6 +546,46 @@
         [
           {
             "node": "11. Update DB State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Update DB State": {
+      "main": [
+        [
+          {
+            "node": "12. Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Flag Completed": {
+      "main": [
+        [
+          {
+            "node": "6b. Check HR Approved Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6b. Check HR Approved Email?": {
+      "main": [
+        [
+          {
+            "node": "7. Prepare Reminder Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12. Respond to Webhook",
             "type": "main",
             "index": 0
           }

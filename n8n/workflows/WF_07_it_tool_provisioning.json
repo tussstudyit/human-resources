@@ -53,6 +53,30 @@
               "name": "role",
               "value": "={{ $json.body?.role || $json.role || 'EMPLOYEE' }}",
               "type": "string"
+            },
+            {
+              "id": "sanitize-role-title",
+              "name": "roleTitle",
+              "value": "={{ $json.body?.roleTitle || $json.roleTitle || 'Nhân sự mới' }}",
+              "type": "string"
+            },
+            {
+              "id": "sanitize-subject",
+              "name": "emailSubject",
+              "value": "={{ $json.body?.emailSubject || $json.emailSubject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sanitize-custom-msg",
+              "name": "customMessage",
+              "value": "={{ $json.body?.customMessage || $json.customMessage || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sanitize-approved-by",
+              "name": "approvedBy",
+              "value": "={{ $json.body?.approvedBy || $json.approvedBy || 'Phòng Nhân sự UpCareer' }}",
+              "type": "string"
             }
           ]
         },
@@ -142,11 +166,11 @@
           "conditions": [
             {
               "id": "cond-dept-tech",
-              "leftValue": "={{ $json.department }}",
-              "rightValue": "Tech",
+              "leftValue": "={{ String($json.department || '').toLowerCase() }}",
+              "rightValue": "(tech|kỹ thuật|ky thuat|công nghệ|cong nghe|engineering|\\bit\\b|sản phẩm|san pham|\\bai\\b)",
               "operator": {
                 "type": "string",
-                "operation": "equals"
+                "operation": "regex"
               }
             }
           ],
@@ -241,12 +265,14 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.userEmail || $json.personalEmail || $json.email }}",
-        "subject": "=[IT Provisioning] Hoàn tất cấp phát tài khoản - {{$json.empId}}",
+        "subject": "={{ $json.emailSubject || ('[UpCareer] Thông tin tài khoản làm việc — ' + $json.empId) }}",
         "emailFormat": "html",
-        "html": "=Xin chào {{$json.fullName || 'bạn'}},<br><br>Tài khoản công ty của bạn đã sẵn sàng!<br><b>Mã nhân viên:</b> {{$json.empId}}<br><b>Email:</b> {{$json.userEmail}}<br><b>Mật khẩu tạm thời:</b> {{$json.tempPwd}}<br><b>Công cụ cấp phát:</b> {{$json.tools ? $json.tools.join(', ') : 'IT Tools'}}.<br><br>Trân trọng,<br>IT Helpdesk",
-        "options": {}
+        "html": "={{ '<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#1e293b;\"><div style=\"background:#0f172a;padding:18px 24px;color:#ffffff;\"><div style=\"font-size:16px;font-weight:bold;\">UpCareer · Phòng Nhân sự & CNTT</div><div style=\"font-size:12px;color:#cbd5e1;margin-top:4px;\">Cấp phát tài khoản làm việc nội bộ</div></div><div style=\"padding:24px;font-size:14px;line-height:1.65;\">' + ($json.customMessage ? '<p style=\"margin:0 0 16px;\">' + $json.customMessage.replace(/\\n/g, '<br/>') + '</p>' : '<p style=\"margin:0 0 16px;\">Chào <b>' + ($json.fullName || 'bạn') + '</b>,<br/><br/>Phòng Nhân sự và CNTT UpCareer đã hoàn tất khởi tạo bộ tài khoản làm việc nội bộ cho bạn.</p>') + '<div style=\"background:#f8fafc;border-left:4px solid #4f46e5;padding:14px 16px;border-radius:6px;margin:16px 0;font-size:13.5px;\"><b>Mã nhân viên:</b> ' + $json.empId + '<br/><b>Vị trí:</b> ' + ($json.roleTitle || $json.role) + '<br/><b>Email làm việc:</b> ' + $json.userEmail + '<br/><b>Mật khẩu tạm thời:</b> ' + $json.tempPwd + '<br/><b>Công cụ được cấp:</b> ' + ($json.tools ? $json.tools.join(', ') : 'Google Workspace, Slack') + '</div><hr style=\"border:0;border-top:1px solid #e2e8f0;margin:20px 0 12px;\"/><div style=\"font-size:12px;color:#64748b;\">Phòng Nhân sự UpCareer · upcareercvresources@gmail.com</div></div></div>' }}",
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
