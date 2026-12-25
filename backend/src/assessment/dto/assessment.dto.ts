@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
   Max,
   MaxLength,
   Min,
@@ -118,4 +119,14 @@ export class SupportDto {
   @MinLength(5)
   @MaxLength(500)
   note: string;
+}
+
+export class NoticeClaimDto {
+  @IsString()
+  @Length(10, 100)
+  token!: string;
+}
+export class NoticeResultDto extends NoticeClaimDto {
+  @IsIn(['SENT', 'FAILED', 'UNKNOWN'])
+  status!: 'SENT' | 'FAILED' | 'UNKNOWN';
 }

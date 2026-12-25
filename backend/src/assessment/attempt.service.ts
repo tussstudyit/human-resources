@@ -21,16 +21,19 @@ import {
   SILENCE_MS,
 } from './monitoring.js';
 import { drawPaper, scoreOf, testWindow, type PaperQuestion } from './paper.js';
-import { photoFile, savePhoto } from './photo-files.js';
+import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const MINUTE = 60_000;
+/** Photos are kept this long after a test, then deleted. */
+export const PHOTO_DAYS = 30;
 
 @Injectable()
 export class AttemptService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('TestAttempts');
   private timer?: NodeJS.Timeout;
+  private cleaner?: NodeJS.Timeout;
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
@@ -41,9 +44,45 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       );
     }, 15_000);
     this.timer.unref();
+    const clean = () =>
+      this.removeOldPhotos().catch(() =>
+        this.logger.error('Could not remove old test photos'),
+      );
+    this.cleaner = setInterval(clean, 60 * MINUTE);
+    this.cleaner.unref();
+    void clean();
   }
   onModuleDestroy() {
     clearInterval(this.timer);
+    clearInterval(this.cleaner);
+  }
+
+  async removeOldPhotos(now = new Date()) {
+    const old = await this.prisma.testAttempt.findMany({
+      where: {
+        status: 'SUBMITTED',
+        submittedAt: {
+          lt: new Date(now.getTime() - PHOTO_DAYS * 1440 * MINUTE),
+        },
+        photos: { some: {} },
+      },
+      select: { id: true },
+      take: 200,
+    });
+    for (const { id } of old)
+      try {
+        // Files first: if this stops halfway, the next run finds the rows again.
+        await removePhotos(id);
+        await this.prisma.$transaction([
+          this.prisma.testPhoto.deleteMany({ where: { attemptId: id } }),
+          this.prisma.testAttempt.update({
+            where: { id },
+            data: { photosRemovedAt: now },
+          }),
+        ]);
+      } catch {
+        this.logger.error('Test photo cleanup pending: ' + id);
+      }
   }
 
   async submitExpired() {
@@ -311,6 +350,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         changes: { orderBy: { createdAt: 'desc' } },
         events: { orderBy: { at: 'asc' }, omit: { clientId: true } },
         photos: { orderBy: { at: 'asc' } },
+        notices: {
+          orderBy: { createdAt: 'asc' },
+          omit: { token: true },
+        },
       },
       omit: { sessionHash: true },
     });
@@ -336,7 +379,8 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
               attempt,
               attempt.events,
               attempt.answers,
-              attempt.photos.length,
+              // Removed on purpose is not the same as never received.
+              attempt.photosRemovedAt ? 1 : attempt.photos.length,
             )
           : null,
         changes: changes.map(({ actorId, ...change }) => ({

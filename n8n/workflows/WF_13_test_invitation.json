@@ -1,0 +1,453 @@
+{
+  "id": "Z8f13TestInvite",
+  "name": "[HR] WF_13 - Online Test Invitation & Verified Delivery",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Receive Test Notice",
+      "id": "40d6eebc2b8187b84cf3b94a",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "test-invitation",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "a9aaf49d-bcae-59bb-ac71-8ec2de24de3b",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FAph8kba5iEDxNvF",
+          "name": "Backend API Key"
+        }
+      }
+    },
+    {
+      "name": "Validate Request",
+      "id": "e415a858177476a2b5a30fce",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {noticeId,token}=$json.body||{};\nconst valid=typeof noticeId==='string'&&/^[0-9a-f-]{36}$/i.test(noticeId)&&typeof token==='string'&&/^[\\w-]{10,100}$/.test(token)&&typeof $json.headers?.['x-api-key']==='string';\nreturn [{json:{noticeId,token,valid}}];"
+      }
+    },
+    {
+      "name": "Request Valid?",
+      "id": "f8309798905ebe1260f0600a",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Reject Request",
+      "id": "50242ffa85fb57c7678f45d7",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {error:\"INVALID_NOTICE_REQUEST\"} }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Claim Notice",
+      "id": "d6710f1e255334a861868e79",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:3001/assessment/notices/{{ $json.noticeId }}/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $('Receive Test Notice').first().json.headers['x-api-key'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {token:$json.token} }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Notice Claimed?",
+      "id": "26f5171c46d942c1f87e891f",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.claimed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Already Handled",
+      "id": "fcc632081e8071f7a361ff39",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {duplicate:true} }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Accept Notice",
+      "id": "637f3b79741ef1f2ed3b42e1",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {noticeId:$json.noticeId,status:\"ACCEPTED\"} }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "name": "Build Test Email",
+      "id": "14c02be9f498985d321a8a49",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst ctx=$('Claim Notice').first().json;\nif(!/^https?:\\/\\//.test(ctx.trackingUrl)||!/^[^\\s@]+@[^\\s@]+$/.test(ctx.candidateEmail))throw new Error('INVALID_CONTEXT');\n// Vietnam is UTC+7 all year, so no time zone data is needed here.\nconst show=iso=>{const [,y,m,d,t]=/^(\\d+)-(\\d+)-(\\d+)T(\\d+:\\d+)/.exec(new Date(new Date(iso).getTime()+7*3600000).toISOString());return t+' ngày '+d+'/'+m+'/'+y;};\nconst kinds={\n SCHEDULED:['Lịch làm bài thi trắc nghiệm','Cảm ơn Anh/Chị đã nộp hồ sơ. Bước tiếp theo là một bài thi trắc nghiệm làm trực tuyến. Chúng tôi sẽ gửi thư nhắc khi bài thi mở.'],\n OPENED:['Bài thi trắc nghiệm đã mở','Bài thi trắc nghiệm của Anh/Chị đã mở. Anh/Chị có thể vào làm bất cứ lúc nào trước khi bài thi đóng.'],\n CLOSING:['Bài thi trắc nghiệm sắp đóng','Bài thi trắc nghiệm của Anh/Chị sẽ đóng trong vòng 24 giờ tới và chúng tôi chưa nhận được bài làm.'],\n};\nif(!kinds[ctx.kind])throw new Error('INVALID_KIND');\nconst [title,intro]=kinds[ctx.kind];\nconst row=(a,b)=>'<tr><td style=\"padding:4px 16px 4px 0;color:#64748b;\">'+a+'</td><td style=\"padding:4px 0;font-weight:700;\">'+esc(b)+'</td></tr>';\nconst li=s=>'<li style=\"margin:0 0 6px 0;\">'+s+'</li>';\nconst html='<div style=\"font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;color:#1e293b;font-size:14px;line-height:1.6;\">'\n +'<div style=\"background:#0f172a;padding:28px;color:#ffffff;\"><h1 style=\"margin:0;font-size:20px;line-height:1.3;\">'+title+'</h1>'\n +'<p style=\"margin:8px 0 0 0;color:#cbd5e1;\">Vị trí ứng tuyển: <strong>'+esc(ctx.jobTitle)+'</strong></p></div>'\n +'<div style=\"padding:28px;\"><p style=\"margin:0 0 16px 0;\">Kính gửi Anh/Chị <strong>'+esc(ctx.candidateName)+'</strong>,</p>'\n +'<p style=\"margin:0 0 16px 0;\">'+intro+'</p>'\n +'<table role=\"presentation\" style=\"border-collapse:collapse;margin:0 0 16px 0;font-size:14px;\">'\n +row('Mở lúc',show(ctx.opensAt))+row('Đóng lúc',show(ctx.closesAt))+row('Thời gian làm bài',ctx.durationMinutes+' phút')+row('Số câu',ctx.questionCount+' câu')+'</table>'\n +'<p style=\"margin:0 0 8px 0;font-weight:700;\">Cần chuẩn bị</p><ul style=\"margin:0 0 20px 0;padding-left:20px;\">'\n +li('Máy tính dùng Chrome hoặc Edge'+(ctx.cameraRequired?', có camera':'')+' và mạng ổn định.')\n +li('Mỗi người có một lượt. Khi đã bắt đầu, đồng hồ không dừng.')\n +li((ctx.cameraRequired?'Trong lúc thi, hệ thống chụp vài ảnh từ camera và ghi lại việc rời trang thi.':'Trong lúc thi, hệ thống ghi lại việc rời trang thi.')+' Không quay video, không ghi âm.')\n +li('Nếu không có máy tính hoặc camera, hãy gửi yêu cầu hỗ trợ ngay trên trang thi.')+'</ul>'\n +'<p style=\"margin:0 0 20px 0;\"><a href=\"'+esc(ctx.trackingUrl)+'\" style=\"display:inline-block;background:#be123c;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:8px;\">'+(ctx.kind==='SCHEDULED'?'Xem lịch thi':'Vào trang thi')+'</a></p>'\n +'<p style=\"margin:0 0 20px 0;color:#64748b;font-size:13px;\">Liên kết này dành riêng cho Anh/Chị, vui lòng không chuyển cho người khác.</p>'\n +'<p style=\"margin:0;\">Trân trọng,<br><strong>Bộ phận Tuyển dụng UpCareer</strong></p></div></div>';\nconst subject=('[UpCareer] '+title+' | '+ctx.jobTitle).replace(/[\\r\\n]+/g,' ');\nreturn [{json:{ctx,subject,html}}];"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Send Candidate Email",
+      "id": "67a0206eb2e5aba8ec753f6b",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "upcareercvresources@gmail.com",
+        "toEmail": "={{ $json.ctx.candidateEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Inspect SMTP Outcome",
+      "id": "ae23441f0ae67db1675afe92",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const ctx=$('Build Test Email').first().json.ctx;const email=ctx.candidateEmail.toLowerCase();\nconst has=list=>Array.isArray(list)&&list.some(e=>String(e).toLowerCase()===email);\nconst accepted=!$json.error&&has($json.accepted);\nconst refused=has($json.rejected)||/refused|rejected|EAUTH|EENVELOPE|ECONNREFUSED/i.test(JSON.stringify($json.error||''));\nreturn [{json:{noticeId:ctx.noticeId,token:ctx.token,status:accepted?'SENT':refused?'FAILED':'UNKNOWN'}}];"
+      }
+    },
+    {
+      "name": "Prepare Build Failure",
+      "id": "d7c017db0200e760ed8b2f9d",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Nothing was sent yet.\nconst ctx=$('Claim Notice').first().json;return [{json:{noticeId:ctx.noticeId,token:ctx.token,status:'FAILED'}}];"
+      }
+    },
+    {
+      "name": "Record Mail Result",
+      "id": "863c9d5fbf25b9d94017c653",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:3001/assessment/notices/{{ $json.noticeId }}/result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $('Receive Test Notice').first().json.headers['x-api-key'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {token:$json.token,status:$json.status} }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "name": "Claim Rejected or Unavailable",
+      "id": "118fc10df0fab2b46e71f6fd",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {error:\"DELIVERY_CLAIM_REJECTED_OR_UNAVAILABLE\"} }}",
+        "options": {
+          "responseCode": 503
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive Test Notice": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Claim Notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Notice": {
+      "main": [
+        [
+          {
+            "node": "Notice Claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim Rejected or Unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notice Claimed?": {
+      "main": [
+        [
+          {
+            "node": "Accept Notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept Notice": {
+      "main": [
+        [
+          {
+            "node": "Build Test Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Test Email": {
+      "main": [
+        [
+          {
+            "node": "Send Candidate Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Build Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Candidate Email": {
+      "main": [
+        [
+          {
+            "node": "Inspect SMTP Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inspect SMTP Outcome": {
+      "main": [
+        [
+          {
+            "node": "Record Mail Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Build Failure": {
+      "main": [
+        [
+          {
+            "node": "Record Mail Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 180
+  }
+}

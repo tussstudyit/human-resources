@@ -15,6 +15,7 @@
 | **Tuyển dụng ATS** | **WF 04** | `[HR] WF_04 - Hybrid CV Scoring & Local LLM Evidence Verification` | **Bán tự động** | Webhook (`process-cv`) |
 | **Tuyển dụng ATS** | **WF 05** | `[HR] WF_05 - Approved INTERVIEW & Verified Delivery` | **Sau khi HR duyệt** | Webhook (`schedule-interview`) |
 | **Tuyển dụng ATS** | **WF 06** | `[HR] WF_06 - Approved TALENT_POOL & Verified Delivery` | **Sau khi HR duyệt** | Webhook (`rejection-notification`) |
+| **Tuyển dụng ATS** | **WF 13** | `[HR] WF_13 - Online Test Invitation & Verified Delivery` (đang tắt, xem `docs/ONLINE_TEST.md`) | Tự động theo lịch thi | Webhook (`test-invitation`) |
 | **Hội nhập Onboarding** | **WF 07** | `WF_07_it_tool_provisioning` | Tự động theo sự kiện | Webhook (`it-provisioning`) |
 | **Hội nhập Onboarding** | **WF 08** | `WF_08_first_week_checkin` | Tự động định kỳ | Cron (Thứ 6 hàng tuần) |
 | **Hiệu suất 360°** | **WF 09** | `WF_09_360_feedback_reminder` | Tự động định kỳ | Cron (Ngày 25 hàng tháng) |

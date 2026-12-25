@@ -101,6 +101,21 @@ export interface MonitoringEvent {
   durationMs: number | null;
 }
 
+/** A mail to the candidate about this test. */
+export interface TestNotice {
+  id: string;
+  kind: 'SCHEDULED' | 'OPENED' | 'CLOSING';
+  status:
+    | 'WAITING'
+    | 'REQUESTED'
+    | 'PROCESSING'
+    | 'SENT'
+    | 'FAILED'
+    | 'UNKNOWN'
+    | 'CANCELLED';
+  detail: string;
+  sentAt: string | null;
+}
 export interface AttemptChange {
   id: string;
   action:
@@ -146,6 +161,8 @@ export interface Attempt {
   answers: { position: number; choice: number | null; firstAt: string }[];
   events: MonitoringEvent[];
   photos: { id: string; reason: string; at: string }[];
+  photosRemovedAt: string | null;
+  notices: TestNotice[];
   monitoring: {
     level: 'CLEAR' | 'REVIEW' | 'CLOSE_REVIEW';
     reasons: { level: 'REVIEW' | 'CLOSE_REVIEW'; text: string }[];

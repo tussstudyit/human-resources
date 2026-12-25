@@ -9,11 +9,14 @@ import {
   readdirSync,
   rmSync,
 } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { AttemptService } from '../src/assessment/attempt.service.js';
+import { NoticeService } from '../src/assessment/notice.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RecruitmentService } from '../src/recruitment/recruitment.service.js';
 
@@ -576,5 +579,213 @@ describe.skipIf(!safe)('taking a test', () => {
     expect(Date.now() - answer.firstAt.getTime()).toBeGreaterThanOrEqual(
       2 * MINUTE,
     );
+  });
+
+  it('deletes photos 30 days after the test and says so', async () => {
+    const { attempt, call, session, photo, review } = await sitting();
+    await photo(jpeg(), 'START').expect(200);
+    await call('post', '/submit', {}, session).expect(200);
+    const files = join(folder, 'uploads', 'tests', attempt.id);
+    const inDays = (days: number) =>
+      new Date(Date.now() + days * 1440 * MINUTE);
+    await attempts.removeOldPhotos(inDays(29));
+    expect(existsSync(files)).toBe(true);
+    await attempts.removeOldPhotos(inDays(31));
+    expect(existsSync(files)).toBe(false);
+    const after = await review();
+    expect(after.photos).toEqual([]);
+    expect(after.photosRemovedAt).not.toBeNull();
+    // Deleted on purpose: that must not look like a camera that never worked.
+    expect(JSON.stringify(after.monitoring)).not.toContain(
+      'Không nhận được ảnh',
+    );
+    expect(after.score).toBe(0);
+  });
+
+  describe('mails', () => {
+    const API_KEY = 'e2e-n8n-key';
+    let n8n: Server;
+    let status: number;
+    let received: { noticeId: string; token: string; key: unknown }[];
+    let notices: NoticeService;
+    beforeAll(async () => {
+      n8n = createServer((req, res) => {
+        let body = '';
+        req.on('data', (d) => (body += d));
+        req.on('end', () => {
+          received.push({ ...JSON.parse(body), key: req.headers['x-api-key'] });
+          res.writeHead(status).end('{}');
+        });
+      });
+      await new Promise<void>((done) => n8n.listen(0, '127.0.0.1', done));
+      notices = app.get(NoticeService);
+    });
+    afterAll(() => new Promise((done) => n8n.close(done)));
+    beforeEach(() => {
+      status = 202;
+      received = [];
+      process.env.N8N_API_KEY = API_KEY;
+      process.env.FRONTEND_URL = 'https://web.e2e.test/';
+      process.env.N8N_TEST_INVITATION_WEBHOOK = `http://127.0.0.1:${(n8n.address() as AddressInfo).port}/webhook/test-invitation`;
+    });
+    afterEach(() => {
+      delete process.env.N8N_TEST_INVITATION_WEBHOOK;
+    });
+    const minutes = (n: number) => new Date(Date.now() + n * MINUTE);
+    const list = (attemptId: string) =>
+      db.testNotice.findMany({
+        where: { attemptId },
+        orderBy: { createdAt: 'asc' },
+      });
+    const workflow = (path: string, body: object, key = API_KEY) =>
+      http()
+        .post('/assessment/notices/' + path)
+        .set('x-api-key', key)
+        .send(body);
+
+    it('claims once, sends one mail and records the result', async () => {
+      const { id, token: tracking, attempt } = await apply();
+      await Promise.all([notices.sweep(), notices.sweep()]);
+      await notices.sweep();
+      expect(received).toHaveLength(1);
+      const { noticeId, token, key } = received[0];
+      expect(key).toBe(API_KEY);
+      await workflow(noticeId + '/claim', { token }, 'wrong').expect(401);
+      await workflow(noticeId + '/claim', { token: 'not-the-token' }).expect(
+        200,
+        { claimed: false },
+      );
+      await workflow(noticeId + '/result', { token, status: 'SENT' }).expect(
+        409,
+      );
+      const claims = await Promise.all(
+        [1, 2, 3].map(() => workflow(noticeId + '/claim', { token })),
+      );
+      const [won, ...rest] = claims
+        .map((c) => c.body)
+        .sort((a, b) => Number(b.claimed) - Number(a.claimed));
+      expect(rest).toEqual([{ claimed: false }, { claimed: false }]);
+      expect(won).toMatchObject({ kind: 'SCHEDULED', jobTitle: 'E2E' });
+      expect(won).not.toHaveProperty('score');
+      expect(won.trackingUrl).toMatch(
+        new RegExp('^https://web\\.e2e\\.test/theo-doi-ho-so#' + id + '/'),
+      );
+      // The link in the mail opens the same application.
+      await http()
+        .get(`/assessment/candidates/${id}/test`)
+        .set('X-Tracking-Token', won.trackingUrl.split('/').pop())
+        .expect(200);
+      expect(tracking).toBeTruthy();
+      await workflow(noticeId + '/result', { token, status: 'SENT' }).expect(
+        200,
+      );
+      await workflow(noticeId + '/result', { token, status: 'SENT' }).expect(
+        200,
+      );
+      await workflow(noticeId + '/result', { token, status: 'FAILED' }).expect(
+        409,
+      );
+      await notices.sweep();
+      expect(received).toHaveLength(1);
+      expect(await list(attempt!.id)).toMatchObject([
+        { kind: 'SCHEDULED', status: 'SENT' },
+      ]);
+    });
+
+    it('mails when the test opens and a day before it closes, not after the start', async () => {
+      const { attempt } = await apply();
+      const { opensAt, closesAt } = attempt!;
+      const at = (d: Date, n: number) => new Date(d.getTime() + n * MINUTE);
+      const kinds = async () => (await list(attempt!.id)).map((n) => n.kind);
+      await notices.sweep(at(opensAt, 1));
+      expect(await kinds()).toEqual(['OPENED']);
+      await notices.sweep(at(closesAt, -1441));
+      expect(await kinds()).toEqual(['OPENED']);
+      await notices.sweep(at(closesAt, -1439));
+      expect(await kinds()).toEqual(['OPENED', 'CLOSING']);
+      const second = await apply();
+      await db.testAttempt.update({
+        where: { id: second.attempt!.id },
+        data: { status: 'IN_PROGRESS', startedAt: new Date() },
+      });
+      await notices.sweep(at(closesAt, -1439));
+      expect(await list(second.attempt!.id)).toEqual([]);
+    });
+
+    it('stays out of the way when the webhook is not set up', async () => {
+      delete process.env.N8N_TEST_INVITATION_WEBHOOK;
+      const { id, attempt } = await apply();
+      await notices.sweep();
+      expect(received).toHaveLength(0);
+      const shown = await http()
+        .get(`/assessment/candidates/${id}/attempts`)
+        .set('Authorization', hr)
+        .expect(200);
+      expect(shown.body.attempts[0].notices).toMatchObject([
+        { status: 'WAITING', detail: 'NOT_CONFIGURED' },
+      ]);
+      expect(shown.body.attempts[0].notices[0]).not.toHaveProperty('token');
+      process.env.N8N_TEST_INVITATION_WEBHOOK = `http://127.0.0.1:${(n8n.address() as AddressInfo).port}/x`;
+      await notices.sweep();
+      expect(received).toHaveLength(1);
+      expect((await list(attempt!.id))[0].status).toBe('REQUESTED');
+    });
+
+    it('retries later while nobody claimed, with a new token', async () => {
+      status = 404;
+      const { attempt } = await apply();
+      await notices.sweep();
+      expect(await list(attempt!.id)).toMatchObject([
+        { status: 'WAITING', detail: 'WEBHOOK_UNREACHABLE', tries: 1 },
+      ]);
+      await notices.sweep(minutes(1));
+      expect(received).toHaveLength(1);
+      status = 202;
+      await notices.sweep(minutes(3));
+      expect(received).toHaveLength(2);
+      const [old, now] = received;
+      await workflow(old.noticeId + '/claim', { token: old.token }).expect(
+        200,
+        { claimed: false },
+      );
+      const claim = await workflow(now.noticeId + '/claim', {
+        token: now.token,
+      });
+      expect(claim.body.claimed).toBe(true);
+    });
+
+    it('never repeats a mail with an unknown result unless HR asks', async () => {
+      const { attempt } = await apply();
+      await notices.sweep();
+      const { noticeId, token } = received[0];
+      await workflow(noticeId + '/claim', { token }).expect(200);
+      await notices.sweep(minutes(31));
+      await notices.sweep(minutes(60));
+      expect(received).toHaveLength(1);
+      expect((await list(attempt!.id))[0].status).toBe('UNKNOWN');
+      const resend = () =>
+        http().post(`/assessment/notices/${noticeId}/resend`);
+      await resend().expect(401);
+      await resend().set('Authorization', hr).expect(201);
+      await resend().set('Authorization', hr).expect(409);
+      await notices.sweep();
+      expect(received).toHaveLength(2);
+    });
+
+    it('sends nothing to a rejected candidate, even after the request', async () => {
+      const { id, attempt } = await apply();
+      await notices.sweep();
+      await db.candidate.update({
+        where: { id },
+        data: { parsedSkillsJson: { rejection: { status: 'REJECTED' } } },
+      });
+      const { noticeId, token } = received[0];
+      await workflow(noticeId + '/claim', { token }).expect(200, {
+        claimed: false,
+      });
+      expect((await list(attempt!.id))[0].status).toBe('CANCELLED');
+      await notices.sweep();
+      expect(received).toHaveLength(1);
+    });
   });
 });

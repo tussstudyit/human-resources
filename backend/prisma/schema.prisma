@@ -392,14 +392,17 @@ model TestAttempt {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  consentAt  DateTime?
+  consentAt       DateTime?
+  // Set when the photos were deleted after the retention time.
+  photosRemovedAt DateTime?
   // Last heartbeat of the monitoring, not of the answers.
-  lastSeenAt DateTime?
+  lastSeenAt      DateTime?
 
   answers TestAnswer[]
   changes TestAttemptChange[]
   events  TestEvent[]
   photos  TestPhoto[]
+  notices TestNotice[]
 
   @@unique([candidateId, number])
   @@index([status, expiresAt])
@@ -450,6 +453,31 @@ model TestPhoto {
 }
 
 // What HR changed for one candidate, and why.
+/// One mail to a candidate about their test, sent by n8n.
+model TestNotice {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // SCHEDULED, OPENED or CLOSING.
+  kind      String
+  // The opening or closing time the mail is about.
+  forAt     DateTime
+  // WAITING, REQUESTED, PROCESSING, SENT, FAILED, UNKNOWN or CANCELLED.
+  status    String      @default("WAITING")
+  detail    String      @default("")
+  // Only the request that holds it may claim and report.
+  token     String?
+  tries     Int         @default(0)
+  nextAt    DateTime    @default(now())
+  sentAt    DateTime?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([attemptId, kind, forAt])
+  @@index([status, updatedAt])
+  @@map("test_notices")
+}
+
 model TestAttemptChange {
   id        String      @id @default(uuid())
   attemptId String

@@ -25,8 +25,24 @@ Ghi lại: rời trang, thoát toàn màn hình, sao chép, dán, chuột phải
 
 - Không quay video, không ghi âm. Việc nhận diện khuôn mặt chạy trên máy ứng viên; mô hình nằm trong `frontend/public/interview` và phải khớp phiên bản `@mediapipe/tasks-vision`.
 - Ảnh JPEG nhỏ, tối đa 40 ảnh mỗi lượt, nằm ở `backend/uploads/tests/<lượt thi>/`. Không commit thư mục `uploads`.
-- Ảnh không có liên kết công khai; chỉ HR và quản lý xem được. Xóa ứng viên sẽ xóa ảnh.
+- Ảnh không có liên kết công khai; chỉ HR và quản lý xem được. Ảnh tự xóa sau 30 ngày kể từ lúc nộp bài; xóa ứng viên cũng xóa ảnh.
 - Mức "cần xem" chỉ là gợi ý, không phải bằng chứng gian lận. Hệ thống không tự loại ai. Người dùng thạo kỹ thuật có thể giả dữ liệu từ trình duyệt, và camera không thấy điện thoại đặt ngoài khung hình.
+
+## Thư gửi ứng viên
+
+Backend tự chọn thư cần gửi mỗi phút: xác nhận lịch thi, bài thi đã mở, nhắc trước khi đóng 24 giờ. Workflow `n8n/workflows/WF_13_test_invitation.json` gửi thư từ `upcareercvresources@gmail.com`, dùng lại tài khoản SMTP của WF_10. Workflow được lưu ở trạng thái tắt.
+
+Để bật thư:
+
+1. Nhập WF_13 vào n8n, kiểm tra hai credential `Backend API Key` và `SMTP account 2`, rồi bật workflow.
+2. Đặt trong `backend/.env`:
+   - `N8N_TEST_INVITATION_WEBHOOK`: địa chỉ n8n kèm `/webhook/test-invitation`, giống cách đặt `N8N_REJECTION_WEBHOOK`.
+   - `FRONTEND_URL`: địa chỉ trang web mà ứng viên mở, ví dụ `https://cvresources.tech`.
+3. Khởi động lại backend.
+
+Khi chưa cấu hình, ứng viên vẫn nộp CV và thi bình thường, còn HR thấy dòng "chưa cấu hình gửi thư bài thi". Sau khi bật, backend gửi các thư còn phù hợp cho những lượt thi chưa làm. Thư không rõ đã tới hay chưa sẽ không tự gửi lại; HR bấm **Gửi lại** nếu cần.
+
+Kiểm tra workflow mà không gửi thư: `node --test scripts/test_test_invitation_workflow.cjs`.
 
 ## Phần cũ đã gỡ
 

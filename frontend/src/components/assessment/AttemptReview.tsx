@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import type { Attempt, AttemptChange, AttemptList } from '@/types/assessment';
+import type {
+  Attempt,
+  AttemptChange,
+  AttemptList,
+  TestNotice,
+} from '@/types/assessment';
 import { field, LETTERS, primary, reason, secondary, showTime } from './shared';
 
 const names: Record<AttemptChange['action'], string> = {
@@ -132,6 +137,9 @@ function Result({
           <b>Ứng viên cần hỗ trợ</b> ({showTime(a.supportAt)}): {a.supportNote}
         </p>
       )}
+      {a.notices.length > 0 && (
+        <Notices notices={a.notices} changed={changed} />
+      )}
       {latest && a.status !== 'SUBMITTED' && (
         <div className="space-y-2">
           {waiting && !a.missed && Date.parse(a.opensAt) > opened && (
@@ -224,6 +232,80 @@ function Result({
   );
 }
 
+const mails: Record<TestNotice['kind'], string> = {
+  SCHEDULED: 'Xác nhận lịch thi',
+  OPENED: 'Bài thi đã mở',
+  CLOSING: 'Nhắc trước khi đóng 24 giờ',
+};
+function mailState({ status, detail, sentAt }: TestNotice) {
+  switch (status) {
+    case 'SENT':
+      return 'đã gửi lúc ' + showTime(sentAt!);
+    case 'FAILED':
+      return 'gửi không thành công';
+    case 'UNKNOWN':
+      return 'chưa rõ đã tới hay chưa';
+    case 'CANCELLED':
+      return 'không gửi vì không còn phù hợp';
+    case 'WAITING':
+      return detail === 'NOT_CONFIGURED'
+        ? 'chưa gửi, hệ thống chưa cấu hình gửi thư bài thi'
+        : detail
+          ? 'chưa gửi được, đang thử lại'
+          : 'đang chờ gửi';
+    default:
+      return 'đang gửi';
+  }
+}
+function Notices({
+  notices,
+  changed,
+}: {
+  notices: TestNotice[];
+  changed: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function resend(id: string) {
+    setBusy(true);
+    setError('');
+    try {
+      await api.post(`/assessment/notices/${id}/resend`);
+      changed();
+    } catch (e) {
+      setError(reason(e, 'Chưa gửi lại được.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <p className="font-semibold">Thư gửi ứng viên</p>
+      <ul className="space-y-1">
+        {notices.map((n) => (
+          <li key={n.id}>
+            {mails[n.kind]}: {mailState(n)}.{' '}
+            {(n.status === 'FAILED' || n.status === 'UNKNOWN') && (
+              <button
+                className="font-semibold text-rose-700 underline"
+                disabled={busy}
+                onClick={() => resend(n.id)}
+              >
+                Gửi lại
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const signs: Record<string, string> = {
   START: 'Bắt đầu',
   RANDOM: 'Ngẫu nhiên',
@@ -289,6 +371,12 @@ function Monitoring({ attempt: a }: { attempt: Attempt }) {
         </details>
       )}
       {a.photos.length > 0 && <Photos attempt={a} />}
+      {a.photosRemovedAt && (
+        <p className="text-slate-600">
+          Ảnh từ camera đã tự xóa sau 30 ngày, ngày{' '}
+          {showTime(a.photosRemovedAt)}.
+        </p>
+      )}
     </div>
   );
 }

@@ -51,6 +51,23 @@ const attempt: Attempt = {
       durationMs: 20000,
     },
   ],
+  photosRemovedAt: null,
+  notices: [
+    {
+      id: 'n1',
+      kind: 'SCHEDULED',
+      status: 'WAITING',
+      detail: 'NOT_CONFIGURED',
+      sentAt: null,
+    },
+    {
+      id: 'n2',
+      kind: 'OPENED',
+      status: 'UNKNOWN',
+      detail: 'NO_RESULT',
+      sentAt: null,
+    },
+  ],
   photos: [{ id: 'p', reason: 'START', at: '2026-12-26T01:00:01.000Z' }],
   monitoring: {
     level: 'REVIEW',
@@ -109,4 +126,12 @@ it('explains the level and says that signs are not proof', async () => {
   );
   // No picture is fetched before HR opens the list.
   expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it('shows what became of each mail and lets HR repeat an unclear one', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<AttemptReview candidateId="c" />);
+  expect(await screen.findByText(/chưa cấu hình gửi thư/)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Gửi lại' }));
+  expect(post).toHaveBeenCalledWith('/assessment/notices/n2/resend');
 });

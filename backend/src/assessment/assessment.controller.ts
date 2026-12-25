@@ -34,6 +34,7 @@ import {
   QuestionListDto,
   ReasonDto,
 } from './dto/assessment.dto.js';
+import { NoticeService } from './notice.service.js';
 import { QuestionBankService } from './question-bank.service.js';
 
 /** The question bank holds answer keys, so every route here is HR only. */
@@ -44,6 +45,7 @@ export class AssessmentController {
   constructor(
     private readonly bank: QuestionBankService,
     private readonly attempts: AttemptService,
+    private readonly notices: NoticeService,
   ) {}
 
   @Header('Cache-Control', 'private, no-store')
@@ -144,5 +146,9 @@ export class AssessmentController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.attempts.change(id, dto, actorId);
+  }
+  @Post('notices/:id/resend')
+  resend(@Param('id', ParseUUIDPipe) id: string) {
+    return this.notices.resend(id);
   }
 }
