@@ -86,6 +86,21 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('AI drafting', () => {
+  it('tells the model that topics and questions are for IT recruitment', async () => {
+    const { bank } = setup([]);
+    model([[item('Câu hỏi thứ nhất về hook?')]], (o) => letterOf(o, 'hai'));
+    await bank.generate(
+      { skills: ['Testing'], count: 1, difficulty: 'EASY' },
+      'hr',
+    );
+    await finished(bank);
+    const sent = vi.mocked(axios.post).mock.calls.map(([, b]: any) => b);
+    for (const part of ['topics', 'questions'])
+      expect(
+        sent.find((b) => part in b.format.properties).messages[0].content,
+      ).toContain('ngành công nghệ thông tin');
+  });
+
   it('drops bad questions, writes replacements and keeps everything a draft', async () => {
     const { rows, bank } = setup(['Câu cũ đã có sẵn trong ngân hàng?']);
     const seen = model(
