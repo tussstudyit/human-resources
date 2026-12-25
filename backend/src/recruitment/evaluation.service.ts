@@ -10,8 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { openCv } from './cv-file.js';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -216,9 +215,8 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       const snapshot = jobSnapshot(candidate.job),
         sourceHash = hash(JSON.stringify(snapshot));
       const rubric = await this.selectRubric(tx, candidate.job);
-      const bytes = await readFile(
-        join(process.cwd(), 'uploads', 'cv', basename(candidate.cvUrl)),
-      );
+      const cv = await openCv(candidate.cvUrl);
+      const bytes = await cv.readFile().finally(() => cv.close());
       const run = await tx.evaluationRun.create({
         data: {
           candidateId,

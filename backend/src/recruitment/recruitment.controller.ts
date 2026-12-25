@@ -27,7 +27,6 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
-import * as fs from 'fs';
 import { JobStatus, Role } from '@prisma/client';
 import { EvaluationService } from './evaluation.service.js';
 import {
@@ -343,14 +342,16 @@ export class RecruitmentController {
   @UseGuards(HrOrApiKeyGuard)
   @Get('candidates/:id/cv')
   async getCandidateCv(@Param('id') id: string, @Res() res: Response) {
-    const { filePath } = await this.recruitmentService.getCandidateCvPath(id);
+    const file = await this.recruitmentService.openCandidateCv(id);
 
     // No file name in the headers: download managers such as IDM take over
     // responses that carry one, and the page then gets nothing.
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Cache-Control', 'private, no-store');
 
-    const stream = fs.createReadStream(filePath);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const stream = file.createReadStream();
+    res.on('close', () => stream.destroy());
     stream.on('error', () => {
       if (!res.headersSent) {
         res.status(500).json({ message: 'Error streaming CV file' });
