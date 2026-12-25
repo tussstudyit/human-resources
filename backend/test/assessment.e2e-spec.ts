@@ -338,6 +338,17 @@ describe.skipIf(!safe)('taking a test', () => {
     await call('put', '/answers/2', { choice: 0 }, second.session).expect(200);
   });
 
+  it('commits the timeout even when resuming returns a conflict', async () => {
+    const { attempt, call } = await apply();
+    await openNow(attempt.id);
+    await call('post', '/start', { consent: true }).expect(200);
+    await rewind(attempt.id, 31);
+    await call('post', '/start', { consent: true }).expect(409);
+    const saved = await db.testAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
+    expect(saved).toMatchObject({ status: 'SUBMITTED', submitReason: 'TIMEOUT', score: 0 });
+    expect(saved.submittedAt).toEqual(saved.expiresAt);
+  });
+
   it('refuses a late answer and submits by itself at the deadline', async () => {
     const { attempt, call } = await apply();
     await openNow(attempt.id);
