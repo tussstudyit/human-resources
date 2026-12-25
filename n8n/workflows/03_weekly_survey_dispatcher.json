@@ -73,7 +73,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nconst weekStr = 'W' + Math.ceil((new Date().getDate()) / 7) + '_' + (new Date().getMonth() + 1);\n\nreturn items.map(item => {\n  const d = item.json;\n  const token = Buffer.from((d.email || 'emp') + '_' + Date.now()).toString('base64').substring(0, 16);\n  const host = 'http://localhost:3000';\n  return {\n    json: {\n      ...d,\n      surveyWeek: weekStr,\n      surveyToken: token,\n      magicLink: host + '/engagement?tab=survey&token=' + token + '&week=' + weekStr + '&email=' + encodeURIComponent(d.email || '') + '&name=' + encodeURIComponent(d.fullName || '') + '&dept=' + encodeURIComponent(d.department || ''),\n      preferredChannel: d.preferredChannel || 'EMAIL'\n    }\n  };\n});"
+        "jsCode": "const items = $input.all();\nconst weekStr = 'W' + Math.ceil((new Date().getDate()) / 7) + '_' + (new Date().getMonth() + 1);\n\nreturn items.map(item => {\n  const d = item.json;\n  const token = Buffer.from((d.email || 'emp') + '_' + Date.now()).toString('base64').substring(0, 16);\n  const host = 'https://cvresources.tech';\n  return {\n    json: {\n      ...d,\n      surveyWeek: weekStr,\n      surveyToken: token,\n      magicLink: host + '/engagement?tab=survey&token=' + token + '&week=' + weekStr + '&email=' + encodeURIComponent(d.email || '') + '&name=' + encodeURIComponent(d.fullName || '') + '&dept=' + encodeURIComponent(d.department || ''),\n      preferredChannel: d.preferredChannel || 'EMAIL'\n    }\n  };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -111,7 +111,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.email }}",
         "subject": "📊 [Khảo sát Pulse Tuần] Cảm nhận của bạn về tuần làm việc vừa qua?",
         "emailFormat": "html",

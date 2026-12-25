@@ -96,7 +96,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $('Tra Cứu & Chuẩn Hóa Lịch Sử Sức Khỏe').first().json.employeeEmail }}",
         "subject": "={{ $('Tra Cứu & Chuẩn Hóa Lịch Sử Sức Khỏe').first().json.emailSubject || '☕ [UpCareer Care] Tặng bạn E-Voucher Cafe & Nghỉ ngơi nạp năng lượng!' }}",
         "emailFormat": "html",
@@ -142,7 +142,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $('Tra Cứu & Chuẩn Hóa Lịch Sử Sức Khỏe').first().json.employeeEmail }}",
         "subject": "={{ $('Tra Cứu & Chuẩn Hóa Lịch Sử Sức Khỏe').first().json.emailSubject || '🧘 [UpCareer Wellness] Cẩm nang Mindfulness & Kế hoạch cân bằng Sprint' }}",
         "emailFormat": "html",

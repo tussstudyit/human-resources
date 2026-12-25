@@ -94,8 +94,8 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.email || 'dang.2006.qt@gmail.com' }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.email || 'upcareercvresources@gmail.com' }}",
         "subject": "📊 [Khảo sát Pulse Tuần] Cảm nhận của bạn về tuần làm việc vừa qua?",
         "emailFormat": "html",
         "html": "=Xin chào <b>{{ $json.fullName }}</b>,<br/><br/>Chỉ mất 60 giây để chia sẻ cảm xúc và đề xuất của bạn tuần này:<br/><a href='{{ $json.magicLink }}' style='display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;'>👉 Mở Bài Khảo Sát Tuần</a><br/><br/>Mọi ý kiến đều được Gemini AI bảo mật và xử lý ẩn danh.<br/><br/>Trân trọng,<br>Phòng Quản trị Nhân sự & Đời sống",

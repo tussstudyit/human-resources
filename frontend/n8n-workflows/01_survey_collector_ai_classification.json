@@ -168,8 +168,8 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.employeeEmail || 'dang.2006.qt@gmail.com' }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.employeeEmail || 'upcareercvresources@gmail.com' }}",
         "subject": "🌿 [HR Wellbeing Care] Chúng tôi luôn đồng hành và lắng nghe bạn",
         "emailFormat": "html",
         "html": "=Xin chào <b>{{ $json.employeeName }}</b>,<br/><br/>Hệ thống Chăm sóc Đời sống Nhân viên nhận thấy thời gian gần đây bạn đang chịu khá nhiều áp lực trong công việc.<br/>HR muốn gửi tới bạn một lời nhắn quan tâm chân thành và đề xuất một buổi trò chuyện 1-on-1 hoàn toàn bảo mật để hỗ trợ bạn cân bằng lại.<br/><br/><b>Chủ đề ghi nhận:</b> {{ $json.aiAnalysis?.category || 'Áp lực công việc' }} (Mức độ: {{ $json.aiAnalysis?.riskLevel || 'Cần chú ý' }})<br/><b>Khuyến nghị hỗ trợ:</b> {{ $json.aiAnalysis?.actionRecommendation || 'Bố trí buổi trò chuyện 1-on-1' }}<br/><br/>Trân trọng,<br><b>Ban Chăm sóc Nhân sự & Đời sống Công ty</b>",
@@ -185,8 +185,8 @@
       "name": "Gmail: Gửi Thư Đề Xuất Hỗ Trợ 1-on-1",
       "credentials": {
         "smtp": {
-          "id": "GmailSmtpCred01",
-          "name": "Gmail SMTP"
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
         }
       },
       "continueOnFail": true

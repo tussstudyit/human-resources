@@ -146,7 +146,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.body.candidateEmail }}",
         "subject": "=Thư mời phỏng vấn vị trí {{ $json.body.position }} - Mã: {{ $json.interviewCode }}",
         "html": "=Xin chào {{ $json.body.candidateName }},\n\nBạn có lịch phỏng vấn vị trí {{ $json.body.position }}.\n- Mã hồ sơ: {{ $json.interviewCode }}\n- Thời gian: {{ $json.body.interviewTime }}\n- Người phỏng vấn: Hội đồng tuyển dụng\n- Link meeting: {{$json.meetingLink }}\n\nTrân trọng,\nHR Department",
@@ -163,7 +163,7 @@
       "webhookId": "a0adc732-e6a3-48bf-9e64-acd57c306245",
       "credentials": {
         "smtp": {
-          "id": "nezQyKCLCjlNRiAF",
+          "id": "1IbPjsQU3GME0jy0",
           "name": "SMTP account 2"
         }
       }

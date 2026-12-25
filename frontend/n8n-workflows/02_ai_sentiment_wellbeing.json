@@ -107,8 +107,8 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.employeeEmail || 'dang.2006.qt@gmail.com' }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.employeeEmail || 'upcareercvresources@gmail.com' }}",
         "subject": "☕ [HR Care] Thư giãn cùng một ly Cafe - Tặng bạn Voucher nạp năng lượng!",
         "emailFormat": "html",
         "html": "=Thân gửi <b>{{ $json.employeeName }}</b>,<br/><br/>Công ty luôn trân trọng mọi nỗ lực và cống hiến của bạn. Để giúp bạn lấy lại năng lượng, HR xin gửi tặng bạn <b>Mã Voucher Cafe: GEMINI-CARE-2026</b>.<br/>Hãy dành cho mình 30 phút nghỉ ngơi thư thái nhé!<br/><br/>Trân trọng,<br/>Phòng Chăm sóc Nhân sự & Đời sống",
@@ -153,8 +153,8 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "={{ $json.employeeEmail || 'dang.2006.qt@gmail.com' }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.employeeEmail || 'upcareercvresources@gmail.com' }}",
         "subject": "🧘 [HR Wellness] Cẩm nang Mindfulness & Kế hoạch cân bằng công việc",
         "emailFormat": "html",
         "html": "=Chào <b>{{ $json.employeeName }}</b>,<br/><br/>HR đã thống nhất cùng Trưởng bộ phận của bạn để xem xét lại tiến độ các đầu việc tuần này, giúp bạn có thêm thời gian thở và tái tạo sức lao động.<br/><br/><b>Gói can thiệp:</b> {{ $json.packageTitle }}<br/>Đính kèm là cẩm nang 5 bài tập thư giãn nhanh tại bàn làm việc.<br/><br/>Trân trọng,<br/>Phòng Chăm sóc Nhân sự & Đời sống",

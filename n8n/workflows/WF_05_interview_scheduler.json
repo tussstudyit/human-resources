@@ -418,7 +418,7 @@
         1100
       ],
       "parameters": {
-        "fromEmail": "doanthanhhuy1309@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.ctx.candidateEmail }}",
         "subject": "={{ $json.subject }}",
         "emailFormat": "html",
@@ -429,8 +429,8 @@
       },
       "credentials": {
         "smtp": {
-          "id": "GmailSmtpCred01",
-          "name": "Gmail SMTP"
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
         }
       },
       "onError": "continueRegularOutput"

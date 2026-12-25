@@ -244,11 +244,11 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
-        "toEmail": "dang.2006.qt@gmail.com",
-        "subject": "={{ $json.alertTitle }}",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.employeeEmail || $json.email || $(\"8. Failure & Degraded State Formatter\").first().json.employeeEmail || \"upcareercvresources@gmail.com\" }}",
+        "subject": "={{ $(\"8. Failure & Degraded State Formatter\").first().json.alertTitle || $json.alertTitle }}",
         "emailFormat": "html",
-        "html": "={{ $json.alertHtml }}",
+        "html": "={{ $(\"8. Failure & Degraded State Formatter\").first().json.alertHtml || $json.alertHtml }}",
         "options": {}
       },
       "id": "wf12-node-10",

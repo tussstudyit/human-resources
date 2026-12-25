@@ -260,7 +260,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.userEmail || 'anhtanht1905@gmail.com' }}",
         "subject": "=[IT Provisioning] Hoàn tất cấp phát tài khoản - {{$json.empId}}",
         "emailFormat": "html",
@@ -277,8 +277,8 @@
       "id": "wf07-send-email",
       "credentials": {
         "smtp": {
-          "id": "GmailSmtpCred01",
-          "name": "Gmail SMTP"
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
         }
       },
       "continueOnFail": true

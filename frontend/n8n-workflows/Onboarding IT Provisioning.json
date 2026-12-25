@@ -147,7 +147,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.body.userEmail }}",
         "subject": "=[IT Provisioning] Cấp phát tài khoản làm việc - Mã: {{ $json.body.empId }}",
         "html": "=Xin chào {{ $json.body.userName }},\n\nHệ thống IT đã hoàn tất cấp phát tài khoản cho bạn:\n- Mật khẩu tạm thời: {{ $json.body.tempPassword }}\n- Gói thiết bị & quyền hạn: {{ $json.body.itPackage }}\n\nVui lòng đăng nhập và đổi mật khẩu.\n\nTrân trọng,\nIT Helpdesk & HR Team",
@@ -164,8 +164,8 @@
       "webhookId": "94e2381a-53c6-4b9a-8139-0e9927733480",
       "credentials": {
         "smtp": {
-          "id": "LMQeXvJhMUbOb3s7",
-          "name": "SMTP account"
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
         }
       }
     },

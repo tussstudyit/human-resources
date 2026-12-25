@@ -146,7 +146,7 @@
     },
     {
       "parameters": {
-        "fromEmail": "tatcoolngau@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.body.employeeEmail }}",
         "subject": "={{ $json.body.priorityTag }} Hạn hoàn thành: {{ $json.body.trainingTopic }}",
         "html": "=Xin chào {{ $json.body.employeeName }},\n\nBạn có lịch hoàn thành khóa đào tạo / chứng chỉ:\n- Khóa học: {{ $json.body.trainingTopic }} (Mã: {{ $json.body.courseCode }})\n- Hạn chót: {{ $json.body.dueDate }} (Còn {{ $json.body.daysRemaining }} ngày)\n\nVui lòng hoàn thành đúng thời hạn.\n\nTrân trọng,\nL&D Department",
@@ -163,8 +163,8 @@
       "webhookId": "e98b5f9f-fb98-4942-8218-7d6e9a1fb7ce",
       "credentials": {
         "smtp": {
-          "id": "yJ3NHsHcC8Owboyd",
-          "name": "SMTP account 3"
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
         }
       }
     },
