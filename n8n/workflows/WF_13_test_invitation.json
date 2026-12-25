@@ -211,7 +211,7 @@
         0
       ],
       "parameters": {
-        "fromEmail": "upcareercvresources@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.ctx.candidateEmail }}",
         "subject": "={{ $json.subject }}",
         "emailFormat": "html",
