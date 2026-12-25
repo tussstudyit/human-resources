@@ -11,6 +11,7 @@ import axios from 'axios';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { signAction } from '../recruitment/action-links.js';
+import { recruitmentClosed } from '../recruitment/candidate-stage.js';
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -35,12 +36,10 @@ export function dueNotices(
   now: Date,
 ): { kind: NoticeKind; forAt: Date }[] {
   const { opensAt, closesAt } = attempt;
-  const data = attempt.candidate.parsedSkillsJson as any;
   if (
     attempt.status !== 'SCHEDULED' ||
     now >= closesAt ||
-    data?.rejection?.status === 'REJECTED' ||
-    data?.talentPool?.tier
+    recruitmentClosed(attempt.candidate.parsedSkillsJson)
   )
     return [];
   if (now < opensAt) return [{ kind: 'SCHEDULED', forAt: opensAt }];
@@ -50,6 +49,25 @@ export function dueNotices(
     ? [{ kind: 'CLOSING', forAt: closesAt }]
     : [{ kind: 'OPENED', forAt: opensAt }];
 }
+
+/** HR's own reminder has the same text, so it takes the place of ours. */
+const remindedSince = (
+  attempt: { notices: { kind: string; status: string; createdAt: Date }[] },
+  kind: string,
+  forAt: Date,
+) => {
+  const from =
+    kind === 'CLOSING' ? new Date(forAt.getTime() - DAY) : new Date(forAt);
+  return (
+    kind !== 'SCHEDULED' &&
+    attempt.notices.some(
+      (n) =>
+        n.kind === 'REMINDER' &&
+        !['CANCELLED', 'FAILED'].includes(n.status) &&
+        n.createdAt >= from,
+    )
+  );
+};
 
 const canRemind = (attempt: Attempt, now: Date) =>
   now >= attempt.opensAt &&
@@ -95,6 +113,8 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
             (n) => n.kind === kind && n.forAt.getTime() === forAt.getTime(),
           );
           if (old && (old.status !== 'WAITING' || old.nextAt > now)) continue;
+          if (kind !== 'REMINDER' && remindedSince(attempt, kind, forAt))
+            continue;
           if (sent >= BATCH) return;
           const notice =
             old ??
@@ -282,6 +302,16 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
       if (!canRemind(attempt, now))
         throw new ConflictException(
           'Chỉ nhắc được khi bài thi đang mở và ứng viên chưa vào thi.',
+        );
+      if (
+        attempt.notices.some(
+          (n) =>
+            ['OPENED', 'CLOSING'].includes(n.kind) &&
+            ['REQUESTED', 'PROCESSING'].includes(n.status),
+        )
+      )
+        throw new ConflictException(
+          'Thư báo bài thi đang được gửi. Hãy thử lại sau ít phút.',
         );
       if (
         attempt.notices.some(

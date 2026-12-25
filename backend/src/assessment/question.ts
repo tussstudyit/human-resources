@@ -29,15 +29,20 @@ function tidy(value: unknown) {
     .map((line) => line.slice(Math.min(margin, line.search(/\S|$/))).trimEnd())
     .join('\n');
 }
+// Only punctuation at the end of a word: "a.b" and "a?.b" are two questions.
 export const keyOf = (text: string) =>
   text
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[\s?.!:]+/g, ' ')
+    .replace(/[?.!:]+(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 // Options are shuffled for every candidate, so they cannot refer to each other.
 const refersToOthers =
   /(^|\s)(cả|both)\s+(hai|ba|2|3|[a-f](\s|,|$))|(tất cả|không có|all|none)\s.*(trên|above)|(đáp án|option)\s+[a-f](\s|$)/i;
+// "A và B đều đúng", "Chỉ A và C", "A, B và D".
+const joinsLetters =
+  /^((chỉ|only)\s+)?[a-f](\s*,\s*[a-f])*\s*,?\s*(và|and|&)\s*[a-f]([\s.]*$|\s+(đều|cùng|đúng|sai|are)(\s|$))/i;
 
 /** Returns the cleaned question, or what HR has to fix. */
 export function checkQuestion(
@@ -56,7 +61,7 @@ export function checkQuestion(
     new Set(options.map((o) => o.replace(/[\s.]+$/, ''))).size < options.length
   )
     return { error: 'Có hai lựa chọn giống nhau.' };
-  if (options.some((o) => refersToOthers.test(o)))
+  if (options.some((o) => refersToOthers.test(o) || joinsLetters.test(o)))
     return {
       error:
         'Không dùng lựa chọn nhắc tới lựa chọn khác, ví dụ "Cả A và B", vì thứ tự sẽ bị trộn.',

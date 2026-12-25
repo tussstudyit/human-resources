@@ -46,6 +46,8 @@ export class ApproveQuestionsDto {
   @ArrayMaxSize(200)
   @IsUUID('4', { each: true })
   ids: string[];
+  /** When the list that HR looked at was read. */
+  @IsISO8601({ strict: true }) asOf: string;
 }
 export class QuestionListDto {
   @IsOptional() @IsIn(['DRAFT', 'APPROVED', 'RETIRED']) status?: string;

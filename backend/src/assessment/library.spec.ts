@@ -165,6 +165,19 @@ describe('reading a job post', () => {
   });
   const read = (post = job) => analyseJob(post, { model: 'm' });
 
+  it('does not read Java out of JavaScript, even in a cut quote', async () => {
+    say([item('Java', 'Java'), item('JavaScript', 'JavaScript')]);
+    const result = await read({
+      title: 'Developer',
+      description: '',
+      requirements: 'JavaScript',
+    });
+    expect(result.skills.map((s) => s.skill)).toEqual(['JavaScript']);
+    expect(result.dropped).toContainEqual({
+      text: 'Java',
+      reason: 'NO_EVIDENCE',
+    });
+  });
   it('drops what the post does not say, even with a real quote', async () => {
     say([
       item('Java', 'Java, Spring Boot, Kafka'),
