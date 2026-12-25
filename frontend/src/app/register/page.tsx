@@ -189,8 +189,10 @@ export default function RegisterPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-2.5 text-[#8f8f8f] hover:text-[#171717] p-0.5 rounded transition cursor-pointer"
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-[#666666] hover:text-[#171717] rounded-r-[8px] transition cursor-pointer"
                 aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-pressed={showPassword}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
