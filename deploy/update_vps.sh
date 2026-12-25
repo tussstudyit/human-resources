@@ -19,9 +19,9 @@ cd "$PROJECT_ROOT/backend"
 if [ -f "package.json" ]; then
     npm install --silent
     npx prisma generate
-    # Đẩy thay đổi cấu trúc bảng nếu schema.prisma có sửa đổi
-    npx prisma db push --skip-generate
     npm run build
+    # Sao lưu rồi mới cập nhật cấu trúc bảng; lỗi thì dừng, web cũ vẫn chạy
+    bash "$PROJECT_ROOT/deploy/migrate_db.sh"
     pm2 restart hr-backend || pm2 start dist/main.js --name "hr-backend"
     echo "-> Backend đã được cập nhật và khởi động lại thành công!"
 fi
