@@ -7,6 +7,10 @@
 
 Không dùng `prisma db push` trên VPS: lệnh đó bỏ qua migration và có thể xóa cột hoặc bảng.
 
+## Lần cập nhật đầu tiên sau khi có bài thi
+
+Chạy `git pull origin main` riêng trước, rồi mới chạy `deploy/update_vps.sh`. Nếu chạy thẳng script, bản cũ của nó vẫn chạy tiếp sau khi kéo code và gọi `db push`.
+
 ## Lần đầu: database được tạo bằng `db push`
 
 Khi đó script sao lưu rồi dừng với thông báo "chưa có lịch sử migration". Làm các bước sau **một lần**. Lệnh chạy trong thư mục `backend`.
