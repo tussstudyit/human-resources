@@ -19,7 +19,6 @@ describe('All-job candidate list', () => {
     const service = new RecruitmentService({ candidate: { findMany } } as never, {} as never);
     expect(await service.getAllCandidates()).toEqual(rows);
     expect(findMany).toHaveBeenCalledExactlyOnceWith({
-      include: { _count: { select: { visionChecks: true } } },
       orderBy: { matchScore: { sort: 'desc', nulls: 'last' } },
     });
   });

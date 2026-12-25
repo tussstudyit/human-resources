@@ -1,10 +1,5 @@
 'use client';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import {
   advance,
@@ -26,17 +21,11 @@ export type StageState = {
 const noPhoto = async () => null;
 export default function CameraStage({
   close,
-  recording = false,
-  hidden = false,
-  audio = true,
   interval = 85,
   compact = false,
   children,
 }: {
   close: (message?: string) => void;
-  recording?: boolean;
-  hidden?: boolean;
-  audio?: boolean;
   /** Milliseconds between two looks at the picture. */
   interval?: number;
   /** Only the picture, without hints. */
@@ -63,22 +52,16 @@ export default function CameraStage({
       timer = 0;
     const fail = () => {
       if (!stopped)
-        exit.current(
-          audio
-            ? 'Camera hoặc mic bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.'
-            : 'Camera bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.',
-        );
+        exit.current('Camera bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.');
     };
     async function start() {
-      if (!navigator.mediaDevices?.getUserMedia || (audio && !window.MediaRecorder))
-        throw Error();
+      if (!navigator.mediaDevices?.getUserMedia) throw Error();
       media = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
           width: { ideal: 640 },
           height: { ideal: 480 },
         },
-        audio,
       });
       if (stopped) {
         media.getTracks().forEach((t) => t.stop());
@@ -107,7 +90,9 @@ export default function CameraStage({
         if (!player.videoWidth || player.readyState < 2) return null;
         const photo = document.createElement('canvas');
         photo.width = 320;
-        photo.height = Math.round((320 * player.videoHeight) / player.videoWidth);
+        photo.height = Math.round(
+          (320 * player.videoHeight) / player.videoWidth,
+        );
         photo
           .getContext('2d')!
           .drawImage(player, 0, 0, photo.width, photo.height);
@@ -161,8 +146,8 @@ export default function CameraStage({
       if (!stopped)
         exit.current(
           e?.name === 'NotAllowedError'
-            ? `Hãy cho phép sử dụng camera${audio ? ' và mic' : ''} trong trình duyệt.`
-            : `Không mở được thiết bị hoặc mô hình. Hãy dùng HTTPS hoặc localhost và kiểm tra quyền camera${audio ? ', mic' : ''}.`,
+            ? `Hãy cho phép sử dụng camera trong trình duyệt.`
+            : `Không mở được thiết bị hoặc mô hình. Hãy dùng HTTPS hoặc localhost và kiểm tra quyền camera.`,
         );
     });
     return () => {
@@ -172,15 +157,10 @@ export default function CameraStage({
       media?.getTracks().forEach((t) => t.stop());
       player.srcObject = null;
     };
-  }, [audio]);
+  }, []);
   return (
     <>
-      <div
-        className={
-          (hidden ? 'hidden ' : '') +
-          'relative overflow-hidden rounded-xl bg-slate-950'
-        }
-      >
+      <div className={'relative overflow-hidden rounded-xl bg-slate-950'}>
         <video
           className="max-h-80 w-full -scale-x-100"
           ref={video}
@@ -216,28 +196,26 @@ export default function CameraStage({
           ))}
         </svg>
         {!compact && (
-        <div className="absolute top-3 left-3 rounded-lg bg-black/80 px-3 py-1 text-sm text-white">
-          {!sample
-            ? 'Đang chuẩn bị camera…'
-            : !sample.count
-              ? 'Không thấy khuôn mặt'
-              : sample.count > 1
-                ? 'Có nhiều khuôn mặt'
-                : !sample.light
-                  ? 'Hãy điều chỉnh ánh sáng'
-                  : !sample.center
-                    ? 'Đưa mặt vào giữa khung'
-                    : recording
-                      ? 'Đang theo dõi khung hình'
+          <div className="absolute top-3 left-3 rounded-lg bg-black/80 px-3 py-1 text-sm text-white">
+            {!sample
+              ? 'Đang chuẩn bị camera…'
+              : !sample.count
+                ? 'Không thấy khuôn mặt'
+                : sample.count > 1
+                  ? 'Có nhiều khuôn mặt'
+                  : !sample.light
+                    ? 'Hãy điều chỉnh ánh sáng'
+                    : !sample.center
+                      ? 'Đưa mặt vào giữa khung'
                       : stage === 3
                         ? 'Đã ghi nhận chớp mắt'
                         : stage === 2
                           ? 'Mở mắt'
                           : 'Nhìn thẳng rồi chớp mắt chậm'}
-        </div>
+          </div>
         )}
       </div>
-      {sample && !hidden && !compact && (
+      {sample && !compact && (
         <div className="flex flex-wrap gap-3 text-sm">
           <span>{sample.count > 1 ? '2+' : sample.count} khuôn mặt</span>
           <span>{sample.light ? 'Đủ sáng' : 'Ánh sáng chưa đạt'}</span>

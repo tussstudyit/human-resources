@@ -20,7 +20,6 @@ import { UpdateJobDto } from './dto/update-job.dto.js';
 import { ApplyJobDto } from './dto/apply-job.dto.js';
 import { AiEvaluationDto } from './dto/ai-evaluation.dto.js';
 
-import { prepareClip, folder, removeClip } from './interview-media.js';
 import { removePhotos } from '../assessment/photo-files.js';
 
 @Injectable()
@@ -113,7 +112,6 @@ export class RecruitmentService {
 
   async getAllCandidates() {
     return this.prisma.candidate.findMany({
-      include: { _count: { select: { visionChecks: true } } },
       orderBy: { matchScore: { sort: 'desc', nulls: 'last' } },
     });
   }
@@ -129,7 +127,6 @@ export class RecruitmentService {
 
     return this.prisma.candidate.findMany({
       where: { jobId },
-      include: { _count: { select: { visionChecks: true } } },
       orderBy: {
         matchScore: { sort: 'desc', nulls: 'last' },
       },
@@ -390,55 +387,6 @@ export class RecruitmentService {
     };
   }
 
-  async submitIntro(candidateId: string, buffer: Buffer, raw: string) {
-    const { status } = await this.applicationStatus(candidateId);
-    if (status === 'REJECTED' || status === 'POOL')
-      throw new ConflictException('Hồ sơ đã đóng.');
-    const clip = await prepareClip(buffer, raw);
-    try {
-      return await this.prisma.candidateVisionCheck.create({
-        data: {
-          candidateId,
-          ...clip,
-          faceDetected: true,
-          singlePerson: true,
-          lightingOk: true,
-        },
-        select: { id: true },
-      });
-    } catch (error) {
-      await removeClip(clip.id);
-      throw error;
-    }
-  }
-
-  async checks(candidateId: string) {
-    const rows = await this.prisma.candidateVisionCheck.findMany({
-      where: { candidateId },
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.flatMap(({ summaryNote, ...row }) => {
-      try {
-        const metrics = JSON.parse(summaryNote || 'null');
-        return metrics?.version === 1 ? [{ ...row, metrics }] : [];
-      } catch {
-        return [];
-      }
-    });
-  }
-
-  async interviewFile(candidateId: string, id: string, kind: string) {
-    if (kind !== 'portrait' && kind !== 'video') throw new NotFoundException();
-    const row = await this.prisma.candidateVisionCheck.findFirst({
-      where: { id, candidateId },
-    });
-    if (!row) throw new NotFoundException();
-    return path.join(
-      folder(id),
-      kind === 'portrait' ? 'portrait.jpg' : 'intro.mp4',
-    );
-  }
-
   async deleteCandidate(id: string) {
     const removed = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM candidates WHERE id=${id} FOR UPDATE`;
@@ -476,16 +424,10 @@ export class RecruitmentService {
       const shared = await tx.candidate.count({
         where: { cvUrl: candidate.cvUrl, id: { not: id } },
       });
+      // Recording was removed, but old profiles may still have an intro video.
       const clips = await tx.candidateVisionCheck.findMany({
         where: { candidateId: id },
         select: { id: true },
-      });
-      const answers = await tx.interviewAnswer.findMany({
-        where: {
-          videoPath: { not: null },
-          question: { session: { candidateId: id } },
-        },
-        select: { videoPath: true },
       });
       const attempts = await tx.testAttempt.findMany({
         where: { candidateId: id },
@@ -496,7 +438,7 @@ export class RecruitmentService {
         cvUrl: candidate.cvUrl,
         shared: shared > 0,
         attempts: attempts.map((a) => a.id),
-        clips: [...clips.map((c) => c.id), ...answers.map((a) => a.videoPath!)],
+        clips: clips.map((c) => c.id),
       };
     });
     let fileCleanupPending = false;
@@ -510,7 +452,15 @@ export class RecruitmentService {
     }
     for (const clip of removed.clips) {
       try {
-        await removeClip(clip);
+        await fs.promises.rm(
+          path.join(
+            process.cwd(),
+            'uploads',
+            'interviews',
+            path.basename(clip),
+          ),
+          { recursive: true, force: true },
+        );
       } catch {
         fileCleanupPending = true;
         this.logger.error('Interview cleanup pending: ' + clip);

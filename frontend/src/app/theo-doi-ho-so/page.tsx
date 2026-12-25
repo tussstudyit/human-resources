@@ -5,7 +5,6 @@ import { CalendarDays, RefreshCw, Video, CheckCircle2 } from "lucide-react";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { API_URL } from "@/lib/api";
 import TestInvitation from "@/components/assessment/candidate/TestInvitation";
-import InterviewRoom from "@/components/recruitment/InterviewRoom";
 import Link from "next/link";
 
 const stages = {
@@ -55,7 +54,6 @@ function TrackingDetails({
   const [id, token] = (hash || "").slice(1).split("/");
   const valid = !!token && /^[0-9a-f-]{36}$/i.test(id);
   const [data, setData] = useState<RecordData>();
-  const [interviewing, setInterviewing] = useState(false);
   const [error, setError] = useState(
     hash !== null && !valid
       ? "Vui lòng mở liên kết riêng đã nhận sau khi nộp CV."
@@ -241,22 +239,18 @@ function TrackingDetails({
           )}
           <button
             onClick={refresh}
-            disabled={interviewing}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-rose-700 disabled:opacity-50"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-rose-700"
           >
             <RefreshCw size={15} />
             Cập nhật trạng thái
           </button>
         </section>
-        {data && !error && !["POOL","REJECTED"].includes(data.status) && (
-          <>
+        {data && !error && !["POOL", "REJECTED"].includes(data.status) && (
           <TestInvitation id={id} token={token} />
-          <InterviewRoom id={id} token={token} onActive={setInterviewing} />
-          </>
         )}
         <p className="text-sm text-slate-600">
           Chỉ bạn nên giữ liên kết này. Người có liên kết có thể xem hồ sơ và
-          phản hồi lịch phỏng vấn hoặc gửi video.
+          phản hồi lịch phỏng vấn hoặc làm bài thi.
         </p>
       </div>
     </main>

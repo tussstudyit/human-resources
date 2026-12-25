@@ -97,7 +97,6 @@ model Candidate {
   latestEvaluationId String?
   evaluations        EvaluationRun[]
   visionChecks       CandidateVisionCheck[]
-  interviewSessions  InterviewSession[]
   testAttempts       TestAttempt[]
 
   @@unique([email, jobId])
@@ -278,6 +277,7 @@ model EmployeeSkill {
   @@map("employee_skills")
 }
 
+/// Written by the removed intro video. Kept so old rows are not lost.
 model CandidateVisionCheck {
   id           String    @id @default(uuid())
   candidateId  String
@@ -293,74 +293,8 @@ model CandidateVisionCheck {
 }
 
 // One async video interview. HR approves the questions before a candidate sees them.
-model InterviewSession {
-  id              String              @id @default(uuid())
-  candidateId     String
-  candidate       Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  evaluationId    String?
-  status          String              @default("DRAFT")
-  errorCode       String?
-  deadline        DateTime?
-  createdBy       String?
-  approvedBy      String?
-  approvedAt      DateTime?
-  submittedAt     DateTime?
-  cancelledBy     String?
-  cancelledAt     DateTime?
-  // Set when a candidate cannot use a camera: IN_PERSON or TEXT.
-  alternative     String?
-  alternativeNote String?             @db.Text
-  alternativeAt   DateTime?
-  hrResult        String?
-  hrNote          String?             @db.Text
-  decidedBy       String?
-  decidedAt       DateTime?
-  questions       InterviewQuestion[]
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-
-  @@index([candidateId, createdAt])
-  @@map("interview_sessions")
-}
-
-model InterviewQuestion {
-  id             String            @id @default(uuid())
-  sessionId      String
-  session        InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  position       Int
-  text           String            @db.Text
-  expectedPoints Json
-  prepSeconds    Int               @default(30)
-  maxSeconds     Int               @default(90)
-  maxTakes       Int               @default(2)
-  answers        InterviewAnswer[]
-  createdAt      DateTime          @default(now())
-
-  @@unique([sessionId, position])
-  @@map("interview_questions")
-}
-
 // A row is created when a take starts. videoPath, the folder id of the clip, is set
 // once the candidate submits that take. Later stages fill transcript and scoring.
-model InterviewAnswer {
-  id         String            @id @default(uuid())
-  questionId String
-  question   InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  take       Int               @default(1)
-  videoPath  String?
-  duration   Float?
-  metrics    Json?
-  transcript Json?
-  draftScore Float?
-  citations  Json?
-  errorCode  String?
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
-
-  @@unique([questionId, take])
-  @@map("interview_answers")
-}
-
 // Multiple-choice bank. Only APPROVED questions can be drawn into a test.
 model TestQuestion {
   id         String    @id @default(uuid())

@@ -143,62 +143,6 @@ export interface EvaluationHistory {
   events: Array<{id:string;type:string;data:Record<string,unknown>;createdAt:string}>;
 }
 
-export interface InterviewQuestion {
-  id: string;
-  position: number;
-  text: string;
-  expectedPoints: string[];
-  prepSeconds: number;
-  maxSeconds: number;
-  maxTakes: number;
-  answers?: InterviewAnswer[];
-}
-export interface InterviewAnswer {
-  id: string;
-  take: number;
-  duration: number;
-  updatedAt: string;
-  metrics: {
-    samples: number;
-    forward: number;
-    stable: number;
-    absent: number;
-    multiple: number;
-  };
-}
-/** What the tracking link returns. HR-only fields are never part of it. */
-export interface CandidateQuestion {
-  id: string;
-  position: number;
-  text: string;
-  prepSeconds: number;
-  maxSeconds: number;
-  maxTakes: number;
-  submitted: boolean;
-  takesUsed: number;
-  canRecord: boolean;
-}
-export interface CandidateInterview {
-  id: string;
-  status: 'APPROVED' | 'SUBMITTED';
-  deadline: string;
-  alternative?: string | null;
-  questions: CandidateQuestion[];
-}
-export interface InterviewSession {
-  id: string;
-  status: 'DRAFT' | 'APPROVED' | 'SUBMITTED' | 'CANCELLED' | string;
-  errorCode?: string | null;
-  deadline?: string | null;
-  approvedAt?: string | null;
-  submittedAt?: string | null;
-  cancelledAt?: string | null;
-  alternative?: string | null;
-  alternativeNote?: string | null;
-  createdAt: string;
-  questions: InterviewQuestion[];
-}
-
 export type CandidateSkills = string[] | ParsedSkillsData | null;
 
 export interface Candidate {
@@ -213,7 +157,6 @@ export interface Candidate {
   summary?: string | null;
   aiStatus: AiStatus;
   jobId: string;
-  _count?: { visionChecks: number };
   createdAt: string;
   updatedAt: string;
 }

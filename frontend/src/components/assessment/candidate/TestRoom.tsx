@@ -132,7 +132,6 @@ function Sitting({
         >
           <CameraStage
             key={round}
-            audio={false}
             interval={started ? 500 : 85}
             compact={!!started}
             close={lost}

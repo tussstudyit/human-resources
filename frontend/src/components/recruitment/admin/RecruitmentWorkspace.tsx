@@ -650,12 +650,6 @@ export function RecruitmentWorkspace({
                   })}
                 </p>
               </div>
-              {!!c._count?.visionChecks && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1 text-sm text-rose-800">
-                  <Video size={14} aria-hidden />
-                  Có video
-                </span>
-              )}
               <span className="rounded-lg bg-slate-100 px-3 py-1 text-sm">
                 {c.aiStatus === "PENDING"
                   ? "Theo dõi tiến trình"

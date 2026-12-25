@@ -2,21 +2,15 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   inspect,
   advance,
-  add,
-  emptyStats,
-  percent,
   outline,
   blockTelemetry,
 } from '../vision';
-import { questions } from '../admin/InterviewReview';
 const s = {
   count: 1,
   light: true,
   blink: 0.05,
-  x: 0.5,
-  y: 0.5,
+  luma: 120,
   center: true,
-  forward: true,
 };
 describe('Vision', () => {
   it('requires open, closed, open', () => {
@@ -26,38 +20,6 @@ describe('Vision', () => {
   it('resets on darkness or another person', () => {
     expect(advance(3, { ...s, count: 2 })).toBe(0);
     expect(advance(2, { ...s, light: false })).toBe(0);
-  });
-  it('counts all samples including missing and multiple', () => {
-    const stats = emptyStats();
-    add(stats, s, s);
-    add(stats, inspect([], 100, 0));
-    add(stats, inspect([[], []], 120, 0));
-    expect(stats).toEqual({
-      samples: 3,
-      forward: 1,
-      stable: 1,
-      absent: 1,
-      multiple: 1,
-    });
-    expect(percent(1, 3)).toBe('33%');
-  });
-  it('does not promote a RAG error to an interview question', () => {
-    expect(questions('Không có tài liệu.')).toEqual([]);
-    expect(questions('1. Bạn đã làm gì?\n2. Bạn đã làm gì?')).toEqual([
-      'Bạn đã làm gì?',
-    ]);
-  });
-  it('keeps questions that carry a citation, bold text or share one line', () => {
-    expect(
-      questions(
-        '1. **Bạn tối ưu SQL ra sao?** [Nguồn: KB-RECRUIT-01]\nCâu 2: "Bạn đo kết quả thế nào?"\n3. Bạn triển khai ở đâu? 4) Ai duyệt thay đổi đó?',
-      ),
-    ).toEqual([
-      'Bạn tối ưu SQL ra sao?',
-      'Bạn đo kết quả thế nào?',
-      'Bạn triển khai ở đâu?',
-      'Ai duyệt thay đổi đó?',
-    ]);
   });
   it('frames a face from its landmarks', () => {
     const box = outline([

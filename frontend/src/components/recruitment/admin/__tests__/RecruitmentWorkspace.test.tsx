@@ -134,26 +134,3 @@ it("passes only a reviewed, unscheduled application and the chosen local time to
   fireEvent.click(screen.getByRole("button", { name: "Xem lại lịch hẹn" }));
   expect(open).toHaveBeenCalledWith(rows[0], "2099-11-01T09:30");
 });
-
-it("marks only the profiles that have an interview video", () => {
-  const row = (id: string, visionChecks: number) =>
-    ({
-      id,
-      name: id,
-      email: id + "@example.invalid",
-      jobId: "job",
-      aiStatus: "DONE",
-      createdAt: "2026-07-11T02:00:00Z",
-      _count: { visionChecks },
-    }) as unknown as Candidate;
-  render(
-    <RecruitmentWorkspace
-      view="score"
-      rows={[row("An", 1), row("Bình", 0)]}
-      titles={{ job: "Backend" }}
-      open={vi.fn()}
-    />,
-  );
-  expect(screen.getAllByText("Có video")).toHaveLength(1);
-  expect(screen.getByText("Có video").closest("button")).toHaveTextContent("An");
-});
