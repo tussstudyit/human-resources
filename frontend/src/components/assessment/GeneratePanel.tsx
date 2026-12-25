@@ -183,8 +183,8 @@ export default function GeneratePanel({
             <b>
               {run.created}/{run.target} câu nháp
             </b>
-            , {run.disagreed} câu cần xem kỹ đáp án. Đã loại {run.duplicates} câu
-            trùng và {run.invalid} câu sai định dạng.
+            , {run.disagreed} câu cần xem kỹ đáp án. Đã loại {run.duplicates}{' '}
+            câu trùng và {run.invalid} câu sai định dạng.
           </p>
           <progress
             aria-label="Tiến độ tạo câu hỏi"

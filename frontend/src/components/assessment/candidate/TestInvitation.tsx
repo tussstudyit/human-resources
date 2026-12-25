@@ -20,7 +20,10 @@ export default function TestInvitation({
   useEffect(() => {
     let live = true;
     let timer = 0;
-    testApi(id, token)<{ test: CandidateTest | null }>('GET')
+    testApi(
+      id,
+      token,
+    )<{ test: CandidateTest | null }>('GET')
       .then((data) => {
         if (!live) return;
         setTest(data.test);
@@ -60,8 +63,8 @@ export default function TestInvitation({
       )}
       {test && test.state === 'SUBMITTED' && (
         <p role="status" className="text-emerald-800">
-          Bài thi đã nộp lúc {showTime(test.submittedAt!)}. Bộ phận tuyển dụng sẽ
-          xem và phản hồi.
+          Bài thi đã nộp lúc {showTime(test.submittedAt!)}. Bộ phận tuyển dụng
+          sẽ xem và phản hồi.
         </p>
       )}
       {test && test.state === 'MISSED' && (
@@ -76,9 +79,8 @@ export default function TestInvitation({
       {test && ['WAITING', 'OPEN', 'IN_PROGRESS'].includes(test.state) && (
         <>
           <p>
-            Bạn có thể vào thi bất cứ lúc nào từ{' '}
-            <b>{showTime(test.opensAt)}</b> đến <b>{showTime(test.closesAt)}</b>{' '}
-            (giờ Việt Nam).
+            Bạn có thể vào thi bất cứ lúc nào từ <b>{showTime(test.opensAt)}</b>{' '}
+            đến <b>{showTime(test.closesAt)}</b> (giờ Việt Nam).
           </p>
           <TestRules test={test} />
           {test.state === 'WAITING' ? (
@@ -124,6 +126,22 @@ export function TestRules({ test }: { test: CandidateTest }) {
         mở lại liên kết này để làm tiếp.
       </li>
       <li>Hết giờ, bài tự nộp với các câu đã lưu.</li>
+      <li>
+        Cần máy tính, Chrome hoặc Edge
+        {test.cameraRequired && ', camera'} và chế độ toàn màn hình. Câu hỏi bị
+        che khi bạn rời trang{test.cameraRequired && ' hoặc camera mất hình'}.
+      </li>
+      <li>
+        Dữ liệu được ghi: lúc rời trang, thoát toàn màn hình, sao chép, in, màn
+        hình thứ hai
+        {test.cameraRequired &&
+          '; camera chụp vài ảnh nhỏ và báo khi không thấy mặt hoặc có nhiều người'}
+        . Không quay video, không ghi âm.
+      </li>
+      <li>
+        Chỉ bộ phận nhân sự và quản lý tuyển dụng xem được. Các dấu hiệu này
+        không tự loại hồ sơ của bạn; người xem sẽ tự đánh giá.
+      </li>
     </ul>
   );
 }

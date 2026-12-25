@@ -8,7 +8,11 @@ export const secondary =
   'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50';
 export const card =
   'space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-900';
-export const levels = { EASY: 'Dễ', MEDIUM: 'Trung bình', HARD: 'Khó' } as const;
+export const levels = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+} as const;
 export const LETTERS = 'ABCDEF';
 
 /** The server's own message when it sent one. */

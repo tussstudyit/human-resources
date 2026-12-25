@@ -29,8 +29,7 @@ export default function JobTests({
   available: Record<string, number>;
   changed: () => void;
 }) {
-  if (!jobs.length)
-    return <p className={card}>Chưa có tin tuyển dụng nào.</p>;
+  if (!jobs.length) return <p className={card}>Chưa có tin tuyển dụng nào.</p>;
   return (
     <ul className="space-y-4">
       {jobs.map((job) => (
@@ -52,9 +51,22 @@ function JobForm({
   changed: () => void;
 }) {
   const [draft, setDraft] = useState<JobTestConfig>(() => {
-    const { enabled, questionCount, durationMinutes, openAfterDays, closeAfterDays, skills } =
-      job.test ?? { ...defaults, skills: job.suggestedSkills };
-    return { enabled, questionCount, durationMinutes, openAfterDays, closeAfterDays, skills };
+    const {
+      enabled,
+      questionCount,
+      durationMinutes,
+      openAfterDays,
+      closeAfterDays,
+      skills,
+    } = job.test ?? { ...defaults, skills: job.suggestedSkills };
+    return {
+      enabled,
+      questionCount,
+      durationMinutes,
+      openAfterDays,
+      closeAfterDays,
+      skills,
+    };
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -166,8 +178,8 @@ function JobForm({
         )
       )}
       <p className="text-slate-600">
-        Ngày tính theo giờ Việt Nam. Ví dụ mở sau 1 ngày, đóng ngày thứ 3: nộp CV
-        ngày 25 thì được thi từ 00:00 ngày 26 đến hết ngày 28.
+        Ngày tính theo giờ Việt Nam. Ví dụ mở sau 1 ngày, đóng ngày thứ 3: nộp
+        CV ngày 25 thì được thi từ 00:00 ngày 26 đến hết ngày 28.
       </p>
       {error && (
         <p role="alert" className="text-red-700">

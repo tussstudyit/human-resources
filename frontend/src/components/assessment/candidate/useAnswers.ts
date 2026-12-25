@@ -13,7 +13,7 @@ export function useAnswers(
   );
   const [unsaved, setUnsaved] = useState(0);
   const [offline, setOffline] = useState(false);
-  const pending = useRef(new Map<number, number | null>());
+  const pending = useRef(new Map<number, { choice: number; at: number }>());
   const running = useRef<Promise<void>>(undefined);
   const alive = useRef(true);
   const onStop = useRef(stopped);
@@ -29,16 +29,19 @@ export function useAnswers(
   const flush = useCallback(() => {
     running.current ??= (async () => {
       while (alive.current && pending.current.size) {
-        const [position, choice] = pending.current.entries().next().value!;
+        const [position, chosen] = pending.current.entries().next().value!;
         try {
           await call(
             'PUT',
             '/answers/' + position,
-            { choice },
+            {
+              choice: chosen.choice,
+              ago: Math.round(performance.now() - chosen.at),
+            },
             started.session,
           );
           // A newer choice may have arrived while this one was on its way.
-          if (pending.current.get(position) === choice)
+          if (pending.current.get(position) === chosen)
             pending.current.delete(position);
           if (alive.current) setOffline(false);
         } catch (e) {
@@ -59,7 +62,7 @@ export function useAnswers(
   }, [call, started.session]);
   const choose = (position: number, choice: number) => {
     setChoices((old) => old.map((c, i) => (i === position ? choice : c)));
-    pending.current.set(position, choice);
+    pending.current.set(position, { choice, at: performance.now() });
     setUnsaved(pending.current.size);
     void flush();
   };

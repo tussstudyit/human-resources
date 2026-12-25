@@ -101,7 +101,10 @@ it('requires a marked answer and ignores unused option boxes', async () => {
   await screen.findByText('Nội dung câu A');
   await userEvent.click(screen.getByRole('button', { name: 'Thêm câu hỏi' }));
   const panel = within(screen.getByRole('region', { name: 'Thêm câu hỏi' }));
-  await userEvent.type(panel.getByLabelText('Câu hỏi'), 'Hook là gì trong React?');
+  await userEvent.type(
+    panel.getByLabelText('Câu hỏi'),
+    'Hook là gì trong React?',
+  );
   await userEvent.type(panel.getByLabelText('Lựa chọn A'), 'Hàm');
   await userEvent.type(panel.getByLabelText('Lựa chọn B'), 'Thẻ');
   await userEvent.click(panel.getByRole('button', { name: 'Lưu câu hỏi' }));
@@ -142,7 +145,9 @@ it('previews a file with the faulty rows before saving anything', async () => {
   await userEvent.click(
     screen.getByRole('button', { name: 'Nhập 1 câu hợp lệ' }),
   );
-  expect(await screen.findByText(/Đã thêm 1 câu ở trạng thái nháp/)).toBeVisible();
+  expect(
+    await screen.findByText(/Đã thêm 1 câu ở trạng thái nháp/),
+  ).toBeVisible();
 });
 
 it('warns when the bank is small and saves the test settings', async () => {

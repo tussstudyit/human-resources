@@ -10,13 +10,16 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
+import type { Response } from 'express';
 import { memoryStorage } from 'multer';
+import { basename, dirname } from 'node:path';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -122,6 +125,17 @@ export class AssessmentController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.attempts.invite(id, dto.reason, actorId);
+  }
+  @Get('attempts/:id/photos/:photo')
+  async attemptPhoto(
+    @Param('id') id: string,
+    @Param('photo') photo: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.attempts.photo(id, photo);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(basename(file), { root: dirname(file), cacheControl: false });
   }
   @Post('attempts/:id/changes')
   changeAttempt(

@@ -15,8 +15,13 @@ import {
   Min,
   MinLength,
   ValidateIf,
+  ValidateNested,
+  Equals,
 } from 'class-validator';
+import { CLIENT_EVENTS, PHOTO_REASONS } from '../monitoring.js';
 import { DIFFICULTIES, type Difficulty } from '../question.js';
+
+const MAX_AGO = 24 * 3_600_000;
 
 export class QuestionDto {
   @IsString() @MaxLength(1200) text: string;
@@ -71,6 +76,28 @@ export class AnswerDto {
   @Min(0)
   @Max(5)
   choice: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_AGO) ago?: number;
+}
+export class StartDto {
+  /** Camera, photos and the honesty statement. */
+  @Equals(true) consent: true;
+}
+export class EventDto {
+  @IsUUID('4') id: string;
+  @IsIn(CLIENT_EVENTS) type: (typeof CLIENT_EVENTS)[number];
+  @IsInt() @Min(0) @Max(MAX_AGO) ago: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_AGO) duration?: number;
+}
+export class EventsDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => EventDto)
+  events: EventDto[];
+}
+export class PhotoDto {
+  @IsIn(PHOTO_REASONS) reason: string;
+  @Type(() => Number) @IsInt() @Min(0) @Max(MAX_AGO) ago: number;
 }
 export class ReasonDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

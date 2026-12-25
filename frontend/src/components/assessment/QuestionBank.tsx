@@ -10,7 +10,15 @@ import type {
 import GeneratePanel from './GeneratePanel';
 import ImportPanel from './ImportPanel';
 import QuestionForm from './QuestionForm';
-import { card, field, LETTERS, levels, primary, reason, secondary } from './shared';
+import {
+  card,
+  field,
+  LETTERS,
+  levels,
+  primary,
+  reason,
+  secondary,
+} from './shared';
 
 const tabs: [QuestionStatus, string][] = [
   ['DRAFT', 'Chờ duyệt'],
@@ -241,7 +249,10 @@ export default function QuestionBank({
         ))}
       </ul>
       {data && data.pages > 1 && (
-        <nav aria-label="Trang câu hỏi" className="flex items-center gap-3 text-sm">
+        <nav
+          aria-label="Trang câu hỏi"
+          className="flex items-center gap-3 text-sm"
+        >
           <button
             className={secondary}
             disabled={page <= 1}

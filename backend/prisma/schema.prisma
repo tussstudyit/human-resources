@@ -458,8 +458,14 @@ model TestAttempt {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  consentAt  DateTime?
+  // Last heartbeat of the monitoring, not of the answers.
+  lastSeenAt DateTime?
+
   answers TestAnswer[]
   changes TestAttemptChange[]
+  events  TestEvent[]
+  photos  TestPhoto[]
 
   @@unique([candidateId, number])
   @@index([status, expiresAt])
@@ -477,6 +483,36 @@ model TestAnswer {
 
   @@unique([attemptId, position])
   @@map("test_answers")
+}
+
+// A sign to look at, never proof of cheating.
+model TestEvent {
+  id         String      @id @default(uuid())
+  attemptId  String
+  attempt    TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // Chosen by the browser, so a batch that is sent twice counts once.
+  clientId   String
+  type       String
+  at         DateTime
+  // Null while it is still going on, or for something that has no length.
+  durationMs Int?
+
+  @@unique([attemptId, clientId])
+  @@index([attemptId, at])
+  @@map("test_events")
+}
+
+model TestPhoto {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // START, RANDOM or the type of the event that caused it.
+  reason    String
+  at        DateTime
+  bytes     Int
+
+  @@index([attemptId, at])
+  @@map("test_photos")
 }
 
 // What HR changed for one candidate, and why.

@@ -569,6 +569,7 @@ describe('Interview questions', () => {
         },
         candidateVisionCheck: { findMany: async () => [{ id: 'intro' }] },
         interviewAnswer: { findMany: async () => [{ videoPath: 'answer' }] },
+        testAttempt: { findMany: async () => [] },
       };
       const service = new RecruitmentService(
         { $transaction: (work: any) => work(tx) } as never,

@@ -2,7 +2,13 @@ import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Role } from '@prisma/client';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -160,7 +166,7 @@ describe.skipIf(!safe)('taking a test', () => {
     const { body } = await call('get').expect(200);
     expect(body.test.state).toBe('WAITING');
     secret(body);
-    await call('post', '/start').expect(403);
+    await call('post', '/start', { consent: true }).expect(403);
     expect(
       (await db.testAttempt.findUnique({ where: { id: attempt.id } }))!.paper,
     ).toBeNull();
@@ -191,7 +197,7 @@ describe.skipIf(!safe)('taking a test', () => {
   it('runs a whole test, scores it and never reveals the key', async () => {
     const { attempt, call, id } = await apply();
     await openNow(attempt.id);
-    const start = await call('post', '/start').expect(200);
+    const start = await call('post', '/start', { consent: true }).expect(200);
     secret(start.body);
     expect(start.body.questions).toHaveLength(5);
     const { session } = start.body;
@@ -222,7 +228,7 @@ describe.skipIf(!safe)('taking a test', () => {
     secret(done.body);
     await call('post', '/submit', {}, session).expect(200);
     await call('put', '/answers/4', { choice: 0 }, session).expect(409);
-    await call('post', '/start').expect(409);
+    await call('post', '/start', { consent: true }).expect(409);
     const view = await call('get').expect(200);
     secret(view.body);
     expect(view.body.test.state).toBe('SUBMITTED');
@@ -246,7 +252,9 @@ describe.skipIf(!safe)('taking a test', () => {
     const { attempt, call } = await apply();
     await openNow(attempt.id);
     const replies = await Promise.all(
-      Array.from({ length: 6 }, () => call('post', '/start').expect(200)),
+      Array.from({ length: 6 }, () =>
+        call('post', '/start', { consent: true }).expect(200),
+      ),
     );
     const papers = replies.map((r) =>
       r.body.questions.map((q: { text: string }) => q.text).join(),
@@ -271,10 +279,11 @@ describe.skipIf(!safe)('taking a test', () => {
   it('continues in a new window with the answers and the same deadline', async () => {
     const { attempt, call } = await apply();
     await openNow(attempt.id);
-    const first = (await call('post', '/start')).body;
+    const first = (await call('post', '/start', { consent: true })).body;
     await call('put', '/answers/2', { choice: 1 }, first.session).expect(200);
     await rewind(attempt.id, 10);
-    const second = (await call('post', '/start').expect(200)).body;
+    const second = (await call('post', '/start', { consent: true }).expect(200))
+      .body;
     expect(second.questions[2].choice).toBe(1);
     expect(second.test.remainingMs).toBeLessThanOrEqual(20 * MINUTE);
     expect(second.test.remainingMs).toBeGreaterThan(19 * MINUTE);
@@ -286,7 +295,9 @@ describe.skipIf(!safe)('taking a test', () => {
   it('refuses a late answer and submits by itself at the deadline', async () => {
     const { attempt, call } = await apply();
     await openNow(attempt.id);
-    const { session, questions } = (await call('post', '/start')).body;
+    const { session, questions } = (
+      await call('post', '/start', { consent: true })
+    ).body;
     await call(
       'put',
       '/answers/0',
@@ -317,7 +328,7 @@ describe.skipIf(!safe)('taking a test', () => {
   it('submits an abandoned test without any request from the browser', async () => {
     const { attempt, call } = await apply();
     await openNow(attempt.id);
-    await call('post', '/start').expect(200);
+    await call('post', '/start', { consent: true }).expect(200);
     await rewind(attempt.id, 31);
     await attempts.submitExpired();
     expect(
@@ -331,7 +342,7 @@ describe.skipIf(!safe)('taking a test', () => {
       where: { id: attempt.id },
       data: { opensAt: new Date(0), closesAt: new Date(Date.now() - 1000) },
     });
-    await call('post', '/start').expect(403);
+    await call('post', '/start', { consent: true }).expect(403);
     expect((await call('get')).body.test.state).toBe('MISSED');
     const change = (body: object) =>
       http()
@@ -342,7 +353,9 @@ describe.skipIf(!safe)('taking a test', () => {
     await change({ action: 'EXTEND', closesAt: '2020-01-01' }).expect(400);
     const closesAt = new Date(Date.now() + 60 * MINUTE).toISOString();
     await change({ action: 'EXTEND', closesAt }).expect(201);
-    const { session, test } = (await call('post', '/start').expect(200)).body;
+    const { session, test } = (
+      await call('post', '/start', { consent: true }).expect(200)
+    ).body;
     await change({ action: 'EXTEND', closesAt }).expect(409);
     await change({ action: 'ADD_TIME', minutes: 15 }).expect(201);
     const after = (await call('get')).body.test.remainingMs;
@@ -377,12 +390,12 @@ describe.skipIf(!safe)('taking a test', () => {
       where: { skill: 'E2E', textKey: { not: 'e2e 0' } },
       data: { status: 'RETIRED' },
     });
-    await call('post', '/start').expect(409);
+    await call('post', '/start', { consent: true }).expect(409);
     await db.testQuestion.updateMany({
       where: { skill: 'E2E' },
       data: { status: 'APPROVED' },
     });
-    await call('post', '/start').expect(200);
+    await call('post', '/start', { consent: true }).expect(200);
   });
 
   it('takes a support request and lets HR waive the camera', async () => {
@@ -400,5 +413,168 @@ describe.skipIf(!safe)('taking a test', () => {
       .send({ action: 'WAIVE_CAMERA', reason: 'Máy không có camera' })
       .expect(201);
     expect((await call('get')).body.test.cameraRequired).toBe(false);
+  });
+
+  const event = (n: number, type: string, ago: number, duration?: number) => ({
+    id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    type,
+    ago,
+    duration,
+  });
+  const jpeg = () =>
+    Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 240, 1, 64]),
+      Buffer.from([1, 1, 17, 0, 0xff, 0xda, 0, 2]),
+      Buffer.alloc(300, 1),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+  async function sitting() {
+    const person = await apply();
+    await openNow(person.attempt.id);
+    const { session } = (
+      await person.call('post', '/start', { consent: true }).expect(200)
+    ).body;
+    const photo = (data: Buffer, reason = 'RANDOM', key = session) =>
+      http()
+        .post(`/assessment/candidates/${person.id}/test/photos`)
+        .set('X-Tracking-Token', person.token)
+        .set('X-Test-Session', key)
+        .field('reason', reason)
+        .field('ago', '0')
+        .attach('photo', data, 'photo.jpg');
+    const review = async () =>
+      (
+        await http()
+          .get(`/assessment/candidates/${person.id}/attempts`)
+          .set('Authorization', hr)
+          .expect(200)
+      ).body.attempts[0];
+    return { ...person, session, photo, review };
+  }
+
+  it('does not start without consent', async () => {
+    const { attempt, call } = await apply();
+    await openNow(attempt.id);
+    await call('post', '/start', {}).expect(400);
+    await call('post', '/start', { consent: false }).expect(400);
+  });
+
+  it('stores each sign once, lets it grow and shows HR the reasons', async () => {
+    const { call, session, review } = await sitting();
+    const send = (events: object[]) =>
+      call('post', '/events', { events }, session);
+    // Opened, sent twice after a lost reply, then closed with its length.
+    await send([event(1, 'TAB_HIDDEN', 5000)]).expect(200);
+    await send([event(1, 'TAB_HIDDEN', 6000)]).expect(200);
+    const last = await send([
+      event(1, 'TAB_HIDDEN', 90000, 80000),
+      event(2, 'COPY', 0),
+    ]).expect(200);
+    secret(last.body);
+    expect(last.body.remainingMs).toBeGreaterThan(0);
+    await send([event(1, 'TAB_HIDDEN', 9000, 10)]).expect(200);
+    await send([event(3, 'LOOKED_AWAY', 0)]).expect(400);
+    await send([event(3, 'COPY', -5)]).expect(400);
+    await call('post', '/events', { events: [] }, 'wrong').expect(409);
+    const attempt = await review();
+    expect(
+      attempt.events.map((e: { type: string; durationMs: number }) => [
+        e.type,
+        e.durationMs,
+      ]),
+    ).toEqual([
+      ['TAB_HIDDEN', 80000],
+      ['COPY', null],
+    ]);
+    expect(attempt.monitoring.level).toBe('CLOSE_REVIEW');
+    expect(attempt.monitoring.reasons).toHaveLength(2);
+    // A sign cannot be dated before the test began.
+    expect(Date.parse(attempt.events[0].at)).toBeGreaterThanOrEqual(
+      Date.parse(attempt.startedAt),
+    );
+    // Closing the window leaves one open; opening the test again ends it.
+    await send([event(4, 'FOCUS_LOST', 3000)]).expect(200);
+    await call('post', '/start', { consent: true }).expect(200);
+    const again = (await review()).events;
+    expect(
+      again.find((e: { type: string }) => e.type === 'FOCUS_LOST').durationMs,
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      again.find((e: { type: string }) => e.type === 'COPY').durationMs,
+    ).toBeNull();
+    // Signs never end or fail a test by themselves.
+    expect(attempt.status).toBe('IN_PROGRESS');
+  });
+
+  it('notes a long silence of the monitoring, also at the deadline', async () => {
+    const { attempt, call, session, review } = await sitting();
+    await db.$executeRaw`UPDATE test_attempts SET "lastSeenAt"=now() at time zone 'utc' - interval '100 seconds' WHERE id=${attempt.id}`;
+    await call('put', '/answers/0', { choice: 0 }, session).expect(200);
+    await call('post', '/events', { events: [] }, session).expect(200);
+    const [silence] = (await review()).events;
+    expect(silence.type).toBe('SIGNAL_LOST');
+    expect(Math.round(silence.durationMs / 1000)).toBe(100);
+    await rewind(attempt.id, 31);
+    await db.$executeRaw`UPDATE test_attempts SET "lastSeenAt"="startedAt" WHERE id=${attempt.id}`;
+    await attempts.submitExpired();
+    // Moved back in time, so it is no longer the latest one in the list.
+    expect((await review()).events).toContainEqual(
+      expect.objectContaining({
+        type: 'SIGNAL_LOST',
+        durationMs: 30 * MINUTE,
+      }),
+    );
+  });
+
+  it('keeps a limited number of real JPEGs, for HR only, until the candidate is deleted', async () => {
+    const { id, attempt, call, session, photo, review } = await sitting();
+    await photo(jpeg(), 'START').expect(200, { saved: true });
+    await photo(Buffer.from('<svg onload=alert(1)>'.repeat(30))).expect(400);
+    await photo(Buffer.alloc(300 * 1024, 1)).expect(413);
+    await photo(jpeg(), 'SELFIE').expect(400);
+    await photo(jpeg(), 'RANDOM', 'wrong').expect(409);
+    const all = await Promise.all(
+      Array.from({ length: 45 }, () => photo(jpeg())),
+    );
+    expect(all.filter((r) => r.body.saved)).toHaveLength(39);
+    const { photos } = await review();
+    expect(photos).toHaveLength(40);
+    const files = join(folder, 'uploads', 'tests', attempt.id);
+    expect(readdirSync(files)).toHaveLength(40);
+    const path = `/assessment/attempts/${attempt.id}/photos/${photos[0].id}`;
+    await http().get(path).expect(401);
+    const res = await http().get(path).set('Authorization', hr).expect(200);
+    expect(res.headers['content-type']).toBe('image/jpeg');
+    expect(res.headers['cache-control']).toContain('no-store');
+    const other = await sitting();
+    await http()
+      .get(`/assessment/attempts/${other.attempt.id}/photos/${photos[0].id}`)
+      .set('Authorization', hr)
+      .expect(404);
+    await call('post', '/submit', {}, session).expect(200);
+    await photo(jpeg()).expect(409);
+    await db.candidate.update({ where: { id }, data: { aiStatus: 'DONE' } });
+    await app.get(RecruitmentService).deleteCandidate(id);
+    expect(existsSync(files)).toBe(false);
+    expect(await db.testPhoto.count({ where: { attemptId: attempt.id } })).toBe(
+      0,
+    );
+  });
+
+  it('dates an answer that waited for the network when it was chosen', async () => {
+    const { attempt, call, session } = await sitting();
+    await rewind(attempt.id, 5);
+    await call(
+      'put',
+      '/answers/0',
+      { choice: 0, ago: 2 * MINUTE },
+      session,
+    ).expect(200);
+    const [answer] = await db.testAnswer.findMany({
+      where: { attemptId: attempt.id },
+    });
+    expect(Date.now() - answer.firstAt.getTime()).toBeGreaterThanOrEqual(
+      2 * MINUTE,
+    );
   });
 });

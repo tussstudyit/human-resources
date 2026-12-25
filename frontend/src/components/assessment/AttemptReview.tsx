@@ -14,7 +14,11 @@ const names: Record<AttemptChange['action'], string> = {
 };
 
 /** Test results of one candidate, inside their profile. */
-export default function AttemptReview({ candidateId }: { candidateId: string }) {
+export default function AttemptReview({
+  candidateId,
+}: {
+  candidateId: string;
+}) {
   const [data, setData] = useState<AttemptList>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -105,9 +109,8 @@ function Result({
               đúng {a.score}/{a.questionCount} câu (
               {Math.round((a.score! * 100) / a.questionCount)}%)
             </b>
-            ,{' '}
-            {a.submitReason === 'TIMEOUT' ? 'tự nộp khi hết giờ' : 'đã nộp'} lúc{' '}
-            {showTime(a.submittedAt!)}
+            , {a.submitReason === 'TIMEOUT' ? 'tự nộp khi hết giờ' : 'đã nộp'}{' '}
+            lúc {showTime(a.submittedAt!)}
           </>
         ) : a.status === 'IN_PROGRESS' ? (
           <>đang làm, hết giờ lúc {showTime(a.expiresAt!)}</>
@@ -157,6 +160,7 @@ function Result({
           )}
         </div>
       )}
+      {a.monitoring && <Monitoring attempt={a} />}
       {a.status === 'SUBMITTED' && a.paper && (
         <details>
           <summary className="cursor-pointer font-semibold">
@@ -220,6 +224,134 @@ function Result({
   );
 }
 
+const signs: Record<string, string> = {
+  START: 'Bắt đầu',
+  RANDOM: 'Ngẫu nhiên',
+  TAB_HIDDEN: 'Chuyển tab hoặc thu nhỏ trang',
+  FOCUS_LOST: 'Bấm sang cửa sổ khác',
+  FULLSCREEN_EXIT: 'Thoát toàn màn hình',
+  COPY: 'Thử sao chép',
+  PASTE: 'Thử dán',
+  CONTEXT_MENU: 'Bấm chuột phải',
+  PRINT: 'Thử in trang',
+  SECOND_SCREEN: 'Có màn hình thứ hai',
+  FACE_ABSENT: 'Không thấy khuôn mặt',
+  MULTIPLE_FACES: 'Có nhiều khuôn mặt',
+  CAMERA_OFF: 'Camera tắt hoặc mất hình',
+  CAMERA_COVERED: 'Camera bị che',
+  SIGNAL_LOST: 'Mất tín hiệu giám sát',
+};
+const marks = {
+  CLEAR: ['Không đáng ngại', 'bg-emerald-50 text-emerald-900'],
+  REVIEW: ['Cần xem', 'bg-amber-50 text-amber-950'],
+  CLOSE_REVIEW: ['Cần xem kỹ', 'bg-red-50 text-red-900'],
+} as const;
+const time = (iso: string) =>
+  new Date(iso).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+function Monitoring({ attempt: a }: { attempt: Attempt }) {
+  const { level, reasons } = a.monitoring!;
+  const [label, tone] = marks[level];
+  return (
+    <div className="space-y-3">
+      <div className={'space-y-2 rounded-lg p-3 ' + tone}>
+        <p>
+          Giám sát: <b>{label}</b>
+        </p>
+        {reasons.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5">
+            {reasons.map((r) => (
+              <li key={r.text}>{r.text}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="text-slate-600">
+        Các dấu hiệu này không phải bằng chứng gian lận và không làm thay đổi
+        điểm. Hãy xem ảnh, thời điểm và hỏi ứng viên trước khi kết luận.
+        {!a.cameraRequired && ' Lượt thi này được miễn camera.'}
+      </p>
+      {a.events.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold">
+            Dòng thời gian ({a.events.length})
+          </summary>
+          <ol className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+            {a.events.map((e) => (
+              <li key={e.id}>
+                <span className="tabular-nums">{time(e.at)}</span>{' '}
+                {signs[e.type] ?? e.type}
+                {e.durationMs !== null &&
+                  `, ${Math.max(1, Math.round(e.durationMs / 1000))} giây`}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {a.photos.length > 0 && <Photos attempt={a} />}
+    </div>
+  );
+}
+
+/** Loaded only when opened, with the HR session; the pictures have no public link. */
+function Photos({ attempt: a }: { attempt: Attempt }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold">
+        Ảnh từ camera ({a.photos.length})
+      </summary>
+      {open && (
+        <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {a.photos.map((p) => (
+            <li key={p.id}>
+              <Photo
+                path={`/assessment/attempts/${a.id}/photos/${p.id}`}
+                label={`${time(p.at)} ${signs[p.reason] ?? p.reason}`}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+function Photo({ path, label }: { path: string; label: string }) {
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    let made = '';
+    api
+      .get<Blob>(path, { responseType: 'blob', signal: ctrl.signal })
+      .then(({ data }) => {
+        if (ctrl.signal.aborted) return;
+        made = URL.createObjectURL(data);
+        setUrl(made);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setFailed(true);
+      });
+    return () => {
+      ctrl.abort();
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [path]);
+  return (
+    <figure className="space-y-1">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={label} className="w-full rounded-lg" />
+      ) : (
+        <p className="grid aspect-4/3 place-items-center rounded-lg bg-slate-100 text-xs">
+          {failed ? 'Không tải được ảnh' : 'Đang tải…'}
+        </p>
+      )}
+      <figcaption className="text-xs text-slate-600">{label}</figcaption>
+    </figure>
+  );
+}
+
 /** Every change to a test needs a reason, which stays in its history. */
 function Action({
   title,
@@ -273,7 +405,9 @@ function Action({
       {extra && (
         <label className="block space-y-1">
           <span className="font-medium">
-            {extra === 'minutes' ? 'Số phút cộng thêm' : 'Hạn mới (giờ Việt Nam)'}
+            {extra === 'minutes'
+              ? 'Số phút cộng thêm'
+              : 'Hạn mới (giờ Việt Nam)'}
           </span>
           <input
             className={field}

@@ -80,6 +80,27 @@ export interface StartedTest {
   }[];
 }
 
+export type SignType =
+  | 'TAB_HIDDEN'
+  | 'FOCUS_LOST'
+  | 'FULLSCREEN_EXIT'
+  | 'COPY'
+  | 'PASTE'
+  | 'CONTEXT_MENU'
+  | 'PRINT'
+  | 'SECOND_SCREEN'
+  | 'FACE_ABSENT'
+  | 'MULTIPLE_FACES'
+  | 'CAMERA_OFF'
+  | 'CAMERA_COVERED';
+export interface MonitoringEvent {
+  id: string;
+  type: SignType | 'SIGNAL_LOST';
+  at: string;
+  /** Null for something without a length, or that never ended. */
+  durationMs: number | null;
+}
+
 export interface AttemptChange {
   id: string;
   action:
@@ -123,6 +144,12 @@ export interface Attempt {
   supportNote: string | null;
   supportAt: string | null;
   answers: { position: number; choice: number | null; firstAt: string }[];
+  events: MonitoringEvent[];
+  photos: { id: string; reason: string; at: string }[];
+  monitoring: {
+    level: 'CLEAR' | 'REVIEW' | 'CLOSE_REVIEW';
+    reasons: { level: 'REVIEW' | 'CLOSE_REVIEW'; text: string }[];
+  } | null;
   changes: AttemptChange[];
 }
 export interface AttemptList {

@@ -11,8 +11,17 @@ import {
 import { Prisma, type TestAttempt } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AttemptChangeDto } from './dto/assessment.dto.js';
+import type { AttemptChangeDto, EventDto } from './dto/assessment.dto.js';
+import {
+  assess,
+  INSTANT_EVENTS,
+  isSmallJpeg,
+  MAX_EVENTS,
+  MAX_PHOTOS,
+  SILENCE_MS,
+} from './monitoring.js';
 import { drawPaper, scoreOf, testWindow, type PaperQuestion } from './paper.js';
+import { photoFile, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
@@ -121,9 +130,27 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           },
         });
       }
+      await this.noteSilence(tx, attempt, now);
+      // Whatever the last window left open, such as being closed, ends here.
+      for (const { id: event, at } of await tx.testEvent.findMany({
+        where: {
+          attemptId: id,
+          durationMs: null,
+          type: { notIn: [...INSTANT_EVENTS] },
+        },
+      }))
+        await tx.testEvent.update({
+          where: { id: event },
+          data: { durationMs: now.getTime() - at.getTime() },
+        });
       await tx.testAttempt.update({
         where: { id },
-        data: { sessionHash: hash(key), sessions: { increment: 1 } },
+        data: {
+          sessionHash: hash(key),
+          sessions: { increment: 1 },
+          consentAt: attempt.consentAt ?? now,
+          lastSeenAt: now,
+        },
       });
       const answers = await tx.testAnswer.findMany({
         where: { attemptId: id },
@@ -147,6 +174,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     session: string,
     position: number,
     choice: number | null,
+    ago = 0,
   ) {
     return this.inSession(candidateId, session, async (tx, attempt) => {
       const question = (attempt.paper as PaperQuestion[])[position];
@@ -154,10 +182,87 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException('Lựa chọn không hợp lệ.');
       await tx.testAnswer.upsert({
         where: { attemptId_position: { attemptId: attempt.id, position } },
-        create: { attemptId: attempt.id, position, choice },
+        // ago: how long the choice waited for the network before it arrived.
+        create: {
+          attemptId: attempt.id,
+          position,
+          choice,
+          firstAt: this.happened(attempt, ago),
+        },
         update: { choice },
       });
       return { saved: true, remainingMs: this.remaining(attempt) };
+    });
+  }
+
+  /** Doubles as the heartbeat, so it is sent even when nothing happened. */
+  async report(candidateId: string, session: string, events: EventDto[]) {
+    return this.inSession(candidateId, session, async (tx, attempt) => {
+      await this.noteSilence(tx, attempt, new Date());
+      const known = new Map(
+        (await tx.testEvent.findMany({ where: { attemptId: attempt.id } })).map(
+          (e) => [e.clientId, e],
+        ),
+      );
+      for (const event of events) {
+        const durationMs = event.duration ?? null;
+        const old = known.get(event.id);
+        if (old) {
+          // The same event again, now finished or longer. It never gets shorter.
+          if (durationMs !== null && durationMs > (old.durationMs ?? -1))
+            await tx.testEvent.update({
+              where: { id: old.id },
+              data: { durationMs },
+            });
+          continue;
+        }
+        if (known.size >= MAX_EVENTS) continue;
+        known.set(
+          event.id,
+          await tx.testEvent.create({
+            data: {
+              attemptId: attempt.id,
+              clientId: event.id,
+              type: event.type,
+              at: this.happened(attempt, event.ago),
+              durationMs,
+            },
+          }),
+        );
+      }
+      await tx.testAttempt.update({
+        where: { id: attempt.id },
+        data: { lastSeenAt: new Date() },
+      });
+      return { remainingMs: this.remaining(attempt) };
+    });
+  }
+
+  async addPhoto(
+    candidateId: string,
+    session: string,
+    file: Buffer,
+    reason: string,
+    ago: number,
+  ) {
+    if (!isSmallJpeg(file))
+      throw new BadRequestException('Cần ảnh JPEG nhỏ từ camera.');
+    return this.inSession(candidateId, session, async (tx, attempt) => {
+      const count = await tx.testPhoto.count({
+        where: { attemptId: attempt.id },
+      });
+      if (count >= MAX_PHOTOS) return { saved: false };
+      const photo = await tx.testPhoto.create({
+        data: {
+          attemptId: attempt.id,
+          reason,
+          at: this.happened(attempt, ago),
+          bytes: file.length,
+        },
+      });
+      // Last, so a full disk undoes the row as well.
+      await savePhoto(attempt.id, photo.id, file);
+      return { saved: true };
     });
   }
 
@@ -204,6 +309,8 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       include: {
         answers: { orderBy: { position: 'asc' } },
         changes: { orderBy: { createdAt: 'desc' } },
+        events: { orderBy: { at: 'asc' }, omit: { clientId: true } },
+        photos: { orderBy: { at: 'asc' } },
       },
       omit: { sessionHash: true },
     });
@@ -224,12 +331,28 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       attempts: attempts.map(({ changes, ...attempt }) => ({
         ...attempt,
         missed: attempt.status === 'SCHEDULED' && attempt.closesAt < new Date(),
+        monitoring: attempt.startedAt
+          ? assess(
+              attempt,
+              attempt.events,
+              attempt.answers,
+              attempt.photos.length,
+            )
+          : null,
         changes: changes.map(({ actorId, ...change }) => ({
           ...change,
           actor: names.get(actorId) ?? 'Tài khoản đã xóa',
         })),
       })),
     };
+  }
+
+  async photo(attemptId: string, photoId: string) {
+    const photo = await this.prisma.testPhoto.findFirst({
+      where: { id: photoId, attemptId },
+    });
+    if (!photo) throw new NotFoundException('Không tìm thấy ảnh.');
+    return photoFile(attemptId, photoId);
   }
 
   /** A first test for someone who applied earlier, or another try. */
@@ -384,6 +507,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     submitReason: 'CANDIDATE' | 'TIMEOUT',
     submittedAt: Date,
   ) {
+    await this.noteSilence(tx, attempt, submittedAt);
     const answers = await tx.testAnswer.findMany({
       where: { attemptId: attempt.id },
     });
@@ -397,6 +521,25 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         sessionHash: null,
       },
     });
+  }
+  /** The browser cannot report its own silence, so the server does. */
+  private async noteSilence(tx: Tx, attempt: TestAttempt, until: Date) {
+    const last = attempt.lastSeenAt;
+    if (!last || until.getTime() - last.getTime() < SILENCE_MS) return;
+    await tx.testEvent.create({
+      data: {
+        attemptId: attempt.id,
+        clientId: 'silence-' + last.getTime(),
+        type: 'SIGNAL_LOST',
+        at: last,
+        durationMs: until.getTime() - last.getTime(),
+      },
+    });
+  }
+  /** The browser says how long ago, so its clock does not matter. */
+  private happened(attempt: TestAttempt, ago: number) {
+    const start = attempt.startedAt!.getTime();
+    return new Date(Math.max(start, Date.now() - ago));
   }
   private async currentId(candidateId: string) {
     const attempt = await this.prisma.testAttempt.findFirst({

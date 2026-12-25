@@ -1,7 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import type { Difficulty, QuestionInput, TestQuestion } from '@/types/assessment';
+import type {
+  Difficulty,
+  QuestionInput,
+  TestQuestion,
+} from '@/types/assessment';
 import { field, LETTERS, levels, primary, reason, secondary } from './shared';
 
 export default function QuestionForm({
@@ -44,7 +48,8 @@ export default function QuestionForm({
       difficulty: draft.difficulty,
     };
     try {
-      if (question) await api.patch('/assessment/questions/' + question.id, body);
+      if (question)
+        await api.patch('/assessment/questions/' + question.id, body);
       else await api.post('/assessment/questions', body);
       saved();
     } catch (e) {

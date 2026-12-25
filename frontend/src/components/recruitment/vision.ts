@@ -6,6 +6,7 @@ export function inspect(faces: Point[][], luma: number, blink: number) {
   const empty = {
     count,
     light,
+    luma,
     blink,
     center: false,
     forward: false,
@@ -30,7 +31,7 @@ export function inspect(faces: Point[][], luma: number, blink: number) {
     Math.abs(f[1].x - x) < width * 0.14 &&
     gaze(33, 133, 468) &&
     gaze(362, 263, 473);
-  return { count, light, blink, center, forward, x, y };
+  return { count, light, luma, blink, center, forward, x, y };
 }
 // Bounding box of one face, in 0-1 video coordinates.
 export function outline(face: Point[]) {

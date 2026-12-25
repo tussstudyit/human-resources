@@ -21,6 +21,7 @@ import { ApplyJobDto } from './dto/apply-job.dto.js';
 import { AiEvaluationDto } from './dto/ai-evaluation.dto.js';
 
 import { prepareClip, folder, removeClip } from './interview-media.js';
+import { removePhotos } from '../assessment/photo-files.js';
 
 @Injectable()
 export class RecruitmentService {
@@ -486,14 +487,27 @@ export class RecruitmentService {
         },
         select: { videoPath: true },
       });
+      const attempts = await tx.testAttempt.findMany({
+        where: { candidateId: id },
+        select: { id: true },
+      });
       await tx.candidate.delete({ where: { id } });
       return {
         cvUrl: candidate.cvUrl,
         shared: shared > 0,
+        attempts: attempts.map((a) => a.id),
         clips: [...clips.map((c) => c.id), ...answers.map((a) => a.videoPath!)],
       };
     });
     let fileCleanupPending = false;
+    for (const attempt of removed.attempts) {
+      try {
+        await removePhotos(attempt);
+      } catch {
+        fileCleanupPending = true;
+        this.logger.error('Test photo cleanup pending: ' + attempt);
+      }
+    }
     for (const clip of removed.clips) {
       try {
         await removeClip(clip);

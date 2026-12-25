@@ -1,5 +1,10 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import {
   advance,
@@ -15,21 +20,37 @@ export type StageState = {
   sample?: Sample;
   /** The candidate is framed, lit and has blinked. */
   ready: boolean;
+  /** A small JPEG of the current picture, or null when there is none. */
+  capture: () => Promise<Blob | null>;
 };
+const noPhoto = async () => null;
 export default function CameraStage({
   close,
   recording = false,
   hidden = false,
+  audio = true,
+  interval = 85,
+  compact = false,
   children,
 }: {
   close: (message?: string) => void;
   recording?: boolean;
   hidden?: boolean;
+  audio?: boolean;
+  /** Milliseconds between two looks at the picture. */
+  interval?: number;
+  /** Only the picture, without hints. */
+  compact?: boolean;
   children: (state: StageState) => ReactNode;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const exit = useRef(close);
+  const every = useRef(interval);
+  useEffect(() => {
+    every.current = interval;
+  }, [interval]);
   const [stream, setStream] = useState<MediaStream>();
+  const [capture, setCapture] = useState<StageState['capture']>(() => noPhoto);
   const [sample, setSample] = useState<Sample>();
   const [stage, setStage] = useState(0);
   const [view, setView] = useState({ width: 640, height: 480 });
@@ -43,11 +64,13 @@ export default function CameraStage({
     const fail = () => {
       if (!stopped)
         exit.current(
-          'Camera hoặc mic bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.',
+          audio
+            ? 'Camera hoặc mic bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.'
+            : 'Camera bị gián đoạn. Hãy kiểm tra thiết bị rồi thử lại.',
         );
     };
     async function start() {
-      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
+      if (!navigator.mediaDevices?.getUserMedia || (audio && !window.MediaRecorder))
         throw Error();
       media = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -55,7 +78,7 @@ export default function CameraStage({
           width: { ideal: 640 },
           height: { ideal: 480 },
         },
-        audio: true,
+        audio,
       });
       if (stopped) {
         media.getTracks().forEach((t) => t.stop());
@@ -80,12 +103,27 @@ export default function CameraStage({
         return;
       }
       setStream(media);
+      setCapture(() => async () => {
+        if (!player.videoWidth || player.readyState < 2) return null;
+        const photo = document.createElement('canvas');
+        photo.width = 320;
+        photo.height = Math.round((320 * player.videoHeight) / player.videoWidth);
+        photo
+          .getContext('2d')!
+          .drawImage(player, 0, 0, photo.width, photo.height);
+        return new Promise<Blob | null>((done) =>
+          photo.toBlob(done, 'image/jpeg', 0.6),
+        );
+      });
       const canvas = document.createElement('canvas');
       canvas.width = 48;
       canvas.height = 36;
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
       let prev = -1;
+      let seen = 0;
       timer = window.setInterval(() => {
+        if (performance.now() - seen < every.current) return;
+        seen = performance.now();
         if (!model || player.readyState < 2 || prev === player.currentTime)
           return;
         prev = player.currentTime;
@@ -123,8 +161,8 @@ export default function CameraStage({
       if (!stopped)
         exit.current(
           e?.name === 'NotAllowedError'
-            ? 'Hãy cho phép sử dụng camera và mic trong trình duyệt.'
-            : 'Không mở được thiết bị hoặc mô hình. Hãy dùng HTTPS hoặc localhost và kiểm tra quyền camera, mic.',
+            ? `Hãy cho phép sử dụng camera${audio ? ' và mic' : ''} trong trình duyệt.`
+            : `Không mở được thiết bị hoặc mô hình. Hãy dùng HTTPS hoặc localhost và kiểm tra quyền camera${audio ? ', mic' : ''}.`,
         );
     });
     return () => {
@@ -134,7 +172,7 @@ export default function CameraStage({
       media?.getTracks().forEach((t) => t.stop());
       player.srcObject = null;
     };
-  }, []);
+  }, [audio]);
   return (
     <>
       <div
@@ -177,6 +215,7 @@ export default function CameraStage({
             />
           ))}
         </svg>
+        {!compact && (
         <div className="absolute top-3 left-3 rounded-lg bg-black/80 px-3 py-1 text-sm text-white">
           {!sample
             ? 'Đang chuẩn bị camera…'
@@ -196,15 +235,16 @@ export default function CameraStage({
                           ? 'Mở mắt'
                           : 'Nhìn thẳng rồi chớp mắt chậm'}
         </div>
+        )}
       </div>
-      {sample && !hidden && (
+      {sample && !hidden && !compact && (
         <div className="flex flex-wrap gap-3 text-sm">
           <span>{sample.count > 1 ? '2+' : sample.count} khuôn mặt</span>
           <span>{sample.light ? 'Đủ sáng' : 'Ánh sáng chưa đạt'}</span>
           <span>{sample.center ? 'Trong khung' : 'Kiểm tra khung hình'}</span>
         </div>
       )}
-      {children({ stream, sample, ready: stage === 3 })}
+      {children({ stream, sample, ready: stage === 3, capture })}
     </>
   );
 }

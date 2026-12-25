@@ -25,7 +25,24 @@ let broken: Record<string, 'network' | { status: number; body: object }>;
 const json = (status: number, body: object) =>
   new Response(JSON.stringify(body), { status });
 
+let full: Element | null;
+let focused: boolean;
 beforeEach(() => {
+  full = null;
+  focused = true;
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, value: true },
+    fullscreenElement: { configurable: true, get: () => full },
+    exitFullscreen: {
+      configurable: true,
+      value: async () => void (full = null),
+    },
+  });
+  document.documentElement.requestFullscreen = async () => {
+    full = document.documentElement;
+  };
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => focused);
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/143 Edg/143');
   vi.useFakeTimers({ shouldAdvanceTime: true });
   test = { ...base };
   requests = [];
@@ -48,13 +65,22 @@ beforeEach(() => {
           session: 'key',
           test,
           questions: [
-            { position: 0, text: 'Câu đầu?', options: ['A1', 'B1'], choice: null },
+            {
+              position: 0,
+              text: 'Câu đầu?',
+              options: ['A1', 'B1'],
+              choice: null,
+            },
             { position: 1, text: 'Câu hai?', options: ['A2', 'B2'], choice: 1 },
           ],
         });
       }
       if (path === '/submit')
         test = { ...test, state: 'SUBMITTED', submittedAt: base.opensAt };
+      if (path === '/events')
+        return test.state === 'IN_PROGRESS'
+          ? json(200, { remainingMs: test.remainingMs })
+          : json(409, { code: 'TEST_CLOSED', message: 'x' });
       return json(200, { test });
     }),
   );
@@ -62,6 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 const enter = async () => {
   render(<TestRoom id={id} token="t" />);
@@ -84,7 +111,11 @@ it('shows saved answers, saves each choice and submits after a confirmation', as
   fireEvent.click(screen.getByLabelText('A. A1'));
   await vi.waitFor(() =>
     expect(saves()).toEqual([
-      { method: 'PUT', path: '/answers/0', body: { choice: 0 } },
+      {
+        method: 'PUT',
+        path: '/answers/0',
+        body: { choice: 0, ago: expect.any(Number) },
+      },
     ]),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Nộp bài ngay' }));
@@ -100,12 +131,17 @@ it('keeps the last choice while offline and sends it when the network is back', 
   delete broken['/answers/0'];
   await act(() => vi.advanceTimersByTimeAsync(2500));
   expect(await screen.findByText(/đều được lưu/)).toBeVisible();
-  expect(saves().at(-1)!.body).toEqual({ choice: 1 });
+  expect(saves().at(-1)!.body).toMatchObject({ choice: 1 });
 });
 
 it('ends when the time is over', async () => {
   await enter();
-  test = { ...test, state: 'SUBMITTED', timedOut: true, submittedAt: base.opensAt };
+  test = {
+    ...test,
+    state: 'SUBMITTED',
+    timedOut: true,
+    submittedAt: base.opensAt,
+  };
   await act(() => vi.advanceTimersByTimeAsync(1801000));
   expect(await screen.findByText(/Đã hết giờ/)).toBeVisible();
   expect(screen.queryByRole('radio')).toBeNull();
@@ -125,7 +161,7 @@ it('stops when the test is opened in another window', async () => {
 it('takes added time from the server', async () => {
   await enter();
   test = { ...test, remainingMs: 2700000 };
-  await act(() => vi.advanceTimersByTimeAsync(20500));
+  await act(() => vi.advanceTimersByTimeAsync(10500));
   expect(screen.getByRole('timer')).toHaveTextContent(/^4[45]:/);
 });
 
@@ -151,4 +187,73 @@ it('opens the door by itself at the right time, and sends a support request', as
     'href',
     `/bai-kiem-tra#${id}/t`,
   );
+});
+
+const signs = () =>
+  requests
+    .filter((r) => r.path === '/events')
+    .flatMap((r) => (r.body as { events: { type: string }[] }).events);
+
+it('hides the question while the candidate is away, and reports how long', async () => {
+  await enter();
+  focused = false;
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(screen.queryByText('Câu đầu?')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Đồng hồ vẫn chạy');
+  expect(screen.getByRole('timer')).toHaveTextContent('29:');
+  focused = true;
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.getByText('Câu đầu?')).toBeVisible();
+  full = null;
+  fireEvent(document, new Event('fullscreenchange'));
+  expect(await screen.findByText(/thoát toàn màn hình/)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Quay lại toàn màn hình' }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(11000));
+  expect(screen.getByText('Câu đầu?')).toBeVisible();
+  const sent = signs();
+  expect([...new Set(sent.map((s) => s.type))]).toEqual([
+    'FOCUS_LOST',
+    'FULLSCREEN_EXIT',
+  ]);
+  expect(sent.findLast((s) => s.type === 'FOCUS_LOST')).toMatchObject({
+    duration: expect.any(Number),
+  });
+});
+
+it('blocks copying and the context menu, and reports them', async () => {
+  await enter();
+  expect(fireEvent.copy(screen.getByText('Câu đầu?'))).toBe(false);
+  expect(fireEvent.contextMenu(screen.getByText('Câu đầu?'))).toBe(false);
+  expect(fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true })).toBe(
+    false,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(10500));
+  expect(
+    signs()
+      .map((s) => s.type)
+      .sort(),
+  ).toEqual(['CONTEXT_MENU', 'COPY', 'PRINT']);
+});
+
+it('needs consent and a camera when HR did not waive it', async () => {
+  test.cameraRequired = true;
+  render(<TestRoom id={id} token="t" />);
+  const button = await screen.findByRole('button', { name: /Bật camera/ });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/Không quay video, không ghi âm/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button);
+  // This environment has no camera.
+  expect(await screen.findByRole('alert')).toHaveTextContent('camera');
+  expect(screen.queryByRole('button', { name: /Bắt đầu/ })).toBeNull();
+  expect(requests.some((r) => r.path === '/start')).toBe(false);
+});
+
+it('sends people on a phone to a computer', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone Mobile');
+  render(<TestRoom id={id} token="t" />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('máy tính');
+  expect(screen.queryByRole('button')).toBeNull();
 });
