@@ -187,15 +187,14 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   async start(candidateId: string) {
     const id = await this.requireId(candidateId);
     const key = randomBytes(24).toString('base64url');
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       let attempt = await this.locked(tx, id);
       const now = new Date();
-      if (attempt.status === 'SUBMITTED')
-        throw new ConflictException('Bài thi này đã nộp.');
+      if (attempt.status === 'SUBMITTED') return null;
       if (attempt.status === 'SCHEDULED') {
         if (now < attempt.opensAt)
           throw new ForbiddenException('Chưa tới giờ mở bài thi.');
-        if (now > attempt.closesAt)
+        if (now >= attempt.closesAt)
           throw new ForbiddenException(
             'Bài thi đã đóng. Hãy liên hệ bộ phận tuyển dụng nếu bạn cần hỗ trợ.',
           );
@@ -273,6 +272,9 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         })),
       };
     });
+    // Let locked() commit an automatic submission before reporting a conflict.
+    if (!result) throw new ConflictException('Bài thi này đã nộp.');
+    return result;
   }
 
   async answer(
@@ -387,16 +389,18 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
 
   async support(candidateId: string, note: string) {
     const id = await this.requireId(candidateId);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const attempt = await this.locked(tx, id);
-      if (attempt.status === 'SUBMITTED')
-        throw new ConflictException('Bài thi này đã nộp.');
+      if (attempt.status === 'SUBMITTED') return null;
       await tx.testAttempt.update({
         where: { id },
         data: { supportNote: note, supportAt: new Date() },
       });
       return { requested: true };
     });
+    // Let locked() commit an automatic submission before reporting a conflict.
+    if (!result) throw new ConflictException('Bài thi này đã nộp.');
+    return result;
   }
 
   // ----------------------------------------------------------------------- HR
@@ -517,12 +521,9 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   }
 
   async change(id: string, dto: AttemptChangeDto, actorId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const attempt = await this.locked(tx, id);
-      if (attempt.status === 'SUBMITTED')
-        throw new ConflictException(
-          'Bài thi đã nộp. Hãy tạo lượt thi lại nếu cần.',
-        );
+      if (attempt.status === 'SUBMITTED') return null;
       const now = new Date();
       const waiting = attempt.status === 'SCHEDULED';
       let data: Prisma.TestAttemptUpdateInput;
@@ -581,6 +582,9 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       });
       return { changed: true };
     });
+    // Let locked() commit an automatic submission before reporting a conflict.
+    if (!result) throw new ConflictException('Bài thi đã nộp. Hãy tạo lượt thi lại nếu cần.');
+    return result;
   }
 
   // ------------------------------------------------------------------ helpers
