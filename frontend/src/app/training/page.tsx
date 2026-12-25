@@ -792,7 +792,7 @@ export default function TrainingPage() {
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
           {/* Hero Banner */}
-          <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 md:p-8 text-white border border-slate-800 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+          <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 md:p-8 text-white border border-slate-800 shadow-xl flex flex-col gap-5">
             <div className="relative z-10 space-y-2">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] text-indigo-300 uppercase tracking-wider bg-indigo-950/80 px-2.5 py-1 rounded-md border border-indigo-800/60 flex-wrap">
                 <GraduationCap className="w-3.5 h-3.5 text-indigo-400" />
@@ -814,7 +814,7 @@ export default function TrainingPage() {
               </p>
             </div>
 
-            <div className="relative z-10 flex items-center gap-2.5 shrink-0 flex-wrap">
+            <div className="relative z-10 flex items-center gap-2.5 flex-wrap">
               {isHR && employees.length > 0 && (
                 <div className="inline-flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 max-w-full min-w-0">
                   <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
