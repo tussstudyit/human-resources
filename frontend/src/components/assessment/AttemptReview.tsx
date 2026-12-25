@@ -1,0 +1,319 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+import type { Attempt, AttemptChange, AttemptList } from '@/types/assessment';
+import { field, LETTERS, primary, reason, secondary, showTime } from './shared';
+
+const names: Record<AttemptChange['action'], string> = {
+  OPEN_NOW: 'Mở sớm',
+  EXTEND: 'Gia hạn',
+  ADD_TIME: 'Cộng giờ',
+  WAIVE_CAMERA: 'Miễn camera',
+  INVITE: 'Mời thi',
+  RETAKE: 'Cho thi lại',
+};
+
+/** Test results of one candidate, inside their profile. */
+export default function AttemptReview({ candidateId }: { candidateId: string }) {
+  const [data, setData] = useState<AttemptList>();
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api
+      .get<AttemptList>(`/assessment/candidates/${candidateId}/attempts`, {
+        signal: ctrl.signal,
+      })
+      .then((r) => {
+        if (ctrl.signal.aborted) return;
+        setData(r.data);
+        setError('');
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted)
+          setError(reason(e, 'Không tải được bài thi.'));
+      });
+    return () => ctrl.abort();
+  }, [candidateId, revision]);
+  const refresh = () => setRevision((n) => n + 1);
+  const last = data?.attempts[0];
+  return (
+    <section
+      aria-label="Bài thi trắc nghiệm"
+      className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-900"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-bold">Bài thi trắc nghiệm</h3>
+        <button className="font-semibold text-rose-700" onClick={refresh}>
+          Tải lại
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+      {!data && !error && <p role="status">Đang tải…</p>}
+      {data && !last && (
+        <p>
+          {data.testEnabled
+            ? 'Ứng viên nộp hồ sơ trước khi vị trí này bật bài thi.'
+            : 'Vị trí này chưa bật bài thi.'}
+        </p>
+      )}
+      {data?.attempts.map((attempt, i) => (
+        <Result
+          key={attempt.id}
+          attempt={attempt}
+          latest={!i}
+          changed={refresh}
+        />
+      ))}
+      {data?.testEnabled && (!last || last.status === 'SUBMITTED') && (
+        <Action
+          title={last ? 'Cho thi lại' : 'Mời thi'}
+          send={(body) =>
+            api.post(`/assessment/candidates/${candidateId}/attempts`, body)
+          }
+          done={refresh}
+        />
+      )}
+    </section>
+  );
+}
+
+function Result({
+  attempt: a,
+  latest,
+  changed,
+}: {
+  attempt: Attempt;
+  latest: boolean;
+  changed: () => void;
+}) {
+  const change = (action: string) => (body: object) =>
+    api.post(`/assessment/attempts/${a.id}/changes`, { action, ...body });
+  const waiting = a.status === 'SCHEDULED';
+  const [opened] = useState(() => Date.now());
+  return (
+    <div className="space-y-3 border-t border-slate-200 pt-3">
+      <p>
+        <b>Lượt {a.number}: </b>
+        {a.status === 'SUBMITTED' ? (
+          <>
+            <b className="text-base">
+              đúng {a.score}/{a.questionCount} câu (
+              {Math.round((a.score! * 100) / a.questionCount)}%)
+            </b>
+            ,{' '}
+            {a.submitReason === 'TIMEOUT' ? 'tự nộp khi hết giờ' : 'đã nộp'} lúc{' '}
+            {showTime(a.submittedAt!)}
+          </>
+        ) : a.status === 'IN_PROGRESS' ? (
+          <>đang làm, hết giờ lúc {showTime(a.expiresAt!)}</>
+        ) : a.missed ? (
+          <>không vào thi, đã đóng lúc {showTime(a.closesAt)}</>
+        ) : (
+          <>
+            chưa thi, mở từ {showTime(a.opensAt)} đến {showTime(a.closesAt)}
+          </>
+        )}
+      </p>
+      {a.status === 'SUBMITTED' && (
+        <p className="text-slate-600">
+          Điểm bài thi để riêng, không cộng vào điểm CV.
+        </p>
+      )}
+      {a.supportAt && (
+        <p className="rounded-lg bg-amber-50 p-3 whitespace-pre-wrap text-amber-950">
+          <b>Ứng viên cần hỗ trợ</b> ({showTime(a.supportAt)}): {a.supportNote}
+        </p>
+      )}
+      {latest && a.status !== 'SUBMITTED' && (
+        <div className="space-y-2">
+          {waiting && !a.missed && Date.parse(a.opensAt) > opened && (
+            <Action title="Mở sớm" send={change('OPEN_NOW')} done={changed} />
+          )}
+          {waiting && (
+            <Action
+              title="Gia hạn"
+              extra="closesAt"
+              send={change('EXTEND')}
+              done={changed}
+            />
+          )}
+          <Action
+            title="Cộng giờ"
+            extra="minutes"
+            send={change('ADD_TIME')}
+            done={changed}
+          />
+          {a.cameraRequired && (
+            <Action
+              title="Miễn camera"
+              send={change('WAIVE_CAMERA')}
+              done={changed}
+            />
+          )}
+        </div>
+      )}
+      {a.status === 'SUBMITTED' && a.paper && (
+        <details>
+          <summary className="cursor-pointer font-semibold">
+            Xem từng câu
+          </summary>
+          <ol className="mt-3 space-y-4">
+            {a.paper.map((q, position) => {
+              const choice =
+                a.answers.find((x) => x.position === position)?.choice ?? null;
+              return (
+                <li key={position} className="space-y-1">
+                  <p className="font-medium whitespace-pre-wrap">
+                    {position + 1}. {q.text}
+                  </p>
+                  <ul>
+                    {q.options.map((option, i) => (
+                      <li
+                        key={i}
+                        className={
+                          'whitespace-pre-wrap ' +
+                          (i === q.correct
+                            ? 'font-semibold text-emerald-800'
+                            : i === choice
+                              ? 'text-red-800'
+                              : 'text-slate-600')
+                        }
+                      >
+                        {LETTERS[i]}. {option}
+                        {i === q.correct && ' (đáp án đúng)'}
+                        {i === choice && ' (ứng viên chọn)'}
+                      </li>
+                    ))}
+                  </ul>
+                  {choice === null && (
+                    <p className="text-slate-600">Không trả lời.</p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </details>
+      )}
+      {a.changes.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold">
+            Lịch sử thay đổi ({a.changes.length})
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {a.changes.map((c) => (
+              <li key={c.id}>
+                {showTime(c.createdAt)}, {c.actor}: {names[c.action]}
+                {c.detail?.minutes && ` ${c.detail.minutes} phút`}
+                {c.detail?.to && ` tới ${showTime(c.detail.to)}`}. Lý do:{' '}
+                {c.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Every change to a test needs a reason, which stays in its history. */
+function Action({
+  title,
+  extra,
+  send,
+  done,
+}: {
+  title: string;
+  extra?: 'minutes' | 'closesAt';
+  send: (body: object) => Promise<unknown>;
+  done: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [why, setWhy] = useState('');
+  const [value, setValue] = useState(extra === 'minutes' ? '15' : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!open)
+    return (
+      <button className={secondary + ' mr-2'} onClick={() => setOpen(true)}>
+        {title}
+      </button>
+    );
+  return (
+    <form
+      aria-label={title}
+      className="space-y-3 rounded-lg border border-slate-200 p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+          await send({
+            reason: why.trim(),
+            ...(extra === 'minutes' && { minutes: Number(value) }),
+            // The box has no zone; HR means Vietnam time.
+            ...(extra === 'closesAt' && {
+              closesAt: new Date(value + ':00+07:00').toISOString(),
+            }),
+          });
+          setOpen(false);
+          setWhy('');
+          done();
+        } catch (err) {
+          setError(reason(err, 'Không thực hiện được. Hãy thử lại.'));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {extra && (
+        <label className="block space-y-1">
+          <span className="font-medium">
+            {extra === 'minutes' ? 'Số phút cộng thêm' : 'Hạn mới (giờ Việt Nam)'}
+          </span>
+          <input
+            className={field}
+            required
+            type={extra === 'minutes' ? 'number' : 'datetime-local'}
+            min={extra === 'minutes' ? 1 : undefined}
+            max={extra === 'minutes' ? 120 : undefined}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+      )}
+      <label className="block space-y-1">
+        <span className="font-medium">Lý do</span>
+        <input
+          className={field}
+          required
+          minLength={5}
+          maxLength={500}
+          value={why}
+          onChange={(e) => setWhy(e.target.value)}
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button className={primary} disabled={busy}>
+          {busy ? 'Đang lưu…' : title}
+        </button>
+        <button
+          type="button"
+          className={secondary}
+          onClick={() => setOpen(false)}
+        >
+          Đóng
+        </button>
+      </div>
+    </form>
+  );
+}

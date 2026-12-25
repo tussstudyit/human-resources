@@ -5,8 +5,9 @@ import {
   Logger,
   NotFoundException,
   OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type QuestionGeneration } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { automaticRequiredSkills } from '../recruitment/automatic-rubric.js';
 import { normalizeSkill, requirementGroups } from '../recruitment/scoring.js';
@@ -18,6 +19,8 @@ import type {
 } from './dto/assessment.dto.js';
 import {
   AiError,
+  draftModel,
+  type AiCall,
   BATCH,
   listTopics,
   solveQuestion,
@@ -27,28 +30,27 @@ import { checkQuestion, keyOf, type Difficulty } from './question.js';
 import { readQuestionFile } from './question-file.js';
 
 const PAGE = 50;
-export type Generation = {
-  status: 'RUNNING' | 'DONE' | 'STOPPED' | 'FAILED';
-  target: number;
-  created: number;
-  disagreed: number;
-  duplicates: number;
-  invalid: number;
-  startedAt: string;
-  finishedAt?: string;
-  errorCode?: string;
-};
 const isDuplicate = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
 
 @Injectable()
-export class QuestionBankService implements OnModuleDestroy {
-  // Lost on a restart, but every finished question is already saved as a draft.
-  private generation: Generation | null = null;
+export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('QuestionBank');
   private stopper?: AbortController;
   constructor(private readonly prisma: PrismaService) {}
 
+  /** A run cannot survive a restart. Its finished questions are already drafts. */
+  async onModuleInit() {
+    await this.prisma.questionGeneration.updateMany({
+      where: { status: 'RUNNING' },
+      data: {
+        status: 'STOPPED',
+        errorCode: 'RESTARTED',
+        finishedAt: new Date(),
+      },
+    });
+  }
   onModuleDestroy() {
     this.stopper?.abort();
   }
@@ -201,62 +203,81 @@ export class QuestionBankService implements OnModuleDestroy {
     return { rows: report, saved };
   }
 
-  progress() {
-    return { generation: this.generation };
+  async progress() {
+    return {
+      generation: await this.prisma.questionGeneration.findFirst({
+        orderBy: { startedAt: 'desc' },
+      }),
+    };
   }
   stop() {
     this.stopper?.abort();
     return this.progress();
   }
 
-  /** Runs in the background, because a full set takes minutes on a local model. */
-  generate(dto: GenerateDto, actorId: string) {
-    if (this.generation?.status === 'RUNNING')
-      throw new ConflictException('AI đang tạo một bộ câu hỏi khác.');
+  /** Runs in the background, because a full set can take half an hour. */
+  async generate(dto: GenerateDto, actorId: string) {
     const skills = [...new Set(dto.skills.map(normalizeSkill))].filter(Boolean);
     if (!skills.length)
       throw new BadRequestException('Chọn ít nhất một kỹ năng.');
-    const state: Generation = {
-      status: 'RUNNING',
-      target: dto.count,
-      created: 0,
-      disagreed: 0,
-      duplicates: 0,
-      invalid: 0,
-      startedAt: new Date().toISOString(),
-    };
-    this.generation = state;
-    this.stopper = new AbortController();
-    const { signal } = this.stopper;
-    void this.fill(state, skills, dto.difficulty, actorId, signal)
-      .then(() => {
-        state.status = 'DONE';
-      })
-      .catch((error) => {
-        if (signal.aborted) {
-          state.status = 'STOPPED';
-          return;
-        }
-        state.status = 'FAILED';
-        state.errorCode = error instanceof AiError ? error.code : 'FAILED';
-        Logger.warn(
-          `Question generation failed (${state.errorCode})`,
-          'QuestionBank',
-        );
-      })
-      .finally(() => {
-        state.finishedAt = new Date().toISOString();
+    if (this.stopper)
+      throw new ConflictException('AI đang tạo một bộ câu hỏi khác.');
+    const stopper = (this.stopper = new AbortController());
+    const { signal } = stopper;
+    try {
+      const run = await this.prisma.questionGeneration.create({
+        data: { target: dto.count, createdBy: actorId },
       });
-    return this.progress();
+      void this.fill(run, skills, dto.difficulty, actorId, signal)
+        .then(() => ({ status: 'DONE' }))
+        .catch((error) => {
+          if (signal.aborted) return { status: 'STOPPED' };
+          const errorCode = error instanceof AiError ? error.code : 'FAILED';
+          this.logger.warn(`Question generation failed (${errorCode})`);
+          return { status: 'FAILED', errorCode };
+        })
+        .then((end) => this.record(run, { ...end, finishedAt: new Date() }))
+        .catch(() => this.logger.error('Could not save generation result'))
+        .finally(() => {
+          this.stopper = undefined;
+        });
+      return { generation: run };
+    } catch (error) {
+      this.stopper = undefined;
+      throw error;
+    }
+  }
+  private record(
+    {
+      id,
+      created,
+      disagreed,
+      duplicates,
+      invalid,
+      fallback,
+    }: QuestionGeneration,
+    end: object = {},
+  ) {
+    return this.prisma.questionGeneration.update({
+      where: { id },
+      data: { created, disagreed, duplicates, invalid, fallback, ...end },
+    });
   }
 
   private async fill(
-    state: Generation,
+    state: QuestionGeneration,
     skills: string[],
     difficulty: Difficulty | 'MIXED',
     actorId: string,
     signal: AbortSignal,
   ) {
+    const call: AiCall = {
+      signal,
+      model: draftModel(),
+      fellBack: (model) => {
+        state.fallback = model;
+      },
+    };
     const mix: Difficulty[] = ['EASY', 'MEDIUM', 'HARD', 'MEDIUM'];
     const seen = new Map<string, string[]>();
     for (const skill of skills)
@@ -278,12 +299,12 @@ export class QuestionBankService implements OnModuleDestroy {
       const skill = skills[i % skills.length];
       const turn = Math.floor(i / skills.length);
       if (!topics.has(skill))
-        topics.set(skill, await listTopics(skill, perSkill, signal));
+        topics.set(skill, await listTopics(skill, perSkill, call));
       const list = topics.get(skill)!;
       const level =
         difficulty === 'MIXED' ? mix[turn % mix.length] : difficulty;
       const topic = list.length ? list[turn % list.length] : skill;
-      const batch = await writeQuestions(skill, level, topic, signal);
+      const batch = await writeQuestions(skill, level, topic, call);
       state.invalid += batch.invalid;
       for (const question of batch.questions) {
         if (state.created >= state.target) break;
@@ -291,7 +312,7 @@ export class QuestionBankService implements OnModuleDestroy {
           state.duplicates++;
           continue;
         }
-        const aiAnswer = await solveQuestion(question, signal);
+        const aiAnswer = await solveQuestion(question, call);
         signal.throwIfAborted();
         // No usable second answer counts as doubt too.
         const aiAgrees = aiAnswer === question.correct;
@@ -314,7 +335,9 @@ export class QuestionBankService implements OnModuleDestroy {
         seen.get(skill)!.push(question.text);
         state.created++;
         if (!aiAgrees) state.disagreed++;
+        await this.record(state);
       }
+      await this.record(state);
     }
   }
 

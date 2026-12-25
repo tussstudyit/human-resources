@@ -26,7 +26,7 @@ import {
   InterviewAlternativeDto,
   UpdateInterviewDto,
 } from './dto/interview.dto.js';
-import { TrackingGuard } from './interview-media.js';
+import { TrackingGuard } from './tracking.guard.js';
 import { InterviewService } from './interview.service.js';
 
 @Controller('recruitment')

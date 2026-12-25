@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { CalendarDays, RefreshCw, Video, CheckCircle2 } from "lucide-react";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { API_URL } from "@/lib/api";
+import TestInvitation from "@/components/assessment/candidate/TestInvitation";
 import InterviewRoom from "@/components/recruitment/InterviewRoom";
 import Link from "next/link";
 
@@ -248,7 +249,10 @@ function TrackingDetails({
           </button>
         </section>
         {data && !error && !["POOL","REJECTED"].includes(data.status) && (
+          <>
+          <TestInvitation id={id} token={token} />
           <InterviewRoom id={id} token={token} onActive={setInterviewing} />
+          </>
         )}
         <p className="text-sm text-slate-600">
           Chỉ bạn nên giữ liên kết này. Người có liên kết có thể xem hồ sơ và

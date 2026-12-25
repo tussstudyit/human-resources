@@ -98,6 +98,7 @@ model Candidate {
   evaluations        EvaluationRun[]
   visionChecks       CandidateVisionCheck[]
   interviewSessions  InterviewSession[]
+  testAttempts       TestAttempt[]
 
   @@unique([email, jobId])
   @@index([jobId])
@@ -388,6 +389,26 @@ model TestQuestion {
   @@map("test_questions")
 }
 
+// Progress of one AI drafting run, kept so a restart cannot hide what happened.
+model QuestionGeneration {
+  id         String    @id @default(uuid())
+  // RUNNING, DONE, STOPPED or FAILED.
+  status     String    @default("RUNNING")
+  target     Int
+  created    Int       @default(0)
+  disagreed  Int       @default(0)
+  duplicates Int       @default(0)
+  invalid    Int       @default(0)
+  errorCode  String?
+  // Set when the drafting model is missing and the main one wrote the questions.
+  fallback   String?
+  createdBy  String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@map("question_generations")
+}
+
 model JobTest {
   id              String   @id @default(uuid())
   jobId           String   @unique
@@ -404,6 +425,73 @@ model JobTest {
   updatedAt       DateTime @updatedAt
 
   @@map("job_tests")
+}
+
+// One sitting of a test. Its settings and questions are copies, so later edits by HR
+// never change a test that was already promised or started.
+model TestAttempt {
+  id              String    @id @default(uuid())
+  candidateId     String
+  candidate       Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  number          Int
+  // SCHEDULED, IN_PROGRESS or SUBMITTED.
+  status          String    @default("SCHEDULED")
+  opensAt         DateTime
+  closesAt        DateTime
+  durationMinutes Int
+  questionCount   Int
+  skills          Json
+  cameraRequired  Boolean   @default(true)
+  startedAt       DateTime?
+  expiresAt       DateTime?
+  submittedAt     DateTime?
+  // CANDIDATE or TIMEOUT.
+  submitReason    String?
+  // Shuffled questions with their keys. Never sent to a candidate as it is.
+  paper           Json?
+  score           Int?
+  // Hash of the only browser session allowed to answer.
+  sessionHash     String?
+  sessions        Int       @default(0)
+  supportNote     String?   @db.Text
+  supportAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  answers TestAnswer[]
+  changes TestAttemptChange[]
+
+  @@unique([candidateId, number])
+  @@index([status, expiresAt])
+  @@map("test_attempts")
+}
+
+model TestAnswer {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  position  Int
+  choice    Int?
+  firstAt   DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([attemptId, position])
+  @@map("test_answers")
+}
+
+// What HR changed for one candidate, and why.
+model TestAttemptChange {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  action    String
+  reason    String      @db.Text
+  detail    Json?
+  actorId   String
+  createdAt DateTime    @default(now())
+
+  @@index([attemptId, createdAt])
+  @@map("test_attempt_changes")
 }
 
 model KnowledgeDocument {

@@ -16,7 +16,29 @@ const item = (text: string, extra = {}) => ({
 });
 function setup(existing: string[] = []) {
   const rows: any[] = [];
+  const runs: any[] = [];
   const db: any = {
+    questionGeneration: {
+      create: vi.fn(async ({ data }) => {
+        runs.unshift({
+          id: 'run' + runs.length,
+          status: 'RUNNING',
+          created: 0,
+          disagreed: 0,
+          duplicates: 0,
+          invalid: 0,
+          ...data,
+        });
+        return { ...runs[0] };
+      }),
+      update: vi.fn(async ({ where, data }) =>
+        Object.assign(
+          runs.find((r) => r.id === where.id),
+          data,
+        ),
+      ),
+      findFirst: vi.fn(async () => runs[0]),
+    },
     testQuestion: {
       findMany: vi.fn(async () => existing.map((text) => ({ text }))),
       create: vi.fn(async ({ data }) => void rows.push(data)),
@@ -44,10 +66,11 @@ function model(batches: object[][], solve: (options: any) => string) {
   return seen;
 }
 const finished = async (bank: QuestionBankService) => {
-  await vi.waitFor(() =>
-    expect(bank.progress().generation!.status).not.toBe('RUNNING'),
+  await vi.waitFor(async () =>
+    expect((await bank.progress()).generation!.status).not.toBe('RUNNING'),
   );
-  return bank.progress().generation!;
+  await new Promise((r) => setTimeout(r));
+  return (await bank.progress()).generation!;
 };
 const letterOf = (options: Record<string, string>, text: string) =>
   Object.keys(options).find((k) => options[k] === text)!;
@@ -65,10 +88,12 @@ describe('AI drafting', () => {
         [
           item('Câu hỏi thứ nhất về hook?'),
           item('Câu cũ đã có sẵn trong ngân hàng ?'),
-          item('Hai đáp án giống nhau thì sao?', { c: 'hai' }),
         ],
         [
+          item('Hai đáp án giống nhau thì sao?', { c: 'hai' }),
           item('只有中文的问题是什么呢？'),
+        ],
+        [
           item('English question without translation?'),
           item('Câu hỏi thứ hai về state?'),
         ],
@@ -76,10 +101,13 @@ describe('AI drafting', () => {
       ],
       (options) => letterOf(options, 'hai'),
     );
-    bank.generate({ skills: ['reactjs'], count: 3, difficulty: 'MIXED' }, 'hr');
-    expect(() =>
+    await bank.generate(
+      { skills: ['reactjs'], count: 3, difficulty: 'MIXED' },
+      'hr',
+    );
+    await expect(
       bank.generate({ skills: ['React'], count: 3, difficulty: 'EASY' }, 'hr'),
-    ).toThrow('AI đang tạo');
+    ).rejects.toThrow('AI đang tạo');
     expect(await finished(bank)).toMatchObject({
       status: 'DONE',
       created: 3,
@@ -107,7 +135,10 @@ describe('AI drafting', () => {
       [[item('Câu hỏi thứ nhất về hook?'), item('Khi nào nên dùng memo?')]],
       (options) => (n++ ? 'Z' : letterOf(options, 'ba')),
     );
-    bank.generate({ skills: ['React'], count: 2, difficulty: 'EASY' }, 'hr');
+    await bank.generate(
+      { skills: ['React'], count: 2, difficulty: 'EASY' },
+      'hr',
+    );
     expect((await finished(bank)).disagreed).toBe(2);
     expect(rows[0].aiAgrees).toBe(false);
     expect(rows[0].options[rows[0].aiAnswer]).toBe('ba');
@@ -117,15 +148,47 @@ describe('AI drafting', () => {
   it('gives up instead of looping when the model only returns rubbish', async () => {
     const { rows, bank } = setup();
     model([], () => 'A');
-    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    await bank.generate(
+      { skills: ['React'], count: 6, difficulty: 'EASY' },
+      'hr',
+    );
     expect(await finished(bank)).toMatchObject({ status: 'DONE', created: 0 });
     expect(rows).toHaveLength(0);
+  });
+
+  it('uses the main model, and says so, when the drafting model is missing', async () => {
+    const { bank } = setup();
+    model([[item('Câu hỏi thứ nhất về hook?')]], (o) => letterOf(o, 'hai'));
+    const answer = vi.mocked(axios.post).getMockImplementation()!;
+    const used: string[] = [];
+    vi.mocked(axios.post).mockImplementation(async (url, body: any) => {
+      used.push(body.model);
+      if (body.model === 'qwen3.5:9b')
+        throw Object.assign(new Error('missing'), {
+          isAxiosError: true,
+          response: { status: 404 },
+        });
+      return answer(url, body);
+    });
+    await bank.generate(
+      { skills: ['React'], count: 1, difficulty: 'EASY' },
+      'hr',
+    );
+    expect(await finished(bank)).toMatchObject({
+      status: 'DONE',
+      created: 1,
+      fallback: 'qwen2.5:3b',
+    });
+    expect(used.filter((m) => m === 'qwen3.5:9b')).toHaveLength(1);
   });
 
   it('reports an unreachable server and can be stopped', async () => {
     const { bank } = setup();
     vi.spyOn(axios, 'post').mockRejectedValue(new Error('refused'));
-    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    await bank.generate(
+      { skills: ['React'], count: 6, difficulty: 'EASY' },
+      'hr',
+    );
     expect(await finished(bank)).toMatchObject({
       status: 'FAILED',
       errorCode: 'AI_UNAVAILABLE',
@@ -136,9 +199,12 @@ describe('AI drafting', () => {
           config.signal.addEventListener('abort', () => no(new Error('stop'))),
         ),
     );
-    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    await bank.generate(
+      { skills: ['React'], count: 6, difficulty: 'EASY' },
+      'hr',
+    );
     await vi.waitFor(() => expect(axios.post).toHaveBeenCalled());
-    bank.stop();
+    await bank.stop();
     expect((await finished(bank)).status).toBe('STOPPED');
   });
 });

@@ -21,12 +21,15 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { AttemptService } from './attempt.service.js';
 import {
   ApproveQuestionsDto,
+  AttemptChangeDto,
   GenerateDto,
   JobTestDto,
   QuestionDto,
   QuestionListDto,
+  ReasonDto,
 } from './dto/assessment.dto.js';
 import { QuestionBankService } from './question-bank.service.js';
 
@@ -35,7 +38,10 @@ import { QuestionBankService } from './question-bank.service.js';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.HR, Role.MANAGER)
 export class AssessmentController {
-  constructor(private readonly bank: QuestionBankService) {}
+  constructor(
+    private readonly bank: QuestionBankService,
+    private readonly attempts: AttemptService,
+  ) {}
 
   @Header('Cache-Control', 'private, no-store')
   @Get('questions')
@@ -102,5 +108,27 @@ export class AssessmentController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.bank.saveJobTest(id, dto, actorId);
+  }
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get('candidates/:id/attempts')
+  listAttempts(@Param('id') id: string) {
+    return this.attempts.list(id);
+  }
+  @Post('candidates/:id/attempts')
+  invite(
+    @Param('id') id: string,
+    @Body() dto: ReasonDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.attempts.invite(id, dto.reason, actorId);
+  }
+  @Post('attempts/:id/changes')
+  changeAttempt(
+    @Param('id') id: string,
+    @Body() dto: AttemptChangeDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.attempts.change(id, dto, actorId);
   }
 }

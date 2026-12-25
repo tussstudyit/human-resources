@@ -1,10 +1,11 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
+  IsISO8601,
   IsInt,
   IsOptional,
   IsString,
@@ -12,6 +13,8 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { DIFFICULTIES, type Difficulty } from '../question.js';
 
@@ -61,4 +64,31 @@ export class JobTestDto {
   @IsString({ each: true })
   @MaxLength(60, { each: true })
   skills: string[];
+}
+export class AnswerDto {
+  @ValidateIf((dto: AnswerDto) => dto.choice !== null)
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  choice: number | null;
+}
+export class ReasonDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  reason: string;
+}
+export class AttemptChangeDto extends ReasonDto {
+  @IsIn(['OPEN_NOW', 'EXTEND', 'ADD_TIME', 'WAIVE_CAMERA'])
+  action: 'OPEN_NOW' | 'EXTEND' | 'ADD_TIME' | 'WAIVE_CAMERA';
+  @IsOptional() @IsISO8601() closesAt?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(120) minutes?: number;
+}
+export class SupportDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  note: string;
 }

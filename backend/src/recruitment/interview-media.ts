@@ -2,25 +2,12 @@ import {
   BadRequestException,
   ServiceUnavailableException,
   NotFoundException,
-  Injectable,
-  type ExecutionContext,
-  type CanActivate,
 } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { mkdir, writeFile, rm, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { verifyAction } from './action-links.js';
-
-@Injectable()
-export class TrackingGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext) {
-    const req = ctx.switchToHttp().getRequest();
-    verifyAction(req.headers['x-tracking-token'], req.params.id, 'track');
-    return true;
-  }
-}
 
 export function parseMetrics(raw: string) {
   const invalid = new BadRequestException('Dữ liệu camera không hợp lệ.');

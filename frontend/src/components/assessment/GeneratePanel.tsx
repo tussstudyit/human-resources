@@ -192,6 +192,24 @@ export default function GeneratePanel({
             max={run.target}
             value={run.created}
           />
+          {run.fallback && (
+            <p className="rounded-lg bg-amber-50 p-2 text-amber-950">
+              Máy chủ chưa có mô hình soạn đề nên đang dùng {run.fallback}. Mô
+              hình này sai nhiều hơn, hãy kiểm tra kỹ từng đáp án.
+            </p>
+          )}
+          {running && (
+            <p>
+              Một bộ 40 câu có thể mất khoảng nửa giờ. Bạn có thể rời trang; câu
+              xong tới đâu được lưu nháp tới đó.
+            </p>
+          )}
+          {run.errorCode === 'RESTARTED' && (
+            <p>
+              Máy chủ đã khởi động lại nên việc tạo bị dừng. Các câu đã xong vẫn
+              còn trong mục Chờ duyệt.
+            </p>
+          )}
           {run.status === 'FAILED' && (
             <p className="text-red-700">
               {failures[run.errorCode ?? ''] ?? 'AI gặp lỗi. Hãy thử lại.'}

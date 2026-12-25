@@ -49,7 +49,7 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { ApiKeyGuard } from './guards/api-key.guard.js';
 import { HrOrApiKeyGuard } from './guards/hr-or-api-key.guard.js';
 
-import { TrackingGuard } from './interview-media.js';
+import { TrackingGuard } from './tracking.guard.js';
 
 @Controller('recruitment')
 export class RecruitmentController {

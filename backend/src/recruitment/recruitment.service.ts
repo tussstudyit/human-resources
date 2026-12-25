@@ -12,6 +12,7 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
+import { AttemptService } from '../assessment/attempt.service.js';
 import { EvaluationService } from './evaluation.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
@@ -28,6 +29,7 @@ export class RecruitmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly evaluations: EvaluationService,
+    private readonly attempts?: AttemptService,
   ) {}
 
   // 1. PUBLIC: Get all OPEN jobs
@@ -217,6 +219,14 @@ export class RecruitmentService {
         throw new ConflictException('You have already applied for this job');
       }
       throw new InternalServerErrorException('Failed to submit application');
+    }
+
+    // The application counts even if the test could not be scheduled; HR can
+    // still invite the candidate from the profile.
+    try {
+      await this.attempts?.schedule(candidate.id, job.id, candidate.createdAt);
+    } catch {
+      this.logger.error(`Could not schedule a test for ${candidate.id}`);
     }
 
     // 8. Trigger non-blocking async webhook to n8n

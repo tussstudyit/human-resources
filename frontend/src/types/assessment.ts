@@ -28,7 +28,8 @@ export interface Generation {
   disagreed: number;
   duplicates: number;
   invalid: number;
-  errorCode?: string;
+  errorCode?: string | null;
+  fallback?: string | null;
 }
 export interface ImportReport {
   saved: number;
@@ -52,4 +53,79 @@ export interface JobTestRow {
   suggestedSkills: string[];
   test: JobTestConfig | null;
   approved: number;
+}
+
+/** What a candidate may know about their own test. */
+export interface CandidateTest {
+  state: 'WAITING' | 'OPEN' | 'MISSED' | 'IN_PROGRESS' | 'SUBMITTED';
+  opensAt: string;
+  closesAt: string;
+  opensInMs: number;
+  durationMinutes: number;
+  questionCount: number;
+  cameraRequired: boolean;
+  supportRequested: boolean;
+  submittedAt: string | null;
+  timedOut: boolean;
+  remainingMs: number | null;
+}
+export interface StartedTest {
+  session: string;
+  test: CandidateTest;
+  questions: {
+    position: number;
+    text: string;
+    options: string[];
+    choice: number | null;
+  }[];
+}
+
+export interface AttemptChange {
+  id: string;
+  action:
+    | 'OPEN_NOW'
+    | 'EXTEND'
+    | 'ADD_TIME'
+    | 'WAIVE_CAMERA'
+    | 'INVITE'
+    | 'RETAKE';
+  reason: string;
+  detail: { minutes?: number; from?: string; to?: string } | null;
+  actor: string;
+  createdAt: string;
+}
+export interface Attempt {
+  id: string;
+  number: number;
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'SUBMITTED';
+  missed: boolean;
+  opensAt: string;
+  closesAt: string;
+  durationMinutes: number;
+  questionCount: number;
+  cameraRequired: boolean;
+  startedAt: string | null;
+  expiresAt: string | null;
+  submittedAt: string | null;
+  submitReason: 'CANDIDATE' | 'TIMEOUT' | null;
+  paper:
+    | {
+        id: string;
+        text: string;
+        options: string[];
+        correct: number;
+        skill: string;
+        difficulty: Difficulty;
+      }[]
+    | null;
+  score: number | null;
+  sessions: number;
+  supportNote: string | null;
+  supportAt: string | null;
+  answers: { position: number; choice: number | null; firstAt: string }[];
+  changes: AttemptChange[];
+}
+export interface AttemptList {
+  testEnabled: boolean;
+  attempts: Attempt[];
 }

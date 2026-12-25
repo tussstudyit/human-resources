@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  TrackingGuard,
   parseMetrics,
   folder,
   prepareClip,
 } from './interview-media.js';
+import { TrackingGuard } from './tracking.guard.js';
 import { signAction } from './action-links.js';
 import type { ExecutionContext } from '@nestjs/common';
 const data = {
