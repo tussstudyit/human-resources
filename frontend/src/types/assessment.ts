@@ -21,6 +21,7 @@ export interface TestQuestion extends QuestionInput {
   flag: 'TOO_EASY' | 'CHECK_KEY' | null;
 }
 export interface QuestionPage {
+  asOf: string;
   items: TestQuestion[];
   total: number;
   pages: number;

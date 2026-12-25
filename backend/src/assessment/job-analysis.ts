@@ -219,7 +219,8 @@ export async function analyseJob(
   }
   const rules = byRules(job, []);
   const ruleOf = new Map(rules.map((s) => [skillKey(s.skill), s]));
-  const post = flat([job.title, job.description, job.requirements].join('\n'));
+  const whole = [job.title, job.description, job.requirements].join('\n');
+  const post = flat(whole);
   const maybePreferred = PREFERRED.test(job.description + job.requirements);
   const skills = new Map<string, AnalysedSkill>();
   for (const item of reply.skills.slice(0, 40)) {
@@ -236,7 +237,13 @@ export async function analyseJob(
       dropped.push({ text: name, reason: 'SOFT' });
       continue;
     }
-    if (!quote || !post.includes(flat(quote)) || !mentions(quote, name)) {
+    if (
+      !quote ||
+      !post.includes(flat(quote)) ||
+      !mentions(quote, name) ||
+      // The quote may be cut out of a longer word: "Java" from "JavaScript".
+      !mentions(whole, name)
+    ) {
       dropped.push({ text: name, reason: 'NO_EVIDENCE' });
       continue;
     }

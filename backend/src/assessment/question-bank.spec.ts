@@ -18,6 +18,7 @@ function setup(existing: string[] = []) {
   const rows: any[] = [];
   const runs: any[] = [];
   const db: any = {
+    $transaction: vi.fn((run) => run(db)),
     questionGeneration: {
       create: vi.fn(async ({ data }) => {
         runs.unshift({
@@ -270,11 +271,15 @@ describe('approval and job tests', () => {
   it('does not bulk-approve questions whose answer is in doubt', async () => {
     const { db, bank } = setup();
     db.testQuestion.count.mockResolvedValue(1);
-    await expect(bank.approve(['a', 'b'], 'hr')).rejects.toMatchObject({
+    await expect(
+      bank.approve(['a', 'b'], new Date(), 'hr'),
+    ).rejects.toMatchObject({
       status: 400,
     });
     expect(db.testQuestion.updateMany).not.toHaveBeenCalled();
-    await expect(bank.approve(['a'], 'hr')).resolves.toEqual({ approved: 1 });
+    await expect(bank.approve(['a'], new Date(), 'hr')).resolves.toEqual({
+      approved: 1,
+    });
   });
   it('turns a test on only with enough approved questions', async () => {
     const { db, bank } = setup();

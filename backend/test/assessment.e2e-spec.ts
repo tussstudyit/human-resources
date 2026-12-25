@@ -664,7 +664,11 @@ describe.skipIf(!safe)('taking a test', () => {
   });
 
   describe('question library', () => {
-    const as = (method: 'get' | 'put' | 'post', path: string, body?: object) =>
+    const as = (
+      method: 'get' | 'put' | 'post' | 'patch',
+      path: string,
+      body?: object,
+    ) =>
       http()
         [method]('/assessment/' + path)
         .set('Authorization', hr)
@@ -789,6 +793,49 @@ describe.skipIf(!safe)('taking a test', () => {
           0,
         ),
       ).toBe(5);
+    });
+
+    it('approves only what HR saw, all of it or nothing', async () => {
+      const listed = async (status: string) =>
+        (await as('get', `questions?status=${status}&skill=E2E`).expect(200))
+          .body;
+      const page = await listed('DRAFT');
+      const ids = page.items.map((q: { id: string }) => q.id);
+      expect(ids).toHaveLength(2);
+      const approve = (asOf: string, list = ids) =>
+        as('post', 'questions/approve', { ids: list, asOf });
+      const drafts = () =>
+        db.testQuestion.count({ where: { id: { in: ids }, status: 'DRAFT' } });
+      // Someone else edits one of them while the page is open.
+      await as('patch', 'questions/' + ids[0], {
+        text: 'Nội dung vừa được sửa lại',
+        options: ['x', 'y'],
+        correct: 1,
+        skill: 'E2E',
+        difficulty: 'EASY',
+      }).expect(200);
+      await approve(page.asOf).expect(409);
+      expect(await drafts()).toBe(2);
+      const again = await listed('DRAFT');
+      await as('post', `questions/${ids[1]}/retire`).expect(201);
+      await approve(again.asOf).expect(409);
+      await approve(again.asOf, [ids[0]]).expect(201, { approved: 1 });
+      await as('post', 'questions/approve', { ids }).expect(400);
+    });
+
+    it('keeps doubtful answers one by one after they were retired', async () => {
+      await db.testQuestion.updateMany({
+        where: { skill: 'E2E', status: 'DRAFT' },
+        data: { status: 'RETIRED', aiAgrees: false },
+      });
+      const { items, asOf } = (
+        await as('get', 'questions?status=RETIRED&skill=E2E').expect(200)
+      ).body;
+      const ids = items.map((q: { id: string }) => q.id);
+      await as('post', 'questions/approve', { ids, asOf }).expect(400);
+      await as('post', 'questions/approve', { ids: [ids[0]], asOf }).expect(
+        201,
+      );
     });
 
     it('is closed to everyone but HR and managers', async () => {
@@ -959,6 +1006,26 @@ describe.skipIf(!safe)('taking a test', () => {
       expect(sent).toEqual([]);
     });
 
+    it('keeps counting a step that was passed when HR gives another test', async () => {
+      const { id, attempt } = await finished(1);
+      await db.testNotice.create({
+        data: {
+          attemptId: attempt.id,
+          kind: 'OPENED',
+          forAt: attempt.opensAt,
+          status: 'SENT',
+        },
+      });
+      const reached = { invited: 1, submitted: 1 };
+      expect((await overview()).steps).toMatchObject(reached);
+      await http()
+        .post(`/assessment/candidates/${id}/attempts`)
+        .set('Authorization', hr)
+        .send({ reason: 'Cho thi lại' })
+        .expect(201);
+      expect((await overview()).steps).toMatchObject(reached);
+    });
+
     it('keeps the pass score of a test that was given out', async () => {
       const { id } = await finished(3);
       await db.jobTest.update({
@@ -1113,6 +1180,30 @@ describe.skipIf(!safe)('taking a test', () => {
         await db.candidate.update({
           where: { id },
           data: { parsedSkillsJson: { rejection: { status: 'REJECTED' } } },
+        });
+        await extend(attempt.id).expect(409);
+        await db.testAttempt.update({
+          where: { id: attempt.id },
+          data: { closesAt: new Date(Date.now() + 1440 * MINUTE) },
+        });
+        await call('post', '/start', { consent: true }).expect(403);
+        await db.testAttempt.deleteMany({ where: { candidateId: id } });
+        await manual(id).expect(409);
+      });
+
+      it('gives no new chance to someone kept for later, also after an interview', async () => {
+        const { id, attempt, call } = await missed();
+        await db.candidate.update({
+          where: { id },
+          data: {
+            parsedSkillsJson: {
+              interviewSchedule: {
+                status: 'SCHEDULED',
+                time: new Date(Date.now() - 3 * 60 * MINUTE).toISOString(),
+              },
+              talentPool: { tier: 'RETAINED_TALENT_POOL', status: 'ARCHIVED' },
+            },
+          },
         });
         await extend(attempt.id).expect(409);
         await db.testAttempt.update({
@@ -1378,6 +1469,27 @@ describe.skipIf(!safe)('taking a test', () => {
       });
       await notices.sweep(at(closesAt, -1439));
       expect(await list(second.attempt!.id)).toEqual([]);
+    });
+
+    it('sends one mail when HR reminds right after the opening', async () => {
+      const remind = (id: string) =>
+        http()
+          .post(`/assessment/attempts/${id}/remind`)
+          .set('Authorization', hr)
+          .send({});
+      const first = (await apply()).attempt;
+      await openNow(first.id);
+      await remind(first.id).expect(201);
+      await notices.sweep();
+      await notices.sweep();
+      expect((await list(first.id)).map((n) => n.kind)).toEqual(['REMINDER']);
+      expect(received).toHaveLength(1);
+      // The other way round: our own mail is still on its way.
+      const second = (await apply()).attempt;
+      await openNow(second.id);
+      await notices.sweep();
+      await remind(second.id).expect(409);
+      expect((await list(second.id)).map((n) => n.kind)).toEqual(['OPENED']);
     });
 
     it('stays out of the way when the webhook is not set up', async () => {

@@ -30,7 +30,7 @@ import {
   type PaperQuestion,
 } from './paper.js';
 import { skillKey } from './skills.js';
-import { candidateStage } from '../recruitment/candidate-stage.js';
+import { recruitmentClosed } from '../recruitment/candidate-stage.js';
 import { ensureNoPendingDelivery } from '../recruitment/delivery-policy.js';
 import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
@@ -157,7 +157,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     if (
       !test?.enabled ||
       candidate.testAttempts.length ||
-      ['REJECTED', 'TALENT_POOL'].includes(candidateStage(candidate))
+      recruitmentClosed(candidate.parsedSkillsJson)
     )
       return false;
     await tx.testAttempt.create({
@@ -639,10 +639,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
     const candidate = await tx.candidate.findUnique({
       where: { id: candidateId },
-      select: { aiStatus: true, parsedSkillsJson: true },
+      select: { parsedSkillsJson: true },
     });
     if (!candidate) throw new NotFoundException('Không tìm thấy hồ sơ.');
-    if (['REJECTED', 'TALENT_POOL'].includes(candidateStage(candidate)))
+    if (recruitmentClosed(candidate.parsedSkillsJson))
       throw new ConflictException(
         'Hồ sơ đã kết thúc tuyển dụng, không mở thêm bài thi.',
       );

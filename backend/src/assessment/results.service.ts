@@ -145,16 +145,26 @@ export class ResultsService {
     };
   }
 
-  /** Counts come from the lists that the tabs show, never from other queries. */
+  /**
+   * What is left to do is counted from the lists that the tabs show. Steps
+   * someone has passed stay counted when HR gives them another test.
+   */
   async overview(now = new Date()) {
     const since = new Date(now.getTime() - WEEK);
-    const [rows, jobs, drafts, applied, approved] = await Promise.all([
-      this.results(),
-      this.bank.jobs(),
-      this.prisma.testQuestion.count({ where: { status: 'DRAFT' } }),
-      this.prisma.candidate.count({ where: { createdAt: { gte: since } } }),
-      this.prisma.testQuestion.count({ where: { status: 'APPROVED' } }),
-    ]);
+    const reached = (some: Prisma.TestAttemptWhereInput) =>
+      this.prisma.candidate.count({
+        where: { createdAt: { gte: since }, testAttempts: { some } },
+      });
+    const [rows, jobs, drafts, applied, approved, invited, submitted] =
+      await Promise.all([
+        this.results(),
+        this.bank.jobs(),
+        this.prisma.testQuestion.count({ where: { status: 'DRAFT' } }),
+        this.prisma.candidate.count({ where: { createdAt: { gte: since } } }),
+        this.prisma.testQuestion.count({ where: { status: 'APPROVED' } }),
+        reached({ notices: { some: { status: 'SENT' } } }),
+        reached({ status: 'SUBMITTED' }),
+      ]);
     const todo = (kind: string) => rows.filter((r) => r.todo === kind).length;
     const recent = rows.filter((r) => r.appliedAt >= since);
     const done = recent.filter((r) => r.state === 'SUBMITTED');
@@ -168,8 +178,8 @@ export class ResultsService {
     return {
       steps: {
         applied,
-        invited: recent.filter((r) => r.invited).length,
-        submitted: done.length,
+        invited,
+        submitted,
         passed: done.filter((r) => r.passed).length,
         interview: done.filter((r) => r.group === 'INTERVIEW').length,
       },

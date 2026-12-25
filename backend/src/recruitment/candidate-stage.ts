@@ -1,3 +1,7 @@
+/** Turned down or kept for later. An old interview does not change that. */
+export const recruitmentClosed = (data: any) =>
+  data?.rejection?.status === 'REJECTED' || !!data?.talentPool?.tier;
+
 export function candidateStage(c: {
   aiStatus: string;
   parsedSkillsJson: unknown;

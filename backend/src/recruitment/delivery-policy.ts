@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { isEmail, isISO8601 } from 'class-validator';
 import type { Prisma } from '@prisma/client';
+import { recruitmentClosed } from './candidate-stage.js';
 
 export function scheduleOptions(input: Record<string, unknown>) {
   const { start, interviewer, interviewType } = input;
@@ -26,7 +27,7 @@ export function scheduleOptions(input: Record<string, unknown>) {
 }
 
 export function ensureOpenForAction(data: any, action: string) {
-  if (data?.rejection?.status === 'REJECTED' || data?.talentPool?.tier)
+  if (recruitmentClosed(data))
     throw new ConflictException(
       'Hồ sơ đã kết thúc tuyển dụng. Không gửi thêm thư.',
     );

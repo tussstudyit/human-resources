@@ -219,7 +219,7 @@ export default function QuestionBank({
           <button
             className={primary}
             disabled={busy || !picked.length}
-            onClick={() => void act('approve', { ids: picked })}
+            onClick={() => void act('approve', { ids: picked, asOf: data!.asOf })}
           >
             Duyệt {picked.length} câu đã chọn
           </button>
@@ -260,7 +260,7 @@ export default function QuestionBank({
                   <button
                     className={secondary}
                     disabled={busy}
-                    onClick={() => void act('approve', { ids: [q.id] })}
+                    onClick={() => void act('approve', { ids: [q.id], asOf: data.asOf })}
                   >
                     Duyệt câu này
                   </button>

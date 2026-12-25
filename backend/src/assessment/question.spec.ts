@@ -27,6 +27,10 @@ describe('question rules', () => {
     [{ options: ['SELECT', 'SELECT.'] }],
     [{ options: ['SELECT', 'INSERT', 'Cả A và B'] }],
     [{ options: ['SELECT', 'INSERT', 'Tất cả đáp án trên'] }],
+    [{ options: ['2', '4', '3', 'A và B đều đúng'] }],
+    [{ options: ['2', '4', '3', 'Chỉ A và C.'] }],
+    [{ options: ['2', '4', '3', 'A, B và C'] }],
+    [{ options: ['2', '4', '3', 'a and b are correct'] }],
     [{ correct: 3 }],
     [{ correct: -1 }],
     [{ correct: 0.5 }],
@@ -40,9 +44,17 @@ describe('question rules', () => {
     expect(
       errorOf({ options: ['Không có lỗi nào', 'Tất cả các dòng được xóa'] }),
     ).toBeUndefined();
+    expect(
+      errorOf({
+        options: ['C và C++', 'a && b', 'A và mọi lớp con', 'B-tree và hash'],
+      }),
+    ).toBeUndefined();
   });
   it('treats spacing, case and final punctuation as the same question', () => {
     expect(keyOf('Docker  là gì ?')).toBe(keyOf('docker là gì'));
+    expect(keyOf('Trong JS a?.b trả về gì?')).not.toBe(
+      keyOf('Trong JS a.b trả về gì?'),
+    );
     expect(
       alike(
         'React dùng cú pháp nào để tạo component?',

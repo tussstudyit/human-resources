@@ -74,6 +74,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list({ status, skill, difficulty, q, page = 1 }: QuestionListDto) {
+    const asOf = new Date();
     const where: Prisma.TestQuestionWhereInput = {
       status,
       difficulty,
@@ -99,6 +100,8 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     ]);
     const usage = await this.usage(items.map((q) => q.id));
     return {
+      /** Approving sends this back, so nobody approves what they did not see. */
+      asOf,
       items: items.map((q) => ({
         ...q,
         skill: canonicalSkill(q.skill),
@@ -195,27 +198,41 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async approve(ids: string[], actorId: string) {
+  async approve(ids: string[], asOf: Date, actorId: string) {
     const unique = [...new Set(ids)];
     // Doubtful AI answers need a look one by one, not a bulk click.
     if (
       unique.length > 1 &&
       (await this.prisma.testQuestion.count({
-        where: { id: { in: unique }, status: 'DRAFT', aiAgrees: false },
+        where: {
+          id: { in: unique },
+          status: { not: 'APPROVED' },
+          aiAgrees: false,
+        },
       }))
     )
       throw new BadRequestException(
         'Câu có đáp án cần kiểm tra phải được duyệt riêng từng câu.',
       );
-    const { count } = await this.prisma.testQuestion.updateMany({
-      where: { id: { in: unique }, status: { not: 'APPROVED' } },
-      data: {
-        status: 'APPROVED',
-        approvedBy: actorId,
-        approvedAt: new Date(),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.testQuestion.updateMany({
+        where: {
+          id: { in: unique },
+          status: { not: 'APPROVED' },
+          updatedAt: { lte: asOf },
+        },
+        data: {
+          status: 'APPROVED',
+          approvedBy: actorId,
+          approvedAt: new Date(),
+        },
+      });
+      if (count < unique.length)
+        throw new ConflictException(
+          'Có câu vừa được người khác sửa, duyệt hoặc ngưng. Chưa duyệt câu nào. Hãy tải lại trang và xem lại.',
+        );
+      return { approved: count };
     });
-    return { approved: count };
   }
 
   async retire(id: string) {

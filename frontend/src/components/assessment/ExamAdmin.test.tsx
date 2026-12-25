@@ -126,6 +126,7 @@ beforeEach(() => {
             : url === '/assessment/generation'
               ? { generation }
               : {
+                  asOf: '2026-12-25T07:00:00.000Z',
                   items: [
                     question('A'),
                     question('B', { aiAgrees: false, aiAnswer: 2 }),
@@ -149,6 +150,7 @@ it('bulk-approves only questions whose answer is not in doubt', async () => {
   );
   expect(post).toHaveBeenCalledWith('/assessment/questions/approve', {
     ids: ['A'],
+    asOf: '2026-12-25T07:00:00.000Z',
   });
 });
 
