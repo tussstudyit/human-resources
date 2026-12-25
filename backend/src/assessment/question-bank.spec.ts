@@ -40,11 +40,16 @@ function setup(existing: string[] = []) {
       findFirst: vi.fn(async () => runs[0]),
     },
     testQuestion: {
-      findMany: vi.fn(async () => existing.map((text) => ({ text }))),
+      findMany: vi.fn(async () =>
+        existing.map((text) => ({ text, skill: 'React' })),
+      ),
       create: vi.fn(async ({ data }) => void rows.push(data)),
       count: vi.fn(async () => 0),
       updateMany: vi.fn(async () => ({ count: 1 })),
-      groupBy: vi.fn(async () => [{ skill: 'React', _count: 12 }]),
+      groupBy: vi.fn(async () => [
+        { skill: 'React', difficulty: 'EASY', _count: 2 },
+        { skill: 'reactjs', difficulty: 'MEDIUM', _count: 10 },
+      ]),
     },
     jobPost: { findUnique: vi.fn(async () => ({ id: 'job' })) },
     jobTest: { upsert: vi.fn(async ({ create }) => create) },
@@ -126,6 +131,34 @@ describe('AI drafting', () => {
     // The second pass must never be told the key.
     for (const user of seen)
       expect(Object.keys(user).sort()).toEqual(['options', 'question']);
+  });
+
+  it('writes exactly the difficulties that are missing', async () => {
+    const { rows, bank } = setup();
+    let n = 0;
+    const word = ['khoá', 'chỉ mục', 'giao dịch', 'phân trang', 'gom nhóm'];
+    model(
+      Array.from({ length: 12 }, () => [
+        item(`Câu về ${word[n++ % 5]} số ${n} trong truy vấn?`),
+        item(`Tại sao ${word[n++ % 5]} lại cần ${n} bước?`),
+      ]),
+      (o) => letterOf(o, 'hai'),
+    );
+    await bank.generate(
+      {
+        skills: ['SQL'],
+        count: 1,
+        difficulty: 'MIXED',
+        levels: { EASY: 1, MEDIUM: 0, HARD: 2 },
+      },
+      'hr',
+    );
+    expect(await finished(bank)).toMatchObject({ target: 3, created: 3 });
+    expect(rows.map((r) => r.difficulty).sort()).toEqual([
+      'EASY',
+      'HARD',
+      'HARD',
+    ]);
   });
 
   it('flags a question when the second pass disagrees or gives no answer', async () => {
@@ -240,11 +273,61 @@ describe('approval and job tests', () => {
       approved: 12,
       test: { skills: ['React'] },
     });
+  });
+  const row = { skill: 'ReactJS', required: true, EASY: 2, MEDIUM: 8, HARD: 0 };
+  it('checks the table of skills and difficulties before turning on', async () => {
+    const { db, bank } = setup();
+    db.jobPost.findUnique.mockResolvedValue({
+      id: 'job',
+      title: 'a',
+      description: 'b',
+      requirements: 'c',
+      analysis: { sourceHash: 'read earlier' },
+    });
+    const save = (extra: object) =>
+      bank.saveJobTest(
+        'job',
+        { ...config, questionCount: 10, blueprint: [row], ...extra },
+        'hr',
+      );
+    // Enough React questions in total, but none that are hard.
+    await expect(
+      save({ blueprint: [{ ...row, MEDIUM: 7, HARD: 1 }] }),
+    ).rejects.toThrow('React thiếu 1 câu khó');
+    await expect(save({ questionCount: 11 })).rejects.toThrow('10 câu');
+    await expect(
+      save({
+        questionCount: 20,
+        blueprint: [row, { ...row, skill: 'react.js' }],
+      }),
+    ).rejects.toThrow('một dòng');
+    await expect(
+      save({
+        blueprint: [row, { ...row, skill: 'SQL', EASY: 0, MEDIUM: 0 }],
+      }),
+    ).rejects.toThrow('ít nhất một câu');
+    expect(db.jobTest.upsert).not.toHaveBeenCalled();
+    // The hash of the text the analysis read: a later edit still shows.
+    expect((await save({})).test).toMatchObject({
+      skills: ['React'],
+      blueprint: [{ ...row, skill: 'React' }],
+      sourceHash: 'read earlier',
+    });
+  });
+  it('does not lose the table of a test, and saves an old one without it', async () => {
+    const { db, bank } = setup();
     // It can always be saved while off.
     await bank.saveJobTest(
       'job',
       { ...config, enabled: false, questionCount: 60 },
       'hr',
     );
+    db.jobPost.findUnique.mockResolvedValue({
+      id: 'job',
+      test: { blueprint: [row] },
+    });
+    await expect(bank.saveJobTest('job', config, 'hr')).rejects.toMatchObject({
+      status: 400,
+    });
   });
 });

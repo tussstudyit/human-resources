@@ -1,4 +1,4 @@
-import { normalizeSkill } from '../recruitment/scoring.js';
+import { canonicalSkill } from './skills.js';
 
 export const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -55,7 +55,7 @@ export function checkQuestion(
     (raw.correct as number) >= options.length
   )
     return { error: 'Đáp án đúng phải là một trong các lựa chọn đã nhập.' };
-  const skill = normalizeSkill(tidy(raw.skill).replace(/\n/g, ' '));
+  const skill = canonicalSkill(tidy(raw.skill).replace(/\n/g, ' '));
   if (!skill || skill.length > 60)
     return { error: 'Cần kỹ năng, tối đa 60 ký tự.' };
   if (!DIFFICULTIES.includes(raw.difficulty as Difficulty))

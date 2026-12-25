@@ -71,6 +71,7 @@ model JobPost {
   candidates     Candidate[]
   rubricVersions JobRubricVersion[]
   test           JobTest?
+  analysis       JobAnalysis?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
@@ -343,6 +344,24 @@ model QuestionGeneration {
   @@map("question_generations")
 }
 
+model JobAnalysis {
+  id         String   @id @default(uuid())
+  jobId      String   @unique
+  job        JobPost  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sourceHash String
+  // AI, or RULES when the AI could not be used.
+  method     String
+  errorCode  String?
+  model      String?
+  level      String
+  skills     Json
+  dropped    Json
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("job_analyses")
+}
 model JobTest {
   id              String   @id @default(uuid())
   jobId           String   @unique
@@ -354,6 +373,10 @@ model JobTest {
   openAfterDays   Int      @default(1)
   closeAfterDays  Int      @default(3)
   skills          Json
+  // Questions per skill and difficulty. Null: set up before this existed.
+  blueprint       Json?
+  // The job text this was based on, to notice later edits.
+  sourceHash      String?
   updatedBy       String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -375,6 +398,7 @@ model TestAttempt {
   durationMinutes Int
   questionCount   Int
   skills          Json
+  blueprint       Json?
   cameraRequired  Boolean   @default(true)
   startedAt       DateTime?
   expiresAt       DateTime?

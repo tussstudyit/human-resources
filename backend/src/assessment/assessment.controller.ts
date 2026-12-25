@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -30,6 +31,7 @@ import {
   AttemptChangeDto,
   GenerateDto,
   JobTestDto,
+  ProposalDto,
   QuestionDto,
   QuestionListDto,
   ReasonDto,
@@ -105,6 +107,19 @@ export class AssessmentController {
   @Get('jobs')
   jobs() {
     return this.bank.jobs();
+  }
+  @Post('jobs/:id/analysis')
+  analyse(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.bank.analyse(id, actorId);
+  }
+  /** Only calculates: nothing is saved until HR confirms the table. */
+  @HttpCode(200)
+  @Post('blueprint')
+  propose(@Body() dto: ProposalDto) {
+    return this.bank.propose(dto);
   }
   @Put('jobs/:id/test')
   saveJobTest(

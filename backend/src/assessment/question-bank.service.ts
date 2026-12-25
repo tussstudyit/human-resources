@@ -10,13 +10,22 @@ import {
 import { Prisma, type QuestionGeneration } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { automaticRequiredSkills } from '../recruitment/automatic-rubric.js';
-import { normalizeSkill, requirementGroups } from '../recruitment/scoring.js';
+import { requirementGroups } from '../recruitment/scoring.js';
+import {
+  proposeBlueprint,
+  shortages,
+  totalOf,
+  type BlueprintRow,
+  type Stock,
+} from './blueprint.js';
 import type {
   GenerateDto,
   JobTestDto,
+  ProposalDto,
   QuestionDto,
   QuestionListDto,
 } from './dto/assessment.dto.js';
+import { analyseJob, sourceHash } from './job-analysis.js';
 import {
   AiError,
   draftModel,
@@ -26,10 +35,18 @@ import {
   solveQuestion,
   writeQuestions,
 } from './question-ai.js';
-import { checkQuestion, keyOf, type Difficulty } from './question.js';
+import {
+  checkQuestion,
+  DIFFICULTIES,
+  keyOf,
+  type Difficulty,
+} from './question.js';
 import { readQuestionFile } from './question-file.js';
+import { skillKey, uniqueSkills } from './skills.js';
 
 const PAGE = 50;
+/** HR waits on the page for this, so it cannot take as long as drafting. */
+const ANALYSIS_MS = 180_000;
 const isDuplicate = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
@@ -55,10 +72,11 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     this.stopper?.abort();
   }
 
-  async list({ status, skill, q, page = 1 }: QuestionListDto) {
+  async list({ status, skill, difficulty, q, page = 1 }: QuestionListDto) {
     const where: Prisma.TestQuestionWhereInput = {
       status,
-      skill: skill || undefined,
+      difficulty,
+      skill: skill ? { in: await this.spellings([skill]) } : undefined,
       ...(q?.trim()
         ? { text: { contains: q.trim(), mode: 'insensitive' } }
         : {}),
@@ -73,21 +91,64 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.testQuestion.count({ where }),
       this.prisma.testQuestion.groupBy({
-        by: ['skill', 'status'],
+        by: ['skill', 'status', 'difficulty'],
         _count: true,
         orderBy: { skill: 'asc' },
       }),
     ]);
+    const usage = await this.usage(items.map((q) => q.id));
     return {
-      items,
+      items: items.map((q) => ({
+        ...q,
+        used: usage.get(q.id)?.used ?? 0,
+        correctRate: usage.get(q.id)?.rate ?? null,
+      })),
       total,
       pages: Math.max(1, Math.ceil(total / PAGE)),
       counts: groups.map((g) => ({
         skill: g.skill,
         status: g.status,
+        difficulty: g.difficulty,
         count: g._count,
       })),
     };
+  }
+
+  /**
+   * How often submitted tests used a question and how often it was right.
+   * No answer counts as wrong. Tests taken before a text edit are left out.
+   */
+  private async usage(ids: string[]) {
+    if (!ids.length) return new Map<string, { used: number; rate: number }>();
+    const rows = await this.prisma.$queryRaw<
+      { id: string; used: number; correct: number }[]
+    >`SELECT q.id, count(*)::int AS used,
+        (count(*) FILTER (WHERE a.choice = (p.item->>'correct')::int))::int AS correct
+      FROM test_attempts t
+      CROSS JOIN LATERAL jsonb_array_elements(t.paper) WITH ORDINALITY AS p(item, n)
+      JOIN test_questions q ON q.id = p.item->>'id' AND q.text = p.item->>'text'
+      LEFT JOIN test_answers a ON a."attemptId" = t.id AND a.position = p.n - 1
+      WHERE t.status = 'SUBMITTED' AND q.id IN (${Prisma.join(ids)})
+      GROUP BY q.id`;
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        { used: r.used, rate: Math.round((100 * r.correct) / r.used) },
+      ]),
+    );
+  }
+
+  /** Every way the library spells these skills, for rows saved long ago. */
+  private async spellings(skills: string[]) {
+    const wanted = new Set(skills.map(skillKey));
+    return (
+      await this.prisma.testQuestion.findMany({
+        distinct: ['skill'],
+        select: { skill: true },
+      })
+    )
+      .map((q) => q.skill)
+      .filter((name) => wanted.has(skillKey(name)));
   }
 
   async create(dto: QuestionDto, actorId: string) {
@@ -217,7 +278,10 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
 
   /** Runs in the background, because a full set can take half an hour. */
   async generate(dto: GenerateDto, actorId: string) {
-    const skills = [...new Set(dto.skills.map(normalizeSkill))].filter(Boolean);
+    const skills = uniqueSkills(dto.skills);
+    const target = dto.levels ? totalOf([dto.levels]) : dto.count;
+    if (target < 1 || target > 60)
+      throw new BadRequestException('Mỗi lần tạo từ 1 đến 60 câu.');
     if (!skills.length)
       throw new BadRequestException('Chọn ít nhất một kỹ năng.');
     if (this.stopper)
@@ -226,9 +290,9 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     const { signal } = stopper;
     try {
       const run = await this.prisma.questionGeneration.create({
-        data: { target: dto.count, createdBy: actorId },
+        data: { target, createdBy: actorId },
       });
-      void this.fill(run, skills, dto.difficulty, actorId, signal)
+      void this.fill(run, skills, dto, actorId, signal)
         .then(() => ({ status: 'DONE' }))
         .catch((error) => {
           if (signal.aborted) return { status: 'STOPPED' };
@@ -267,7 +331,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
   private async fill(
     state: QuestionGeneration,
     skills: string[],
-    difficulty: Difficulty | 'MIXED',
+    { difficulty, levels }: GenerateDto,
     actorId: string,
     signal: AbortSignal,
   ) {
@@ -279,18 +343,20 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
       },
     };
     const mix: Difficulty[] = ['EASY', 'MEDIUM', 'HARD', 'MEDIUM'];
+    const left = levels && { ...levels };
     const seen = new Map<string, string[]>();
     for (const skill of skills)
       seen.set(
         skill,
         (
           await this.prisma.testQuestion.findMany({
-            where: { skill },
+            where: { skill: { in: await this.spellings([skill]) } },
             orderBy: { createdAt: 'asc' },
             select: { text: true },
           })
         ).map((q) => q.text),
       );
+    signal.throwIfAborted();
     // Dropped questions are replaced, but not forever.
     const rounds = Math.ceil((state.target / BATCH) * 2.5) + skills.length;
     const perSkill = Math.min(15, Math.ceil(rounds / skills.length) + 1);
@@ -301,13 +367,16 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
       if (!topics.has(skill))
         topics.set(skill, await listTopics(skill, perSkill, call));
       const list = topics.get(skill)!;
-      const level =
-        difficulty === 'MIXED' ? mix[turn % mix.length] : difficulty;
+      const level = left
+        ? DIFFICULTIES.reduce((a, b) => (left[b] > left[a] ? b : a))
+        : difficulty === 'MIXED'
+          ? mix[turn % mix.length]
+          : difficulty;
       const topic = list.length ? list[turn % list.length] : skill;
       const batch = await writeQuestions(skill, level, topic, call);
       state.invalid += batch.invalid;
       for (const question of batch.questions) {
-        if (state.created >= state.target) break;
+        if (state.created >= state.target || (left && left[level] < 1)) break;
         if (seen.get(skill)!.some((old) => alike(old, question.text))) {
           state.duplicates++;
           continue;
@@ -334,6 +403,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
         }
         seen.get(skill)!.push(question.text);
         state.created++;
+        if (left) left[level]--;
         if (!aiAgrees) state.disagreed++;
         await this.record(state);
       }
@@ -342,40 +412,115 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
   }
 
   async jobs() {
-    const [jobs, groups] = await Promise.all([
+    const [jobs, stock] = await Promise.all([
       this.prisma.jobPost.findMany({
-        include: { test: true },
+        include: { test: true, analysis: true },
         orderBy: { createdAt: 'desc' },
       }),
-      this.approvedBySkill(),
+      this.approvedStock(),
     ]);
-    return jobs.map((job) => {
-      const suggested = requirementGroups(automaticRequiredSkills(job)).flatMap(
-        (g) => g.choices,
-      );
+    return jobs.map(({ analysis, test, ...job }) => {
+      const hash = sourceHash(job);
+      const suggested = analysis
+        ? (analysis.skills as { skill: string }[]).map((s) => s.skill)
+        : requirementGroups(automaticRequiredSkills(job)).flatMap(
+            (g) => g.choices,
+          );
       return {
         id: job.id,
         title: job.title,
         status: job.status,
-        suggestedSkills: [...new Set(suggested)],
-        test: job.test,
-        approved: job.test ? countFor(groups, job.test.skills) : 0,
+        suggestedSkills: uniqueSkills(suggested),
+        analysis: analysis && {
+          ...analysis,
+          outdated: analysis.sourceHash !== hash,
+        },
+        test: test && {
+          ...test,
+          outdated: !!test.sourceHash && test.sourceHash !== hash,
+        },
+        approved: test ? countFor(stock, test.skills as string[]) : 0,
       };
     });
   }
 
+  /** Saves what the post asks for. The test itself changes only when HR saves it. */
+  async analyse(jobId: string, actorId: string) {
+    const job = await this.prisma.jobPost.findUnique({ where: { id: jobId } });
+    if (!job) throw new NotFoundException('Không tìm thấy tin tuyển dụng.');
+    const { title, description, requirements } = job;
+    const result = await analyseJob(
+      { title, description, requirements },
+      { model: draftModel(), signal: AbortSignal.timeout(ANALYSIS_MS) },
+    );
+    if (result.errorCode)
+      this.logger.warn(`Job analysis used rules (${result.errorCode})`);
+    // From the text that was read, so an edit made meanwhile still shows.
+    const data = { ...result, sourceHash: sourceHash(job), createdBy: actorId };
+    const analysis = await this.prisma.jobAnalysis.upsert({
+      where: { jobId },
+      create: { ...data, jobId },
+      update: data,
+    });
+    return { analysis: { ...analysis, outdated: false } };
+  }
+
+  propose({ skills, count, level }: ProposalDto) {
+    return {
+      blueprint: proposeBlueprint(
+        uniqueSkills(skills.map((s) => s.skill)).map((skill) => ({
+          skill,
+          required: skills.some(
+            (s) => s.required && skillKey(s.skill) === skillKey(skill),
+          ),
+        })),
+        count,
+        level,
+      ),
+    };
+  }
+
   async saveJobTest(jobId: string, dto: JobTestDto, actorId: string) {
-    if (!(await this.prisma.jobPost.findUnique({ where: { id: jobId } })))
-      throw new NotFoundException('Không tìm thấy tin tuyển dụng.');
+    const job = await this.prisma.jobPost.findUnique({
+      where: { id: jobId },
+      include: { test: true, analysis: true },
+    });
+    if (!job) throw new NotFoundException('Không tìm thấy tin tuyển dụng.');
     if (dto.closeAfterDays < dto.openAfterDays)
       throw new BadRequestException('Ngày đóng phải từ ngày mở trở đi.');
-    const skills = [...new Set(dto.skills.map(normalizeSkill))].filter(Boolean);
-    const approved = countFor(await this.approvedBySkill(), skills);
-    if (dto.enabled && approved < dto.questionCount)
-      throw new BadRequestException(
-        `Mới có ${approved}/${dto.questionCount} câu đã duyệt cho các kỹ năng này nên chưa bật được bài thi.`,
-      );
-    const data = { ...dto, skills, updatedBy: actorId };
+    if (!dto.blueprint && job.test?.blueprint)
+      throw new BadRequestException('Cần bảng số câu theo từng kỹ năng.');
+    const blueprint = dto.blueprint && this.checkRows(dto);
+    const skills = uniqueSkills(blueprint?.map((r) => r.skill) ?? dto.skills);
+    const stock = await this.approvedStock();
+    const approved = countFor(stock, skills);
+    if (dto.enabled) {
+      const missing = blueprint ? shortages(blueprint, stock) : [];
+      if (missing.length)
+        throw new BadRequestException(
+          'Chưa bật được bài thi vì thư viện chưa đủ câu đã duyệt: ' +
+            missing.join('; ') +
+            '.',
+        );
+      if (approved < dto.questionCount)
+        throw new BadRequestException(
+          `Mới có ${approved}/${dto.questionCount} câu đã duyệt cho các kỹ năng này nên chưa bật được bài thi.`,
+        );
+    }
+    const data = {
+      enabled: dto.enabled,
+      questionCount: dto.questionCount,
+      durationMinutes: dto.durationMinutes,
+      openAfterDays: dto.openAfterDays,
+      closeAfterDays: dto.closeAfterDays,
+      skills,
+      // Saving is not reading the post again: an old analysis stays old.
+      ...(blueprint && {
+        blueprint,
+        sourceHash: job.analysis?.sourceHash ?? sourceHash(job),
+      }),
+      updatedBy: actorId,
+    };
     const test = await this.prisma.jobTest.upsert({
       where: { jobId },
       create: { ...data, jobId },
@@ -383,14 +528,43 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     });
     return { test, approved };
   }
+  private checkRows({ blueprint, questionCount }: JobTestDto): BlueprintRow[] {
+    const rows = blueprint!.map((row) => ({
+      skill: uniqueSkills([row.skill])[0],
+      required: row.required,
+      EASY: row.EASY,
+      MEDIUM: row.MEDIUM,
+      HARD: row.HARD,
+    }));
+    if (rows.some((r) => !r.skill))
+      throw new BadRequestException('Có dòng chưa có tên kỹ năng.');
+    if (new Set(rows.map((r) => skillKey(r.skill))).size < rows.length)
+      throw new BadRequestException('Một kỹ năng chỉ được có một dòng.');
+    if (rows.some((r) => !totalOf([r])))
+      throw new BadRequestException(
+        'Mỗi kỹ năng cần ít nhất một câu. Hãy bỏ kỹ năng không dùng.',
+      );
+    if (totalOf(rows) !== questionCount)
+      throw new BadRequestException(
+        `Các dòng cộng lại là ${totalOf(rows)} câu, khác số câu của đề (${questionCount}).`,
+      );
+    return rows;
+  }
 
-  private async approvedBySkill() {
+  private async approvedStock() {
     const groups = await this.prisma.testQuestion.groupBy({
-      by: ['skill'],
+      by: ['skill', 'difficulty'],
       where: { status: 'APPROVED' },
       _count: true,
     });
-    return new Map(groups.map((g) => [g.skill, g._count]));
+    const stock = new Map<string, Stock>();
+    for (const { skill, difficulty, _count } of groups) {
+      const key = skillKey(skill);
+      const row = stock.get(key) ?? { EASY: 0, MEDIUM: 0, HARD: 0 };
+      row[difficulty as Difficulty] += _count;
+      stock.set(key, row);
+    }
+    return stock;
   }
 
   private valid(dto: QuestionDto) {
@@ -407,8 +581,10 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-const countFor = (groups: Map<string, number>, skills: unknown) =>
-  (skills as string[]).reduce((sum, s) => sum + (groups.get(s) ?? 0), 0);
+const countFor = (stock: Map<string, Stock>, skills: string[]) =>
+  totalOf(
+    [...new Set(skills.map(skillKey))].flatMap((s) => stock.get(s) ?? []),
+  );
 
 const words = (text: string) => new Set(keyOf(text).split(' '));
 /** Small models often return an earlier question with a word or two changed. */
