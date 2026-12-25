@@ -18,9 +18,10 @@ process.stdout.write(decodeURIComponent(u.pathname.slice(1)));')"
 in_db() { docker exec -e DB_NAME="$DB_NAME" "$CONTAINER" sh -c "$1"; }
 ask() { in_db "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$DB_NAME\" -tAc \"$1\""; }
 
-# Sao lưu và migrate phải vào cùng một database. So mã của máy chủ PostgreSQL và
-# của database nhìn từ hai phía, vì cổng và tên có thể trùng nhau.
-WHO="select (select system_identifier from pg_control_system()) || '/' || (select oid from pg_database where datname = current_database())"
+# Sao lưu và migrate phải vào cùng một database. So mã của máy chủ PostgreSQL, mã
+# database và giờ máy chủ khởi động nhìn từ hai phía: cổng và tên có thể trùng,
+# còn bản sao của cả máy chủ thì giữ nguyên hai mã.
+WHO="select (select system_identifier from pg_control_system()) || '/' || (select oid from pg_database where datname = current_database()) || '/' || extract(epoch from pg_postmaster_start_time())"
 APP_DB="$(QUERY="select ($WHO) as id" node --env-file=.env -e '
 const { PrismaClient } = require("@prisma/client");
 const db = new PrismaClient();
