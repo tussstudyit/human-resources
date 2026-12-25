@@ -310,6 +310,21 @@ export class OnboardingService implements OnModuleInit {
       throw new NotFoundException('Không tìm thấy nhiệm vụ hội nhập');
     }
 
+    if (dto.title !== undefined && !dto.title.trim()) {
+      throw new BadRequestException('Tiêu đề nhiệm vụ hội nhập không được để trống');
+    }
+    let parsedDueDate: Date | null | undefined = undefined;
+    if (dto.dueDate !== undefined) {
+      if (dto.dueDate) {
+        parsedDueDate = new Date(dto.dueDate);
+        if (Number.isNaN(parsedDueDate.getTime())) {
+          throw new BadRequestException('Ngày hạn hoàn thành không hợp lệ');
+        }
+      } else {
+        parsedDueDate = null;
+      }
+    }
+
     const updated = await this.prisma.onboardingTask.update({
       where: { id: taskId },
       data: {
@@ -317,9 +332,7 @@ export class OnboardingService implements OnModuleInit {
         ...(dto.description !== undefined
           ? { description: dto.description?.trim() || null }
           : {}),
-        ...(dto.dueDate !== undefined
-          ? { dueDate: dto.dueDate ? new Date(dto.dueDate) : null }
-          : {}),
+        ...(parsedDueDate !== undefined ? { dueDate: parsedDueDate } : {}),
         ...(dto.isCompleted !== undefined
           ? { isCompleted: Boolean(dto.isCompleted) }
           : {}),
@@ -455,6 +468,12 @@ export class OnboardingService implements OnModuleInit {
     actor: { id: string; role: string; email?: string; fullName?: string },
     dto: OnboardingAiPlanDto,
   ) {
+    const isHr = actor.role === 'HR' || actor.role === 'MANAGER';
+    if (!isHr) {
+      throw new ForbiddenException(
+        'Chỉ Quản trị HR hoặc Quản lý mới có quyền khởi tạo lộ trình hội nhập 30 ngày',
+      );
+    }
     let targetUser = null;
     if (dto.userId) {
       targetUser = await this.prisma.user.findUnique({
@@ -790,7 +809,7 @@ export class OnboardingService implements OnModuleInit {
           userId: detail.user.id,
           employeeName: detail.user.fullName,
           employeeEmail: detail.user.email,
-          mentorEmail: dto.mentorEmail?.trim() || detail.user.email,
+          mentorEmail: dto.mentorEmail?.trim() || '',
           totalTasks: detail.summary.total,
           completedTasks: detail.summary.completed,
           progressPercent: detail.summary.progressPercent,

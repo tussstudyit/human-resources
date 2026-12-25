@@ -29,7 +29,17 @@ import {
   TrendingUp,
   DollarSign,
   Camera,
+  Users,
+  Pencil,
+  X,
 } from 'lucide-react';
+
+interface EmployeeOption {
+  userId: string;
+  name: string;
+  email: string;
+  dept: string;
+}
 
 interface DbSkill {
   id: string;
@@ -102,11 +112,44 @@ interface AiRoadmapResponse {
 }
 
 function RadarChart({ skills }: { skills: DbSkill[] }) {
-  const displaySkills = skills.slice(0, 8);
+  // Gom theo tên kỹ năng khi HR xem toàn công ty để tránh trùng trục Radar
+  const aggregated = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; skillName: string; currentSum: number; targetSum: number; count: number }
+    >();
+    for (const s of skills) {
+      const key = s.skillName.trim().toLowerCase();
+      const prev = map.get(key);
+      if (prev) {
+        prev.currentSum += s.currentPercent;
+        prev.targetSum += s.targetPercent;
+        prev.count += 1;
+      } else {
+        map.set(key, {
+          id: s.id,
+          skillName: s.skillName,
+          currentSum: s.currentPercent,
+          targetSum: s.targetPercent,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values())
+      .slice(0, 8)
+      .map((item) => ({
+        id: item.id,
+        skillName: item.skillName,
+        currentPercent: Math.round(item.currentSum / item.count),
+        targetPercent: Math.round(item.targetSum / item.count),
+      }));
+  }, [skills]);
+
+  const displaySkills = aggregated;
   if (displaySkills.length < 3) {
     return (
       <div className="py-10 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200 my-4">
-        Cần tối thiểu 3 kỹ năng trong cơ sở dữ liệu để vẽ biểu đồ Radar.
+        Cần tối thiểu 3 kỹ năng khác nhau để vẽ biểu đồ Radar năng lực.
       </div>
     );
   }
@@ -228,7 +271,9 @@ export default function TrainingPage() {
 
   const isHR = Boolean(user && (user.role === 'HR' || user.role === 'MANAGER'));
 
-  // Real PostgreSQL states
+  // Real data states
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [skills, setSkills] = useState<DbSkill[]>([]);
   const [avgGapLevels, setAvgGapLevels] = useState(0);
   const [certifications, setCertifications] = useState<DbCertification[]>([]);
@@ -249,6 +294,7 @@ export default function TrainingPage() {
 
   // Add Certification form
   const [certForm, setCertForm] = useState({
+    userId: '',
     name: '',
     issuer: '',
     issueDate: '',
@@ -258,18 +304,27 @@ export default function TrainingPage() {
 
   // Add Skill form
   const [skillForm, setSkillForm] = useState({
+    userId: '',
     skillName: '',
     currentLevel: 2,
     requiredLevel: 4,
   });
 
-  // Add Training ROI form (HR)
+  // Add / Edit Training ROI form (HR)
   const [roiForm, setRoiForm] = useState({
+    userId: '',
     trainingName: '',
     description: '',
     cost: 10_000_000,
     benefit: 35_000_000,
     trainingDate: new Date().toISOString().split('T')[0],
+  });
+  const [editingRoiId, setEditingRoiId] = useState<string | null>(null);
+  const [editRoiForm, setEditRoiForm] = useState({
+    trainingName: '',
+    description: '',
+    cost: 0,
+    benefit: 0,
   });
 
   // HR Semi-Auto Training Reminder Form
@@ -293,14 +348,32 @@ export default function TrainingPage() {
   const [fetchingAi, setFetchingAi] = useState(false);
   const [remindingCertId, setRemindingCertId] = useState<string | null>(null);
 
+  const loadEmployeesForHr = useCallback(async () => {
+    if (!isHR) return;
+    try {
+      const res = await api.get<EmployeeOption[]>('/performance/hr-employees');
+      const list = Array.isArray(res.data) ? res.data : [];
+      setEmployees(list);
+      if (list.length > 0) {
+        const defaultUid = list[0].userId;
+        setSkillForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
+        setCertForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
+        setRoiForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
+      }
+    } catch {
+      // Ignore if unavailable
+    }
+  }, [isHR]);
+
   const loadTrainingData = useCallback(async () => {
     setLoadingData(true);
+    const userParams = isHR && selectedUserId ? { userId: selectedUserId } : undefined;
     try {
       const [skillsRes, certsRes, roiRes, gapsRes] = await Promise.all([
-        api.get('/training/skills'),
-        api.get<DbCertification[]>('/training/certifications'),
+        api.get('/training/skills', { params: userParams }),
+        api.get<DbCertification[]>('/training/certifications', { params: userParams }),
         isHR
-          ? api.get('/training/roi')
+          ? api.get('/training/roi', { params: userParams })
           : Promise.resolve({ data: { items: [], summary: null } }),
         aiApi.getSkillGaps(false).catch(() => ({ recommendations: [] })),
       ]);
@@ -313,28 +386,38 @@ export default function TrainingPage() {
         setRoiSummary(roiRes.data.summary);
       }
       if (Array.isArray(gapsRes?.recommendations)) {
-        setCourseRecs(gapsRes.recommendations);
+        const recs =
+          isHR && selectedUserId
+            ? gapsRes.recommendations.filter((r: any) => r.user_id === selectedUserId)
+            : gapsRes.recommendations;
+        setCourseRecs(recs);
       }
     } catch (err: any) {
       setStatus({
         type: 'error',
         message:
           err?.response?.data?.message ||
-          'Không thể tải dữ liệu đào tạo từ PostgreSQL.',
+          'Không thể tải dữ liệu đào tạo từ hệ thống.',
       });
     } finally {
       setLoadingData(false);
     }
-  }, [isHR]);
+  }, [isHR, selectedUserId]);
 
   useEffect(() => {
     if (user) {
-      loadTrainingData();
+      loadEmployeesForHr();
       setReminderData((prev) => ({
         ...prev,
         employeeName: prev.employeeName || user.fullName || 'Nhân sự',
         employeeEmail: prev.employeeEmail || user.email || '',
       }));
+    }
+  }, [user, loadEmployeesForHr]);
+
+  useEffect(() => {
+    if (user) {
+      loadTrainingData();
     }
   }, [user, loadTrainingData]);
 
@@ -343,6 +426,7 @@ export default function TrainingPage() {
     setStatus(null);
     try {
       const res = await api.post<AiRoadmapResponse>('/training/ai-roadmap', {
+        ...(isHR && selectedUserId ? { userId: selectedUserId } : {}),
         createProposals: isHR && createProposals,
       });
       setAiRoadmap(res.data);
@@ -373,9 +457,12 @@ export default function TrainingPage() {
   const handleSeedSkills = async () => {
     setLoadingData(true);
     try {
-      await api.post('/training/skills/seed', {});
+      await api.post(
+        '/training/skills/seed',
+        isHR && selectedUserId ? { userId: selectedUserId } : {},
+      );
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã khởi tạo 6 kỹ năng chuẩn vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã khởi tạo 6 kỹ năng chuẩn vào hệ thống!' });
     } catch (err: any) {
       setStatus({ type: 'error', message: err?.response?.data?.message || 'Lỗi khởi tạo kỹ năng.' });
     } finally {
@@ -388,11 +475,16 @@ export default function TrainingPage() {
     if (!skillForm.skillName.trim()) return;
     setSubmitting(true);
     try {
-      await api.post('/training/skills', skillForm);
-      setSkillForm({ skillName: '', currentLevel: 2, requiredLevel: 4 });
+      await api.post('/training/skills', {
+        ...(isHR ? { userId: skillForm.userId || selectedUserId || undefined } : {}),
+        skillName: skillForm.skillName.trim(),
+        currentLevel: skillForm.currentLevel,
+        requiredLevel: skillForm.requiredLevel,
+      });
+      setSkillForm((p) => ({ ...p, skillName: '', currentLevel: 2, requiredLevel: 4 }));
       setShowSkillForm(false);
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã lưu kỹ năng mới vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã lưu kỹ năng mới vào hệ thống!' });
     } catch (err: any) {
       setStatus({ type: 'error', message: err?.response?.data?.message || 'Không thể thêm kỹ năng.' });
     } finally {
@@ -442,9 +534,12 @@ export default function TrainingPage() {
   const handleSeedCerts = async () => {
     setLoadingData(true);
     try {
-      await api.post('/training/certifications/seed', {});
+      await api.post(
+        '/training/certifications/seed',
+        isHR && selectedUserId ? { userId: selectedUserId } : {},
+      );
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã khởi tạo chứng chỉ mẫu vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã khởi tạo chứng chỉ mẫu vào hệ thống!' });
     } catch {} finally {
       setLoadingData(false);
     }
@@ -457,16 +552,24 @@ export default function TrainingPage() {
     setStatus(null);
     try {
       await api.post('/training/certifications', {
+        ...(isHR ? { userId: certForm.userId || selectedUserId || undefined } : {}),
         name: certForm.name.trim(),
         issuer: certForm.issuer.trim() || undefined,
         issueDate: certForm.issueDate,
         expirationDate: certForm.expirationDate || null,
         credentialId: certForm.credentialId.trim() || undefined,
       });
-      setCertForm({ name: '', issuer: '', issueDate: '', expirationDate: '', credentialId: '' });
+      setCertForm((p) => ({
+        ...p,
+        name: '',
+        issuer: '',
+        issueDate: '',
+        expirationDate: '',
+        credentialId: '',
+      }));
       setShowCertForm(false);
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã lưu chứng chỉ vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã lưu chứng chỉ vào hệ thống!' });
     } catch (err: any) {
       setStatus({
         type: 'error',
@@ -540,7 +643,7 @@ export default function TrainingPage() {
     try {
       await api.post('/training/roi/seed', {});
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã khởi tạo dữ liệu Training ROI mẫu vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã khởi tạo dữ liệu Training ROI mẫu vào hệ thống!' });
     } catch {} finally {
       setLoadingData(false);
     }
@@ -553,22 +656,60 @@ export default function TrainingPage() {
     setStatus(null);
     try {
       await api.post('/training/roi', {
-        ...roiForm,
+        userId: roiForm.userId || selectedUserId || undefined,
+        trainingName: roiForm.trainingName.trim(),
+        description: roiForm.description.trim() || undefined,
         cost: Number(roiForm.cost),
         benefit: Number(roiForm.benefit),
+        trainingDate: roiForm.trainingDate || undefined,
       });
-      setRoiForm({
+      setRoiForm((p) => ({
+        ...p,
         trainingName: '',
         description: '',
         cost: 10_000_000,
         benefit: 35_000_000,
         trainingDate: new Date().toISOString().split('T')[0],
-      });
+      }));
       setShowRoiForm(false);
       await loadTrainingData();
-      setStatus({ type: 'success', message: 'Đã lưu chương trình Training ROI vào PostgreSQL!' });
+      setStatus({ type: 'success', message: 'Đã lưu chương trình Training ROI vào hệ thống!' });
     } catch (err: any) {
       setStatus({ type: 'error', message: err?.response?.data?.message || 'Không thể lưu Training ROI.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const startEditRoi = (item: DbTrainingRoi) => {
+    setEditingRoiId(item.id);
+    setEditRoiForm({
+      trainingName: item.trainingName,
+      description: item.description || '',
+      cost: item.cost,
+      benefit: item.benefit,
+    });
+  };
+
+  const handleSaveEditRoi = async (id: string) => {
+    if (!editRoiForm.trainingName.trim()) return;
+    setSubmitting(true);
+    setStatus(null);
+    try {
+      await api.patch(`/training/roi/${id}`, {
+        trainingName: editRoiForm.trainingName.trim(),
+        description: editRoiForm.description.trim(),
+        cost: Number(editRoiForm.cost),
+        benefit: Number(editRoiForm.benefit),
+      });
+      setEditingRoiId(null);
+      await loadTrainingData();
+      setStatus({ type: 'success', message: 'Đã cập nhật bản ghi Training ROI.' });
+    } catch (err: any) {
+      setStatus({
+        type: 'error',
+        message: err?.response?.data?.message || 'Không thể cập nhật Training ROI.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -632,7 +773,7 @@ export default function TrainingPage() {
       allowedRoles={['HR', 'MANAGER', 'EMPLOYEE']}
       pageTitle="Đào Tạo & Phát Triển Kỹ Năng"
     >
-      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans overflow-x-hidden">
         <Header />
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
@@ -655,11 +796,38 @@ export default function TrainingPage() {
                   : '🎓 Khung Năng Lực, Lộ Trình Khóa Học & Chứng Chỉ Của Tôi'}
               </h1>
               <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Dữ liệu kỹ năng, chứng chỉ và hiệu quả đầu tư Training ROI được đồng bộ 100% với PostgreSQL. Trợ Lý UpCareer đối chiếu Khung Năng lực 5 cấp để gợi ý lộ trình khóa học và chờ HR duyệt trước khi gửi thông báo.
+                Dữ liệu kỹ năng, chứng chỉ và hiệu quả đầu tư Training ROI được đồng bộ trực tiếp trên hệ thống. Trợ Lý UpCareer đối chiếu Khung Năng lực 5 cấp để gợi ý lộ trình khóa học và chờ HR duyệt trước khi gửi thông báo.
               </p>
             </div>
 
             <div className="relative z-10 flex items-center gap-2.5 shrink-0 flex-wrap">
+              {isHR && employees.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 max-w-full min-w-0">
+                  <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <select
+                    value={selectedUserId}
+                    onChange={(e) => {
+                      const uid = e.target.value;
+                      setSelectedUserId(uid);
+                      if (uid) {
+                        setSkillForm((p) => ({ ...p, userId: uid }));
+                        setCertForm((p) => ({ ...p, userId: uid }));
+                        setRoiForm((p) => ({ ...p, userId: uid }));
+                      }
+                    }}
+                    className="bg-transparent font-semibold text-xs text-white focus:outline-none cursor-pointer max-w-[200px] sm:max-w-[260px] truncate"
+                  >
+                    <option value="" className="text-slate-900">
+                      Tất cả nhân sự
+                    </option>
+                    {employees.map((emp) => (
+                      <option key={emp.userId} value={emp.userId} className="text-slate-900">
+                        {emp.name} ({emp.dept})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={loadTrainingData}
@@ -687,6 +855,15 @@ export default function TrainingPage() {
               </button>
             </div>
           </div>
+
+          {(fetchingAi || Boolean(remindingCertId)) && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-800 flex items-center gap-2.5 shadow-xs">
+              <RefreshCw className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
+              <span>
+                Trợ Lý UpCareer đang phân tích khoảng trống kỹ năng, Training ROI & đối chiếu Khung Năng lực (thường mất 10–25 giây)...
+              </span>
+            </div>
+          )}
 
           {status && (
             <div
@@ -725,7 +902,7 @@ export default function TrainingPage() {
               <p className="mt-2 text-3xl font-extrabold text-slate-900">
                 {skills.length}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">Bảng employee_skills</p>
+              <p className="mt-1 text-[11px] text-slate-400">Hồ sơ năng lực thực tế</p>
             </div>
 
             <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
@@ -847,7 +1024,7 @@ export default function TrainingPage() {
                       : 'Khóa Học Đề Xuất Cá Nhân Hóa Dành Riêng Cho Bạn'}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Đối chiếu trực tiếp từ PostgreSQL và{' '}
+                    Đối chiếu trực tiếp dữ liệu năng lực nhân sự với{' '}
                     <Link
                       href="/knowledge-base"
                       className="text-indigo-600 font-semibold hover:underline"
@@ -935,10 +1112,10 @@ export default function TrainingPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Biểu Đồ Khung Năng Lực (Skill Gap Radar — DB Thật)
+                    Biểu Đồ Khung Năng Lực (Skill Gap Radar)
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Thang 1–5 cấp · Kéo thanh trượt để cập nhật trực tiếp bảng employee_skills.
+                    Thang 1–5 cấp · Kéo thanh trượt để cập nhật trực tiếp cấp độ năng lực.
                   </p>
                 </div>
                 {isHR && (
@@ -969,6 +1146,21 @@ export default function TrainingPage() {
                   onSubmit={handleAddSkill}
                   className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs"
                 >
+                  {employees.length > 0 && (
+                    <select
+                      value={skillForm.userId}
+                      onChange={(e) =>
+                        setSkillForm((p) => ({ ...p, userId: e.target.value }))
+                      }
+                      className="px-2.5 py-2 border border-slate-200 rounded-lg sm:col-span-4 bg-white"
+                    >
+                      {employees.map((emp) => (
+                        <option key={emp.userId} value={emp.userId}>
+                          Nhân sự: {emp.name} ({emp.email})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <input
                     type="text"
                     required
@@ -1113,7 +1305,7 @@ export default function TrainingPage() {
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       {isHR
-                        ? 'Hồ Sơ Chứng Chỉ Chuyên Môn (PostgreSQL)'
+                        ? 'Hồ Sơ Chứng Chỉ Chuyên Môn'
                         : 'Danh Sách Chứng Chỉ Của Tôi & Hiệu Lực'}
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
@@ -1153,11 +1345,7 @@ export default function TrainingPage() {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Camera className="w-4 h-4 text-indigo-600 shrink-0" />
                     <span>
-                      <strong>Quét Chứng chỉ bằng Camera:</strong> Sẵn sàng tích hợp module{' '}
-                      <code className="font-mono text-[11px] bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                        CertCameraScanner
-                      </code>{' '}
-                      để tự động đọc tên chứng chỉ & hạn dùng.
+                      <strong>Quét Chứng chỉ bằng Camera:</strong> Sẵn sàng tích hợp tính năng chụp ảnh chứng chỉ tự động nhận diện tên & hạn hiệu lực để gửi HR duyệt.
                     </span>
                   </div>
                 </div>
@@ -1167,6 +1355,21 @@ export default function TrainingPage() {
                     onSubmit={handleAddCertification}
                     className="p-4 rounded-xl bg-indigo-50/40 border border-indigo-200 grid gap-3 sm:grid-cols-2 text-xs"
                   >
+                    {isHR && employees.length > 0 && (
+                      <select
+                        value={certForm.userId}
+                        onChange={(e) =>
+                          setCertForm((p) => ({ ...p, userId: e.target.value }))
+                        }
+                        className="px-3 py-2 rounded-lg border border-slate-200 bg-white sm:col-span-2"
+                      >
+                        {employees.map((emp) => (
+                          <option key={emp.userId} value={emp.userId}>
+                            Nhân sự sở hữu: {emp.name} ({emp.email})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       required
                       value={certForm.name}
@@ -1360,7 +1563,7 @@ export default function TrainingPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Biểu Đồ Hiệu Quả Đầu Tư Đào Tạo (Training ROI — PostgreSQL)
+                    Biểu Đồ Hiệu Quả Đầu Tư Đào Tạo (Training ROI)
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Công thức: ROI (%) = ((Giá trị mang lại − Chi phí đào tạo) / Chi phí) × 100%
@@ -1425,6 +1628,21 @@ export default function TrainingPage() {
                 onSubmit={handleAddRoi}
                 className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
               >
+                {employees.length > 0 && (
+                  <select
+                    value={roiForm.userId}
+                    onChange={(e) =>
+                      setRoiForm((p) => ({ ...p, userId: e.target.value }))
+                    }
+                    className="px-3 py-2 border border-slate-200 rounded-lg bg-white sm:col-span-2 lg:col-span-4"
+                  >
+                    {employees.map((emp) => (
+                      <option key={emp.userId} value={emp.userId}>
+                        Nhân sự phụ trách / thụ hưởng: {emp.name} ({emp.email})
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   required
                   value={roiForm.trainingName}
@@ -1511,17 +1729,107 @@ export default function TrainingPage() {
                             ROI: {item.roiPercent}%
                           </span>
                           {isHR && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRoi(item.id)}
-                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                              title="Xóa bản ghi ROI"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  editingRoiId === item.id
+                                    ? setEditingRoiId(null)
+                                    : startEditRoi(item)
+                                }
+                                className="text-slate-400 hover:text-indigo-600 cursor-pointer"
+                                title="Chỉnh sửa bản ghi ROI"
+                              >
+                                {editingRoiId === item.id ? (
+                                  <X className="w-4 h-4" />
+                                ) : (
+                                  <Pencil className="w-4 h-4" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRoi(item.id)}
+                                className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                title="Xóa bản ghi ROI"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
+
+                      {isHR && editingRoiId === item.id && (
+                        <div className="p-3 rounded-lg bg-white border border-emerald-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                          <input
+                            type="text"
+                            value={editRoiForm.trainingName}
+                            onChange={(e) =>
+                              setEditRoiForm((p) => ({
+                                ...p,
+                                trainingName: e.target.value,
+                              }))
+                            }
+                            className="px-2.5 py-1.5 border border-slate-200 rounded-lg sm:col-span-2"
+                            placeholder="Tên chương trình"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={editRoiForm.cost}
+                            onChange={(e) =>
+                              setEditRoiForm((p) => ({
+                                ...p,
+                                cost: Number(e.target.value),
+                              }))
+                            }
+                            className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                            placeholder="Chi phí"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={editRoiForm.benefit}
+                            onChange={(e) =>
+                              setEditRoiForm((p) => ({
+                                ...p,
+                                benefit: Number(e.target.value),
+                              }))
+                            }
+                            className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                            placeholder="Lợi ích"
+                          />
+                          <input
+                            type="text"
+                            value={editRoiForm.description}
+                            onChange={(e) =>
+                              setEditRoiForm((p) => ({
+                                ...p,
+                                description: e.target.value,
+                              }))
+                            }
+                            className="px-2.5 py-1.5 border border-slate-200 rounded-lg sm:col-span-3"
+                            placeholder="Mô tả tác động"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingRoiId(null)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEditRoi(item.id)}
+                              disabled={submitting}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Lưu
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2">

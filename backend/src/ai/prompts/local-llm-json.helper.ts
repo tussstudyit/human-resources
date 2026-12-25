@@ -1,6 +1,6 @@
 import { ChatOllama } from '@langchain/ollama';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { Logger } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { INITIAL_FAQS, INITIAL_KNOWLEDGE_DOCS } from '../ai.seed.js';
 
@@ -34,6 +34,17 @@ export function extractCleanJson<T = Record<string, any>>(raw: string): T {
   }
 }
 
+export function sanitizeCorporateEmailText(text: string): string {
+  return String(text || '')
+    .replace(/\b(Thạc sĩ|Tiến sĩ|Giáo sư|PGS\.?\s*TS\.?)\s+/gi, '')
+    .replace(/\[[^\]]{1,40}\]/g, 'bạn')
+    .replace(/^Ghi chú:\s*/i, '[UpCareer] ')
+    .replace(/Tôi viết thư này để\s*/gi, 'Phòng Nhân sự UpCareer gửi đến bạn thông tin nhằm ')
+    .replace(/Tôi xin gửi bạn thông báo về\s*/gi, 'Phòng Nhân sự UpCareer cập nhật đến bạn về ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export async function invokeLocalLlmJson<T extends Record<string, any>>(
   systemPrompt: string,
   userPrompt: string,
@@ -61,7 +72,7 @@ export async function invokeLocalLlmJson<T extends Record<string, any>>(
       format: 'json',
     });
 
-    const timeoutMs = Number(process.env.OLLAMA_JSON_TIMEOUT_MS || 20000);
+    const timeoutMs = Number(process.env.OLLAMA_JSON_TIMEOUT_MS || 120000);
     const invokePromise = jsonModel.invoke([
       new SystemMessage(systemPrompt),
       new HumanMessage(userPrompt),
@@ -84,19 +95,40 @@ export async function invokeLocalLlmJson<T extends Record<string, any>>(
       ? mergeResult(parsed, fallback)
       : ({ ...fallback, ...parsed } as T);
 
+    if (typeof (finalData as any).draftSubject === 'string') {
+      (finalData as any).draftSubject = sanitizeCorporateEmailText(
+        (finalData as any).draftSubject,
+      );
+    }
+    if (typeof (finalData as any).draftBody === 'string') {
+      (finalData as any).draftBody = sanitizeCorporateEmailText(
+        (finalData as any).draftBody,
+      );
+    }
+
     return {
       data: finalData,
       usedLocalLlm: true,
       model: modelName,
     };
   } catch (err: any) {
+    const reason = err?.message || String(err);
+    const strictLocalLlm = process.env.STRICT_LOCAL_LLM !== 'false';
+    if (strictLocalLlm) {
+      logger.error(
+        `Local LLM Ollama thất bại (${modelName} @ ${baseUrl}, STRICT_LOCAL_LLM=true): ${reason}`,
+      );
+      throw new ServiceUnavailableException(
+        `Không thể gọi Local LLM Ollama (${modelName} tại ${baseUrl}): ${reason}. Vui lòng kiểm tra dịch vụ Ollama đã khởi chạy và tải đúng model.`,
+      );
+    }
     logger.warn(
-      `Local LLM JSON fallback kích hoạt (${modelName}): ${err?.message || err}`,
+      `Local LLM Ollama gặp sự cố (${modelName}, STRICT_LOCAL_LLM=false) — chuyển sang bản dự phòng bám quy chế: ${reason}`,
     );
     return {
       data: fallback,
       usedLocalLlm: false,
-      model: `${modelName} (RAG Fallback)`,
+      model: `${modelName} (Policy Fallback)`,
     };
   }
 }
@@ -118,17 +150,28 @@ export async function syncSeedKnowledgeCorpus(
       select: { id: true },
     });
     if (!existing) {
-      await prisma.knowledgeDocument.create({
-        data: {
-          sourceCode: doc.sourceCode,
-          title: doc.title,
-          category: doc.category,
-          audience: doc.audience,
-          content: doc.content,
-          createdBy: 'system-seed',
-        },
-      });
-      docsAdded += 1;
+      const payload = {
+        sourceCode: doc.sourceCode,
+        title: doc.title,
+        category: doc.category,
+        audience: doc.audience,
+        content: doc.content,
+        createdBy: 'system-seed',
+      };
+      try {
+        if (typeof prisma.knowledgeDocument.upsert === 'function') {
+          await prisma.knowledgeDocument.upsert({
+            where: { sourceCode: doc.sourceCode },
+            update: {},
+            create: payload,
+          });
+        } else {
+          await prisma.knowledgeDocument.create({ data: payload });
+        }
+        docsAdded += 1;
+      } catch (err: any) {
+        if (err?.code !== 'P2002') throw err;
+      }
     }
   }
 

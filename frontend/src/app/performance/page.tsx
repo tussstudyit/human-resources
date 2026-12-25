@@ -21,6 +21,8 @@ import {
   Trash2,
   Award,
   MessageSquare,
+  Pencil,
+  X,
 } from 'lucide-react';
 
 interface EmployeeReview {
@@ -105,7 +107,7 @@ export default function PerformancePage() {
     message: string;
   } | null>(null);
 
-  // Add KPI form
+  // Add / Edit KPI form
   const [showKpiForm, setShowKpiForm] = useState(false);
   const [kpiForm, setKpiForm] = useState({
     userId: '',
@@ -114,6 +116,21 @@ export default function PerformancePage() {
     actualValue: 85,
   });
   const [savingKpi, setSavingKpi] = useState(false);
+  const [editingKpiId, setEditingKpiId] = useState<string | null>(null);
+  const [editKpiForm, setEditKpiForm] = useState({
+    metricName: '',
+    targetValue: 90,
+    actualValue: 85,
+  });
+
+  // Add Feedback 360 form (HR/Manager)
+  const [showFeedbackForm, setShowFeedbackForm] = useState(false);
+  const [feedbackForm, setFeedbackForm] = useState({
+    revieweeId: '',
+    score: 5,
+    comment: '',
+  });
+  const [savingFeedback, setSavingFeedback] = useState(false);
 
   // AI 360 Summary state
   const [summaryTargetUserId, setSummaryTargetUserId] = useState('');
@@ -129,7 +146,7 @@ export default function PerformancePage() {
           params: { period },
         }),
         api.get('/performance/kpis', {
-          params: { period: 'ALL' },
+          params: { period },
         }),
         api.get<DbFeedback[]>('/performance/feedbacks', {
           params: { period },
@@ -164,6 +181,9 @@ export default function PerformancePage() {
         setKpiForm((prev) =>
           prev.userId ? prev : { ...prev, userId: empList[0].userId },
         );
+        setFeedbackForm((prev) =>
+          prev.revieweeId ? prev : { ...prev, revieweeId: empList[0].userId },
+        );
         setSummaryTargetUserId((prev) => prev || empList[0].userId);
       }
 
@@ -175,7 +195,7 @@ export default function PerformancePage() {
         type: 'error',
         message:
           err?.response?.data?.message ||
-          'Không thể tải dữ liệu hiệu suất từ PostgreSQL.',
+          'Không thể tải dữ liệu hiệu suất từ hệ thống.',
       });
     } finally {
       setIsRefreshing(false);
@@ -200,7 +220,7 @@ export default function PerformancePage() {
       await api.post('/performance/seed-kpis', { userId: targetId });
       setNotification({
         type: 'success',
-        message: 'Đã khởi tạo 3 chỉ số KPI mẫu vào PostgreSQL!',
+        message: 'Đã khởi tạo 3 chỉ số KPI mẫu vào hệ thống!',
       });
       await loadAllPerformanceData();
     } catch (err: any) {
@@ -230,13 +250,45 @@ export default function PerformancePage() {
       setShowKpiForm(false);
       setNotification({
         type: 'success',
-        message: 'Đã lưu chỉ số KPI mới vào bảng kpi_metrics!',
+        message: 'Đã lưu chỉ số KPI mới vào hệ thống!',
       });
       await loadAllPerformanceData();
     } catch (err: any) {
       setNotification({
         type: 'error',
         message: err?.response?.data?.message || 'Không thể lưu chỉ số KPI.',
+      });
+    } finally {
+      setSavingKpi(false);
+    }
+  };
+
+  const startEditKpi = (item: DbKpiMetric) => {
+    setEditingKpiId(item.id);
+    setEditKpiForm({
+      metricName: item.metricName,
+      targetValue: item.targetValue,
+      actualValue: item.actualValue,
+    });
+  };
+
+  const handleSaveEditKpi = async (kpiId: string) => {
+    if (!editKpiForm.metricName.trim()) return;
+    setSavingKpi(true);
+    setNotification(null);
+    try {
+      await api.patch(`/performance/kpis/${kpiId}`, {
+        metricName: editKpiForm.metricName.trim(),
+        targetValue: Number(editKpiForm.targetValue),
+        actualValue: Number(editKpiForm.actualValue),
+      });
+      setEditingKpiId(null);
+      setNotification({ type: 'success', message: 'Đã cập nhật chỉ số KPI.' });
+      await loadAllPerformanceData();
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err?.response?.data?.message || 'Không thể cập nhật chỉ số KPI.',
       });
     } finally {
       setSavingKpi(false);
@@ -253,6 +305,46 @@ export default function PerformancePage() {
       setNotification({
         type: 'error',
         message: err?.response?.data?.message || 'Không thể xóa KPI.',
+      });
+    }
+  };
+
+  const handleCreateFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackForm.revieweeId) return;
+    setSavingFeedback(true);
+    setNotification(null);
+    try {
+      await api.post('/performance/feedback', {
+        revieweeId: feedbackForm.revieweeId,
+        score: Number(feedbackForm.score),
+        comment: feedbackForm.comment.trim() || undefined,
+        period,
+      });
+      setFeedbackForm((p) => ({ ...p, comment: '' }));
+      setShowFeedbackForm(false);
+      setNotification({ type: 'success', message: 'Đã lưu nhận xét 360° mới vào hệ thống!' });
+      await loadAllPerformanceData();
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err?.response?.data?.message || 'Không thể lưu nhận xét 360°.',
+      });
+    } finally {
+      setSavingFeedback(false);
+    }
+  };
+
+  const handleDeleteFeedback = async (feedbackId: string) => {
+    if (!window.confirm('Bạn có chắc muốn xóa nhận xét 360° này?')) return;
+    try {
+      await api.delete(`/performance/feedback/${feedbackId}`);
+      setNotification({ type: 'success', message: 'Đã xóa nhận xét 360°.' });
+      await loadAllPerformanceData();
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err?.response?.data?.message || 'Không thể xóa nhận xét 360°.',
       });
     }
   };
@@ -323,7 +415,7 @@ export default function PerformancePage() {
       pageTitle="Quản Trị Hiệu Suất & Đánh Giá 360°"
       employeeRedirectMessage="Bảng giám sát tiến độ đánh giá toàn công ty và phát hành Magic Link chỉ dành cho Quản trị HR. Nhân viên vui lòng thực hiện tự đánh giá tại mục Biểu Mẫu Tự Đánh Giá 360°."
     >
-      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans overflow-x-hidden">
         <Header />
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
@@ -340,7 +432,7 @@ export default function PerformancePage() {
                 📊 Hiệu Suất KPI, Tổng Hợp 360° & Cổng Duyệt Nhắc Đánh Giá
               </h1>
               <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Quản lý KPI định lượng (60%) và phản hồi đa chiều 360° (40%) trực tiếp từ PostgreSQL. Trợ Lý UpCareer tóm tắt nhận xét, đề xuất kế hoạch cải thiện và soạn bản nháp Magic Link chờ HR phê duyệt trước khi gửi.
+                Quản lý KPI định lượng (60%) và phản hồi đa chiều 360° (40%) đồng bộ theo kỳ đánh giá. Trợ Lý UpCareer tóm tắt nhận xét, đề xuất kế hoạch cải thiện và soạn bản nháp Magic Link chờ HR phê duyệt trước khi gửi.
               </p>
             </div>
 
@@ -381,6 +473,15 @@ export default function PerformancePage() {
             </div>
           </div>
 
+          {(summarizing || draftingReminder) && (
+            <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-xs font-semibold text-purple-800 flex items-center gap-2.5 shadow-xs">
+              <RefreshCw className="w-4 h-4 animate-spin text-purple-600 shrink-0" />
+              <span>
+                Trợ Lý UpCareer đang tổng hợp KPI, phản hồi 360° & soạn bản nháp theo Quy chế Hiệu suất (thường mất 10–25 giây)...
+              </span>
+            </div>
+          )}
+
           {notification && (
             <div
               className={`p-4 rounded-xl flex items-center justify-between gap-3 text-xs md:text-sm font-semibold border shadow-xs ${
@@ -408,7 +509,7 @@ export default function PerformancePage() {
             <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  KPI Thực Tế TB (PostgreSQL)
+                  KPI Thực Tế TB ({period})
                 </span>
                 <BarChart3 className="w-4 h-4 text-purple-500" />
               </div>
@@ -421,7 +522,7 @@ export default function PerformancePage() {
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">
-                Tổng hợp trực tiếp từ bảng kpi_metrics
+                Tổng hợp trực tiếp từ dữ liệu hiệu suất kỳ {period}
               </p>
             </div>
 
@@ -480,11 +581,11 @@ export default function PerformancePage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap w-full md:w-auto shrink-0">
                 <select
                   value={summaryTargetUserId}
                   onChange={(e) => setSummaryTargetUserId(e.target.value)}
-                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                  className="w-full sm:w-auto max-w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">Toàn công ty (Tổng quan)</option>
                   {employees.map((emp) => (
@@ -574,10 +675,10 @@ export default function PerformancePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  📈 Chỉ Số KPI Thực Tế vs Mục Tiêu (PostgreSQL)
+                  📈 Chỉ Số KPI Thực Tế vs Mục Tiêu ({period})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Đọc và ghi trực tiếp bảng kpi_metrics theo từng nhân sự và kỳ đánh giá
+                  Quản lý trực tiếp các chỉ số KPI theo từng nhân sự và kỳ đánh giá
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -685,7 +786,7 @@ export default function PerformancePage() {
                           · {item.employeeName} ({item.period})
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 font-mono font-bold">
+                      <div className="flex items-center gap-2.5 font-mono font-bold">
                         <span
                           className={
                             item.actualValue >= item.targetValue
@@ -697,6 +798,22 @@ export default function PerformancePage() {
                         </span>
                         <button
                           type="button"
+                          onClick={() =>
+                            editingKpiId === item.id
+                              ? setEditingKpiId(null)
+                              : startEditKpi(item)
+                          }
+                          className="text-slate-400 hover:text-purple-600 cursor-pointer"
+                          title="Chỉnh sửa KPI"
+                        >
+                          {editingKpiId === item.id ? (
+                            <X className="w-3.5 h-3.5" />
+                          ) : (
+                            <Pencil className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteKpi(item.id)}
                           className="text-slate-400 hover:text-rose-600 cursor-pointer"
                           title="Xóa KPI"
@@ -705,6 +822,66 @@ export default function PerformancePage() {
                         </button>
                       </div>
                     </div>
+                    {editingKpiId === item.id && (
+                      <div className="p-3 rounded-lg bg-white border border-purple-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                        <input
+                          type="text"
+                          value={editKpiForm.metricName}
+                          onChange={(e) =>
+                            setEditKpiForm((p) => ({ ...p, metricName: e.target.value }))
+                          }
+                          className="px-2.5 py-1.5 border border-slate-200 rounded-lg sm:col-span-2"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.1"
+                            value={editKpiForm.actualValue}
+                            onChange={(e) =>
+                              setEditKpiForm((p) => ({
+                                ...p,
+                                actualValue: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg"
+                            placeholder="Thực tế"
+                          />
+                          <span className="text-slate-400">/</span>
+                          <input
+                            type="number"
+                            min={1}
+                            step="0.1"
+                            value={editKpiForm.targetValue}
+                            onChange={(e) =>
+                              setEditKpiForm((p) => ({
+                                ...p,
+                                targetValue: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg"
+                            placeholder="Mục tiêu"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingKpiId(null)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEditKpi(item.id)}
+                            disabled={savingKpi}
+                            className="px-3 py-1.5 rounded-lg bg-purple-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            Lưu
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${
@@ -811,14 +988,79 @@ export default function PerformancePage() {
               </div>
             </div>
 
-            {/* Submitted 360 Feedbacks Feed from PostgreSQL */}
+            {/* Submitted 360 Feedbacks Feed */}
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <MessageSquare className="w-4 h-4 text-purple-600" />
-                  <span>Nhận xét 360° đã lưu ({feedbacks.length})</span>
+                  <span>Nhận xét 360° ({feedbacks.length})</span>
                 </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowFeedbackForm((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>{showFeedbackForm ? 'Đóng' : 'Thêm góp ý'}</span>
+                </button>
               </div>
+
+              {showFeedbackForm && (
+                <form
+                  onSubmit={handleCreateFeedback}
+                  className="p-3 rounded-xl bg-purple-50/50 border border-purple-200 space-y-2.5 text-xs"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      required
+                      value={feedbackForm.revieweeId}
+                      onChange={(e) =>
+                        setFeedbackForm((p) => ({ ...p, revieweeId: e.target.value }))
+                      }
+                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                    >
+                      <option value="">-- Nhân sự được đánh giá --</option>
+                      {employees.map((emp) => (
+                        <option key={emp.userId} value={emp.userId}>
+                          {emp.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={feedbackForm.score}
+                      onChange={(e) =>
+                        setFeedbackForm((p) => ({ ...p, score: Number(e.target.value) }))
+                      }
+                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                    >
+                      {[5, 4, 3, 2, 1].map((s) => (
+                        <option key={s} value={s}>
+                          Điểm 360°: {s}/5 ★
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={feedbackForm.comment}
+                    onChange={(e) =>
+                      setFeedbackForm((p) => ({ ...p, comment: e.target.value }))
+                    }
+                    placeholder="Nhập nhận xét đóng góp cho nhân sự trong kỳ..."
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingFeedback}
+                      className="px-3.5 py-1.5 rounded-lg bg-purple-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {savingFeedback ? 'Đang lưu...' : 'Lưu nhận xét'}
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {feedbacks.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200">
@@ -835,9 +1077,19 @@ export default function PerformancePage() {
                         <span className="font-bold text-slate-900 truncate">
                           {fb.reviewee?.fullName || 'Nhân sự'}
                         </span>
-                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 shrink-0">
-                          {fb.score}/5 ★
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                            {fb.score}/5 ★
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFeedback(fb.id)}
+                            className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
+                            title="Xóa nhận xét 360°"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                       <p className="text-slate-600 leading-relaxed">
                         {fb.comment || 'Không có ghi chú chi tiết.'}

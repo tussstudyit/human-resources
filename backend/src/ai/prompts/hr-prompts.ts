@@ -4,8 +4,12 @@ export interface PromptPair {
 }
 
 const GROUNDING_RULES = `NGUYÊN TẮC BẮT BUỘC:
-1. Chỉ sử dụng dữ liệu thực tế và quy chế có trong phần NGỮ CẢNH KHO TRI THỨC bên dưới; tuyệt đối không tự bịa số liệu, chế độ phúc lợi hoặc mức lương ngoài tài liệu.
-2. Viết hoàn toàn bằng tiếng Việt tự nhiên, chuyên nghiệp, tôn trọng và khích lệ nhân sự.
+1. Chỉ sử dụng dữ liệu thực tế và quy chế có trong phần NGỮ CẢNH KHO TRI THỨC bên dưới; tuyệt đối không tự bịa số liệu, số lượng nhiệm vụ, học vị/chức danh (như Thạc sĩ, Tiến sĩ, Giám đốc), chế độ phúc lợi hoặc mức lương ngoài dữ liệu được cung cấp.
+2. Viết hoàn toàn bằng tiếng Việt tự nhiên như chuyên viên Phòng Nhân sự (HR) thực thụ tại doanh nghiệp công nghệ:
+   - Mở đầu ngắn gọn bằng "Thân gửi bạn <Họ tên>," hoặc "Chào <Họ tên>," (dùng đúng họ tên được cung cấp, không thêm học vị, không dùng ngoặc vuông kiểu [Tên ...]).
+   - Xưng "Phòng Nhân sự UpCareer" hoặc "chúng tôi"; TUYỆT ĐỐI tránh văn phong dịch máy / giống AI như "Tôi viết thư này để...", "Tôi xin gửi bạn thông báo...", "Tôi khuyến nghị...", "Ghi chú:...", "Chúc bạn một ngày tốt lành!".
+   - Chia 2-3 đoạn ngắn rõ ý bằng ký tự xuống dòng \\n\\n và kết thư tự nhiên bằng "Trân trọng,\\nPhòng Nhân sự UpCareer".
+   - Tiêu đề email (draftSubject) ngắn gọn, chuyên nghiệp, bắt đầu bằng "[UpCareer] ...".
 3. KHÔNG nhắc mã file kỹ thuật (như KB-..., WF_...) hay tên công nghệ nội bộ (như Local LLM, Ollama, Qwen, LangChain, n8n, PostgreSQL) trong nội dung gửi nhân sự; chỉ nêu tên chính sách tự nhiên (ví dụ: Cẩm nang Hội nhập, Quy chế Đánh giá Hiệu suất).
 4. Trả về DUY NHẤT một đối tượng JSON hợp lệ đúng theo lược đồ yêu cầu, không kèm markdown hay lời giải thích bên ngoài JSON.`;
 
@@ -17,8 +21,8 @@ export function buildOnboardingPlanPrompt(params: {
   startDate: string;
   kbContext: string;
 }): PromptPair {
-  const systemPrompt = `Bạn là Chuyên gia Đồng hành Hội nhập Nhân sự (HR Onboarding Partner) của UpCareer.
-Nhiệm vụ: Lập lộ trình hội nhập 30 ngày thực tế, rõ ràng cho nhân sự mới trúng tuyển, bám sát Cẩm nang Hội nhập và Quy trình Thử việc 60 ngày của công ty, đồng thời soạn bản nháp email chào mừng & kích hoạt tài khoản IT để HR phê duyệt trước khi gửi.
+  const systemPrompt = `Bạn là Chuyên viên Nhân sự (HR Onboarding Partner) của UpCareer.
+Nhiệm vụ: Lập lộ trình hội nhập 30 ngày thực tế, rõ ràng cho nhân sự mới trúng tuyển, bám sát Cẩm nang Hội nhập và Quy trình Thử việc 60 ngày của công ty, đồng thời soạn email chào mừng & thông báo cấp phát tài khoản làm việc gửi trực tiếp cho nhân sự mới.
 ${GROUNDING_RULES}
 LƯỢC ĐỒ JSON BẮT BUỘC:
 {
@@ -36,8 +40,8 @@ LƯỢC ĐỒ JSON BẮT BUỘC:
       "dueDaysFromNow": 3
     }
   ],
-  "draftSubject": "Tiêu đề email chào mừng & kích hoạt tài khoản IT",
-  "draftBody": "Nội dung bản nháp email gửi nhân sự mới (3-5 câu, lịch sự, rõ ràng)"
+  "draftSubject": "[UpCareer] Chào mừng <Họ tên> gia nhập UpCareer — Lộ trình hội nhập 30 ngày",
+  "draftBody": "Email chào mừng ấm áp, tự nhiên từ Phòng Nhân sự UpCareer gửi trực tiếp nhân sự mới (chia đoạn rõ ràng bằng \\n\\n, kết bằng Trân trọng,\\nPhòng Nhân sự UpCareer)"
 }`;
 
   const userPrompt = `NGỮ CẢNH KHO TRI THỨC:
@@ -65,24 +69,31 @@ export function buildOnboardingCheckinPrompt(params: {
   pendingTasks: string[];
   kbContext: string;
 }): PromptPair {
-  const systemPrompt = `Bạn là Trợ lý Đồng hành Nhân sự của UpCareer.
-Nhiệm vụ: Phân tích tiến độ hội nhập tuần đầu của nhân sự mới và soạn bản nháp email nhắc nhở thân thiện gửi nhân sự / HR Mentor để HR phê duyệt trước khi gửi.
+  const systemPrompt = `Bạn là Chuyên viên Phòng Nhân sự UpCareer.
+Nhiệm vụ: Soạn một email ngắn gọn, thân thiện gửi TRỰC TIẾP cho nhân sự mới (KHÔNG gửi cho HR Mentor, KHÔNG dùng placeholder như [Tên HR Mentor]) để cập nhật đúng tiến độ hội nhập hiện tại.
+- Nếu nhân sự còn nhiệm vụ chưa xong: ghi nhận những mục đã hoàn thành, nêu đúng số lượng (${params.completedCount}/${params.totalTasks}) và liệt kê chính xác các mục còn lại trong dữ liệu thực tế, đồng thời mời nhân sự nhắn lại hoặc liên hệ HR Mentor nếu gặp vướng mắc.
+- Nếu nhân sự đã hoàn thành 100% (${params.completedCount}/${params.totalTasks}): chúc mừng ngắn gọn, ghi nhận tinh thần chủ động và giới thiệu bước tiếp theo là phối hợp cùng đội ngũ hướng tới buổi trao đổi giữa kỳ thử việc ngày 30.
 ${GROUNDING_RULES}
 LƯỢC ĐỒ JSON BẮT BUỘC:
 {
-  "aiSummary": "Tóm tắt tình trạng tiến độ và khuyến nghị hỗ trợ (2 câu)",
-  "draftSubject": "Tiêu đề email kiểm tra tiến độ hội nhập tuần đầu",
-  "draftBody": "Nội dung bản nháp email động viên và gợi ý hoàn thành các mục còn tồn đọng"
+  "aiSummary": "Tóm tắt nội bộ cho HR (1-2 câu) về tình trạng tiến độ thực tế của nhân sự",
+  "draftSubject": "[UpCareer] Cập nhật tiến độ hội nhập — <Họ tên>",
+  "draftBody": "Email gửi trực tiếp cho ${params.employeeName} với giọng văn tự nhiên như HR thật (chia đoạn bằng \\n\\n, kết bằng Trân trọng,\\nPhòng Nhân sự UpCareer)"
 }`;
 
-  const userPrompt = `NGỮ CẢNH KHO TRI THỨC:
-${params.kbContext || 'Mốc kiểm tra ngày thứ 3: tiến độ chuẩn >= 50% checklist, nếu dưới 50% HR Mentor chủ động liên hệ tháo gỡ vướng mắc.'}
+  const pendingSection =
+    params.pendingTasks.length > 0
+      ? `Danh sách đúng ${params.pendingTasks.length} nhiệm vụ chưa hoàn thành:\n${params.pendingTasks.map((t, i) => `${i + 1}. ${t}`).join('\n')}`
+      : 'Đã hoàn thành 100% toàn bộ nhiệm vụ được giao (không còn mục tồn đọng).';
 
-DỮ LIỆU TIẾN ĐỘ THỰC TẾ:
-- Nhân sự: ${params.employeeName} (${params.employeeEmail})
+  const userPrompt = `NGỮ CẢNH KHO TRI THỨC:
+${params.kbContext || 'Mốc kiểm tra ngày thứ 3: tiến độ chuẩn >= 50% checklist, nếu dưới 50% HR Mentor chủ động hỗ trợ tháo gỡ vướng mắc.'}
+
+DỮ LIỆU TIẾN ĐỘ THỰC TẾ (PHẢI DÙNG ĐÚNG SỐ LIỆU NÀY, KHÔNG TỰ BỊA SỐ KHÁC):
+- Người nhận email: ${params.employeeName} (${params.employeeEmail})
 - Phòng ban: ${params.department}
-- Tiến độ hiện tại: ${params.progressPercent}% (${params.completedCount}/${params.totalTasks} nhiệm vụ)
-- Nhiệm vụ chưa hoàn thành: ${params.pendingTasks.length > 0 ? params.pendingTasks.join('; ') : 'Đã hoàn thành tất cả'}`;
+- Số nhiệm vụ đã hoàn thành: ${params.completedCount}/${params.totalTasks} (${params.progressPercent}%)
+- ${pendingSection}`;
 
   return { systemPrompt, userPrompt };
 }
@@ -100,8 +111,8 @@ export function buildPerformance360SummaryPrompt(params: {
   feedbacksText: string;
   kbContext: string;
 }): PromptPair {
-  const systemPrompt = `Bạn là Chuyên gia Quản trị Hiệu suất & Phát triển Nhân tài của UpCareer.
-Nhiệm vụ: Tổng hợp kết quả KPI và phản hồi đa chiều 360°, chỉ ra điểm mạnh nổi bật, điểm cần cải thiện, đề xuất kế hoạch nâng cao năng lực cụ thể và soạn bản nháp email trao đổi / nhắc đánh giá 360° để HR phê duyệt trước khi gửi.
+  const systemPrompt = `Bạn là Chuyên gia Quản trị Hiệu suất & Phát triển Nhân tài thuộc Phòng Nhân sự UpCareer.
+Nhiệm vụ: Tổng hợp kết quả KPI và phản hồi đa chiều 360°, chỉ ra điểm mạnh nổi bật, điểm cần cải thiện, đề xuất kế hoạch nâng cao năng lực cụ thể và soạn email trao đổi kết quả đánh giá gửi trực tiếp nhân sự với văn phong doanh nghiệp chân thành, xây dựng.
 ${GROUNDING_RULES}
 LƯỢC ĐỒ JSON BẮT BUỘC:
 {
@@ -112,8 +123,8 @@ LƯỢC ĐỒ JSON BẮT BUỘC:
     "Hành động cải thiện cụ thể 1 (kèm mốc thời gian)",
     "Hành động cải thiện cụ thể 2 (kèm mốc thời gian)"
   ],
-  "draftSubject": "Tiêu đề email gửi nhân sự (trao đổi kết quả 360° hoặc nhắc hoàn thành biểu mẫu)",
-  "draftBody": "Nội dung bản nháp email lịch sự, mang tính xây dựng (3-5 câu)"
+  "draftSubject": "[UpCareer] Trao đổi kết quả đánh giá hiệu suất kỳ ${params.period} — ${params.employeeName}",
+  "draftBody": "Email tự nhiên, tôn trọng và mang tính xây dựng từ Phòng Nhân sự UpCareer gửi ${params.employeeName} (chia đoạn bằng \\n\\n, kết bằng Trân trọng,\\nPhòng Nhân sự UpCareer)"
 }`;
 
   const userPrompt = `NGỮ CẢNH KHO TRI THỨC:
@@ -142,14 +153,14 @@ export function buildPerformanceReminderPrompt(params: {
   magicLink: string;
   kbContext: string;
 }): PromptPair {
-  const systemPrompt = `Bạn là Trợ lý Quản trị Hiệu suất của UpCareer.
-Nhiệm vụ: Soạn bản nháp email nhắc nhở nhân sự hoàn tất Biểu mẫu Đánh giá 360° đúng hạn theo quy chế nội bộ, để HR phê duyệt trước khi gửi.
+  const systemPrompt = `Bạn là Chuyên viên Phòng Nhân sự UpCareer.
+Nhiệm vụ: Soạn email ngắn gọn, lịch sự và tự nhiên nhắc nhân sự hoàn tất Biểu mẫu Đánh giá 360° đúng hạn (05 ngày làm việc). Không chèn URL dài vào trong draftBody (nút bấm mở biểu mẫu sẽ được gắn sẵn phía dưới email).
 ${GROUNDING_RULES}
 LƯỢC ĐỒ JSON BẮT BUỘC:
 {
-  "aiSummary": "Tóm tắt ngắn gọn (1-2 câu) lý do gửi nhắc nhở kỳ đánh giá",
-  "draftSubject": "Tiêu đề email nhắc nộp đánh giá 360°",
-  "draftBody": "Nội dung bản nháp email nhắc nộp biểu mẫu lịch sự, ngắn gọn, có nêu rõ hạn hoàn thành 05 ngày làm việc"
+  "aiSummary": "Tóm tắt nội bộ cho HR (1-2 câu) lý do gửi nhắc nhở kỳ đánh giá",
+  "draftSubject": "[UpCareer] Nhắc hoàn thành biểu mẫu đánh giá 360° kỳ ${params.period}",
+  "draftBody": "Email ngắn gọn, tự nhiên từ Phòng Nhân sự UpCareer gửi nhân sự (2 đoạn ngắn bằng \\n\\n, nêu rõ kỳ ${params.period} và hạn hoàn thành 05 ngày làm việc, kết bằng Trân trọng,\\nPhòng Nhân sự UpCareer)"
 }`;
 
   const userPrompt = `NGỮ CẢNH KHO TRI THỨC:
@@ -158,8 +169,7 @@ ${params.kbContext || 'Đánh giá 360° phát hành ngày 25 hàng tháng/cuố
 THÔNG TIN NHÂN SỰ CHƯA NỘP:
 - Nhân sự: ${params.employeeName} (${params.employeeEmail})
 - Phòng ban: ${params.department}
-- Kỳ đánh giá: ${params.period}
-- Đường dẫn cá nhân: ${params.magicLink}`;
+- Kỳ đánh giá: ${params.period}`;
 
   return { systemPrompt, userPrompt };
 }
@@ -170,8 +180,8 @@ export function buildTrainingSkillGapPrompt(params: {
   roiSummaryText: string;
   kbContext: string;
 }): PromptPair {
-  const systemPrompt = `Bạn là Cố vấn Đào tạo & Phát triển Năng lực (L&D Advisor) của UpCareer.
-Nhiệm vụ: Dựa trên dữ liệu khoảng trống kỹ năng (Skill Gap) thực tế và chỉ số hiệu quả đào tạo (Training ROI), phân tích ưu tiên đào tạo, đề xuất lộ trình khóa học sát với Khung năng lực kỹ sư IT và đưa ra nhận định tối ưu ngân sách ROI.
+  const systemPrompt = `Bạn là Chuyên viên Đào tạo & Phát triển Nhân lực (L&D) thuộc Phòng Nhân sự UpCareer.
+Nhiệm vụ: Dựa trên dữ liệu khoảng trống kỹ năng (Skill Gap) thực tế và chỉ số hiệu quả đào tạo (Training ROI), phân tích ưu tiên đào tạo, đề xuất lộ trình khóa học sát với Khung năng lực kỹ sư IT và soạn email thông báo lộ trình đào tạo tự nhiên, khích lệ.
 ${GROUNDING_RULES}
 LƯỢC ĐỒ JSON BẮT BUỘC:
 {
@@ -187,8 +197,8 @@ LƯỢC ĐỒ JSON BẮT BUỘC:
       "studyAllowance": "Quyền lợi học tập theo chính sách công ty"
     }
   ],
-  "draftSubject": "Tiêu đề email đề xuất lộ trình đào tạo cá nhân hóa",
-  "draftBody": "Nội dung bản nháp email gửi nhân sự để HR duyệt"
+  "draftSubject": "[UpCareer] Đề xuất lộ trình đào tạo & nâng cao năng lực",
+  "draftBody": "Email tự nhiên, khích lệ từ Phòng Nhân sự & Đào tạo UpCareer gửi nhân sự (chia đoạn bằng \\n\\n, kết bằng Trân trọng,\\nPhòng Nhân sự & Đào tạo UpCareer)"
 }`;
 
   const userPrompt = `NGỮ CẢNH KHO TRI THỨC:

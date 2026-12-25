@@ -179,7 +179,7 @@
             {
               "id": "wf09-tpl-html",
               "name": "html",
-              "value": "={{ ($json.approvedBody ? '<p style=\"font-family:Arial,sans-serif;font-size:14px;line-height:1.6;\">' + $json.approvedBody.replace(/\\n/g, '<br/>') + '</p><br>' : 'Xin chào <b>' + $json.fullName + '</b> (' + $json.email + '),<br><br>Hạn chót đánh giá hiệu suất 360 độ kỳ ' + $json.period + ' đang đến gần (' + $json.deadline + ').<br>Vui lòng truy cập đường dẫn trực tiếp dành riêng cho tài khoản của bạn dưới đây để hoàn tất biểu mẫu đánh giá:<br><br>') + '<a href=\"' + $json.magicLink + '\" style=\"display:inline-block;padding:10px 20px;background-color:#4f46e5;color:white;text-decoration:none;border-radius:6px;font-weight:bold;\">Mở biểu mẫu đánh giá 360°</a><br><br>Nếu nút trên không hoạt động, bạn có thể copy link: ' + $json.magicLink + '<br><br><small style=\"color:#64748b;\">Phê duyệt bởi: ' + ($json.approvedBy || 'Phòng Quản trị Nhân sự & Hiệu suất UpCareer') + '</small>' }}",
+              "value": "={{ '<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#1e293b;\"><div style=\"background:#0f172a;padding:18px 24px;color:#ffffff;\"><div style=\"font-size:16px;font-weight:bold;\">UpCareer · Phòng Nhân sự</div><div style=\"font-size:12px;color:#cbd5e1;margin-top:4px;\">Đánh giá hiệu suất & Phản hồi 360° kỳ ' + $json.period + '</div></div><div style=\"padding:24px;font-size:14px;line-height:1.65;\">' + ($json.approvedBody ? '<p style=\"margin:0 0 18px;\">' + $json.approvedBody.replace(/\\n/g, '<br/>') + '</p>' : '<p style=\"margin:0 0 18px;\">Chào <b>' + $json.fullName + '</b>,<br/><br/>Kỳ đánh giá hiệu suất 360° (' + $json.period + ') đang mở với hạn hoàn thành trong ' + $json.deadline + '. Bạn vui lòng truy cập nút bên dưới để hoàn tất biểu mẫu đánh giá của mình.<br/><br/>Trân trọng,<br/>Phòng Nhân sự UpCareer</p>') + '<div style=\"margin:20px 0;\"><a href=\"' + $json.magicLink + '\" style=\"display:inline-block;padding:11px 22px;background-color:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;\">Mở biểu mẫu đánh giá 360°</a></div><p style=\"font-size:12px;color:#64748b;word-break:break-all;margin:0;\">Nếu nút trên không hoạt động, bạn có thể sao chép đường dẫn: ' + $json.magicLink + '</p><hr style=\"border:0;border-top:1px solid #e2e8f0;margin:20px 0 12px;\"/><div style=\"font-size:12px;color:#64748b;\">Phòng Nhân sự UpCareer · upcareercvresources@gmail.com</div></div></div>' }}",
               "type": "string"
             }
           ]
@@ -198,12 +198,14 @@
     },
     {
       "parameters": {
-        "fromEmail": "upcareercvresources@gmail.com",
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
         "toEmail": "={{ $json.email }}",
         "subject": "={{ $json.subject }}",
         "emailFormat": "html",
         "html": "={{ $json.html }}",
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,

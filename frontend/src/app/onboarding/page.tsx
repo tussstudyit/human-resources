@@ -8,6 +8,7 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SemiAutoApprovalPanel } from '@/components/ai/SemiAutoApprovalPanel';
 import { useAuthStore } from '@/store/useAuthStore';
 import { api } from '@/lib/api';
+import { aiApi, AiProposalItem } from '@/lib/api/ai';
 import {
   Compass,
   CheckCircle2,
@@ -25,6 +26,8 @@ import {
   Key,
   ListChecks,
   Send,
+  Pencil,
+  X,
 } from 'lucide-react';
 
 interface DbOnboardingTask {
@@ -135,11 +138,18 @@ export default function OnboardingPage() {
   } | null>(null);
   const [approvalRefresh, setApprovalRefresh] = useState(0);
 
-  // Add new task form
+  // Add / Edit task form
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskDesc, setNewTaskDesc] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
   const [addingTask, setAddingTask] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTaskForm, setEditTaskForm] = useState({
+    title: '',
+    description: '',
+    dueDate: '',
+  });
+  const [savingTaskEdit, setSavingTaskEdit] = useState(false);
 
   // HR AI 30-day Plan Generator form
   const [aiForm, setAiForm] = useState({
@@ -150,7 +160,8 @@ export default function OnboardingPage() {
   });
   const [generatingPlan, setGeneratingPlan] = useState(false);
   const [latestAiPlan, setLatestAiPlan] = useState<GeneratedPlanResponse | null>(null);
-  const [applyingTasks, setApplyingTasks] = useState(false);
+  const [unappliedPlanProposals, setUnappliedPlanProposals] = useState<AiProposalItem[]>([]);
+  const [applyingProposalId, setApplyingProposalId] = useState<string | null>(null);
   const [sendingCheckinUserId, setSendingCheckinUserId] = useState<string | null>(null);
 
   const loadTasksForUser = useCallback(async (uid?: string) => {
@@ -202,14 +213,33 @@ export default function OnboardingPage() {
     }
   }, [isHR]);
 
+  const loadUnappliedPlanProposals = useCallback(async () => {
+    if (!isHR) return;
+    try {
+      const proposals = await aiApi.getProposals('ONBOARDING', 'ALL');
+      const unapplied = proposals.filter(
+        (p) =>
+          p.actionType === 'ONBOARDING_30DAY_PLAN' &&
+          p.status !== 'REJECTED' &&
+          Array.isArray(p.payload?.tasks) &&
+          p.payload.tasks.length > 0 &&
+          !p.payload?.tasksApplied,
+      );
+      setUnappliedPlanProposals(unapplied);
+    } catch {
+      // Ignore if unauthorized
+    }
+  }, [isHR]);
+
   useEffect(() => {
     if (!user) return;
     if (isHR) {
       loadTeamOverview();
+      loadUnappliedPlanProposals();
     } else {
       loadTasksForUser();
     }
-  }, [user, isHR, loadTeamOverview, loadTasksForUser]);
+  }, [user, isHR, loadTeamOverview, loadUnappliedPlanProposals, loadTasksForUser]);
 
   useEffect(() => {
     if (isHR && selectedUserId) {
@@ -229,7 +259,7 @@ export default function OnboardingPage() {
       if (res.data?.summary) setSummary(res.data.summary);
       setBanner({
         type: 'success',
-        text: 'Đã khởi tạo 4 nhiệm vụ hội nhập chuẩn vào PostgreSQL!',
+        text: 'Đã khởi tạo 4 nhiệm vụ hội nhập chuẩn vào hệ thống!',
       });
       if (isHR) await loadTeamOverview();
     } catch (err: any) {
@@ -305,6 +335,44 @@ export default function OnboardingPage() {
     }
   };
 
+  const startEditTask = (task: DbOnboardingTask) => {
+    setEditingTaskId(task.id);
+    setEditTaskForm({
+      title: task.title,
+      description: task.description || '',
+      dueDate: task.dueDate ? new Date(task.dueDate).toISOString().split('T')[0] : '',
+    });
+  };
+
+  const handleSaveEditTask = async (taskId: string) => {
+    if (!editTaskForm.title.trim()) return;
+    setSavingTaskEdit(true);
+    setBanner(null);
+    try {
+      const res = await api.patch(`/onboarding/tasks/${taskId}`, {
+        title: editTaskForm.title.trim(),
+        description: editTaskForm.description.trim() || null,
+        dueDate: editTaskForm.dueDate || null,
+      });
+      if (res.data?.task) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? res.data.task : t)),
+        );
+      }
+      if (res.data?.summary) setSummary(res.data.summary);
+      setEditingTaskId(null);
+      setBanner({ type: 'success', text: 'Đã cập nhật nội dung nhiệm vụ hội nhập.' });
+      if (isHR) await loadTeamOverview();
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể cập nhật nhiệm vụ hội nhập.',
+      });
+    } finally {
+      setSavingTaskEdit(false);
+    }
+  };
+
   const handleDeleteTask = async (taskId: string) => {
     if (!window.confirm('Bạn có chắc muốn xóa nhiệm vụ hội nhập này?')) return;
     setBanner(null);
@@ -335,6 +403,7 @@ export default function OnboardingPage() {
       setLatestAiPlan(res.data);
       setApprovalRefresh((n) => n + 1);
       setSelectedUserId(aiForm.userId);
+      await loadUnappliedPlanProposals();
       setBanner({
         type: 'success',
         text: res.data.message || 'Đã sinh lộ trình hội nhập 30 ngày và đưa vào Cổng Duyệt Bán Tự Động!',
@@ -350,24 +419,28 @@ export default function OnboardingPage() {
   };
 
   const handleApplyProposalTasks = async (proposalId: string) => {
-    setApplyingTasks(true);
+    setApplyingProposalId(proposalId);
     setBanner(null);
     try {
       const res = await api.post(`/onboarding/proposals/${proposalId}/apply-tasks`);
       if (Array.isArray(res.data?.tasks)) setTasks(res.data.tasks);
       if (res.data?.summary) setSummary(res.data.summary);
+      if (res.data?.user?.id) setSelectedUserId(res.data.user.id);
       setBanner({
         type: 'success',
-        text: res.data?.message || 'Đã giao danh sách nhiệm vụ 30 ngày vào PostgreSQL!',
+        text: res.data?.message || 'Đã giao danh sách nhiệm vụ 30 ngày vào hệ thống!',
       });
-      await loadTeamOverview();
+      if (latestAiPlan?.proposal.id === proposalId) {
+        setLatestAiPlan(null);
+      }
+      await Promise.all([loadTeamOverview(), loadUnappliedPlanProposals()]);
     } catch (err: any) {
       setBanner({
         type: 'error',
         text: err?.response?.data?.message || 'Không thể giao nhiệm vụ từ đề xuất.',
       });
     } finally {
-      setApplyingTasks(false);
+      setApplyingProposalId(null);
     }
   };
 
@@ -399,7 +472,7 @@ export default function OnboardingPage() {
       allowedRoles={['EMPLOYEE', 'HR', 'MANAGER']}
       pageTitle="Hội Nhập Nhân Sự Mới (Onboarding)"
     >
-      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans">
+      <div className="min-h-screen bg-[#fafafa] flex flex-col font-sans overflow-x-hidden">
         <Header />
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
@@ -432,7 +505,10 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (isHR) loadTeamOverview();
+                  if (isHR) {
+                    loadTeamOverview();
+                    loadUnappliedPlanProposals();
+                  }
                   loadTasksForUser(isHR ? selectedUserId : undefined);
                 }}
                 disabled={loading}
@@ -450,6 +526,15 @@ export default function OnboardingPage() {
               </Link>
             </div>
           </div>
+
+          {(generatingPlan || Boolean(sendingCheckinUserId)) && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-800 flex items-center gap-2.5 shadow-xs">
+              <RefreshCw className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
+              <span>
+                Trợ Lý UpCareer đang phân tích dữ liệu, đối chiếu Cẩm nang Hội nhập & soạn thảo nội dung (thường mất 10–25 giây)...
+              </span>
+            </div>
+          )}
 
           {banner && (
             <div
@@ -491,7 +576,7 @@ export default function OnboardingPage() {
                       ({teamOverview.stats.employeesWithPlan}/{teamOverview.stats.totalEmployees} nhân sự có lộ trình)
                     </span>
                   </div>
-                  <p className="mt-2 text-xs text-slate-400">Tổng hợp trực tiếp từ bảng onboarding_tasks</p>
+                  <p className="mt-2 text-xs text-slate-400">Tổng hợp trực tiếp từ dữ liệu hội nhập hệ thống</p>
                 </div>
 
                 <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs">
@@ -722,12 +807,14 @@ export default function OnboardingPage() {
                     <button
                       type="button"
                       onClick={() => handleApplyProposalTasks(latestAiPlan.proposal.id)}
-                      disabled={applyingTasks}
+                      disabled={applyingProposalId === latestAiPlan.proposal.id}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       <span>
-                        {applyingTasks ? 'Đang lưu DB...' : 'Duyệt & Giao Nhiệm Vụ Vào DB'}
+                        {applyingProposalId === latestAiPlan.proposal.id
+                          ? 'Đang giao nhiệm vụ...'
+                          : 'Duyệt & Giao Nhiệm Vụ 30 Ngày'}
                       </span>
                     </button>
                   </div>
@@ -767,6 +854,45 @@ export default function OnboardingPage() {
                   </div>
                 </div>
               )}
+
+              {unappliedPlanProposals.filter((p) => p.id !== latestAiPlan?.proposal.id).length > 0 && (
+                <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                  <p className="text-xs font-bold text-amber-900">
+                    Lộ trình 30 ngày đã tạo trước đó chưa giao nhiệm vụ cho nhân sự:
+                  </p>
+                  <div className="space-y-2">
+                    {unappliedPlanProposals
+                      .filter((p) => p.id !== latestAiPlan?.proposal.id)
+                      .map((prop) => (
+                        <div
+                          key={prop.id}
+                          className="p-3 rounded-lg bg-white border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 truncate">{prop.title}</p>
+                            <p className="text-slate-500 truncate">
+                              {prop.targetName} ({prop.targetEmail}) ·{' '}
+                              {Array.isArray(prop.payload?.tasks) ? prop.payload.tasks.length : 0} nhiệm vụ
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyProposalTasks(prop.id)}
+                            disabled={applyingProposalId === prop.id}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>
+                              {applyingProposalId === prop.id
+                                ? 'Đang giao...'
+                                : 'Giao nhiệm vụ vào danh sách'}
+                            </span>
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
@@ -779,6 +905,7 @@ export default function OnboardingPage() {
               refreshTrigger={approvalRefresh}
               onApprovedSuccess={() => {
                 loadTeamOverview();
+                loadUnappliedPlanProposals();
                 if (selectedUserId) loadTasksForUser(selectedUserId);
               }}
             />
@@ -795,7 +922,7 @@ export default function OnboardingPage() {
                     {selectedUserInfo ? `— ${selectedUserInfo.fullName}` : ''}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Đồng bộ trực tiếp với PostgreSQL · Tiến độ hiện tại: {summary.progressPercent}% ({summary.completed}/{summary.total})
+                    Đồng bộ trực tiếp với hệ thống · Tiến độ hiện tại: {summary.progressPercent}% ({summary.completed}/{summary.total})
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -837,11 +964,11 @@ export default function OnboardingPage() {
                   {tasks.map((t) => {
                     const isAccountTask = t.title.toLowerCase().includes('nhận tài khoản');
                     return (
+                      <div key={t.id}>
                       <div
-                        key={t.id}
                         className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                           t.isCompleted
-                            ? 'bg-slate-50/80 border-slate-200 opacity-85'
+                            ? 'bg-emerald-50/40 border-emerald-200/80 shadow-xs'
                             : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
                         }`}
                       >
@@ -863,13 +990,14 @@ export default function OnboardingPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3
-                                className={`text-sm font-bold ${
-                                  t.isCompleted ? 'line-through text-slate-400' : 'text-slate-900'
-                                }`}
-                              >
+                              <h3 className="text-sm font-bold text-slate-900">
                                 {t.title}
                               </h3>
+                              {t.isCompleted && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                  Đã hoàn thành
+                                </span>
+                              )}
                               {isAccountTask && (
                                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200">
                                   Cấp IT Bán tự động
@@ -908,19 +1036,85 @@ export default function OnboardingPage() {
                                 : 'Đánh dấu xong'}
                           </button>
                           {isHR && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTask(t.id)}
-                              className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              title="Xóa nhiệm vụ (Chỉ HR/Manager)"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  editingTaskId === t.id
+                                    ? setEditingTaskId(null)
+                                    : startEditTask(t)
+                                }
+                                className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                                title="Chỉnh sửa nhiệm vụ (Chỉ HR/Manager)"
+                              >
+                                {editingTaskId === t.id ? (
+                                  <X className="w-4 h-4" />
+                                ) : (
+                                  <Pencil className="w-4 h-4" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTask(t.id)}
+                                className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Xóa nhiệm vụ (Chỉ HR/Manager)"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
-                    );
-                  })}
+                      {isHR && editingTaskId === t.id && (
+                        <div className="mt-2 p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <input
+                            type="text"
+                            value={editTaskForm.title}
+                            onChange={(e) =>
+                              setEditTaskForm((p) => ({ ...p, title: e.target.value }))
+                            }
+                            placeholder="Tiêu đề nhiệm vụ"
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white sm:col-span-2"
+                          />
+                          <input
+                            type="date"
+                            value={editTaskForm.dueDate}
+                            onChange={(e) =>
+                              setEditTaskForm((p) => ({ ...p, dueDate: e.target.value }))
+                            }
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={editTaskForm.description}
+                            onChange={(e) =>
+                              setEditTaskForm((p) => ({ ...p, description: e.target.value }))
+                            }
+                            placeholder="Mô tả chi tiết..."
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white sm:col-span-2"
+                          />
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingTaskId(null)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEditTask(t.id)}
+                              disabled={savingTaskEdit}
+                              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              {savingTaskEdit ? 'Đang lưu...' : 'Lưu'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
                 </div>
               )}
 

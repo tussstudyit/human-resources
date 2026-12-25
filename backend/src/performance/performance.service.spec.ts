@@ -75,6 +75,11 @@ describe('PerformanceService (Real DB + Local LLM 360° Summary + Semi-Auto)', (
     // KPI = 90%, Feedback = 4/5 = 80% -> 90*0.6 + 80*0.4 = 54 + 32 = 86% (Hạng A)
     expect(res.metrics.weightedScorePercent).toBe(86);
     expect(res.metrics.ratingBand).toContain('Hạng A');
+    expect(prismaMock.kpiMetric.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: 'u1', period: '2026-Q4' }),
+      }),
+    );
     expect(aiMock.retrieveContext).toHaveBeenCalled();
     expect(prismaMock.aiActionProposal.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -85,6 +90,23 @@ describe('PerformanceService (Real DB + Local LLM 360° Summary + Semi-Auto)', (
         }),
       }),
     );
+  });
+
+  it('scopes public self-feedback lookup by reviewerId so peer feedback is never overwritten', async () => {
+    const { svc, prismaMock } = makeService();
+    prismaMock.feedback.findFirst = vi.fn().mockResolvedValue(null);
+    prismaMock.feedback.create = vi.fn(({ data }) => Promise.resolve({ id: 'fb-self', ...data }));
+
+    await svc.createFeedbackPublic({
+      email: 'tan@upcareer.vn',
+      score: 5,
+      comment: 'Tự đánh giá Q4',
+      period: '2026-Q4',
+    });
+
+    expect(prismaMock.feedback.findFirst).toHaveBeenCalledWith({
+      where: { reviewerId: 'u1', revieweeId: 'u1', period: '2026-Q4' },
+    });
   });
 
   it('creates Semi-Auto 360° reminder proposal for pending employees', async () => {

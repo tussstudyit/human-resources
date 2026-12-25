@@ -140,4 +140,21 @@ describe('TrainingService (Skills, Certifications, ROI & Local LLM Roadmap)', ()
     ).rejects.toThrow();
     await expect(svc.deleteCertification('c1', emp)).rejects.toThrow();
   });
+
+  it('rejects invalid certification dates and negative ROI updates', async () => {
+    const { svc, prismaMock } = makeService();
+    const hr = { id: 'hr-1', role: 'HR' };
+    prismaMock.trainingROI.findUnique = vi.fn().mockResolvedValue({
+      id: 'r1',
+      trainingName: 'AWS Bootcamp',
+      cost: 1000,
+      benefit: 3000,
+    });
+
+    await expect(
+      svc.createCertification(hr, { name: 'AWS', issueDate: 'not-a-date' }),
+    ).rejects.toThrow();
+    await expect(svc.updateTrainingRoi('r1', { cost: -500 })).rejects.toThrow();
+    await expect(svc.updateTrainingRoi('r1', { benefit: -1 })).rejects.toThrow();
+  });
 });

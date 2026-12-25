@@ -314,7 +314,13 @@ export class TrainingService {
       throw new BadRequestException('Tên chứng chỉ và ngày cấp là bắt buộc');
     }
     const issue = new Date(dto.issueDate);
+    if (Number.isNaN(issue.getTime())) {
+      throw new BadRequestException('Ngày cấp chứng chỉ không hợp lệ');
+    }
     const expiry = dto.expirationDate ? new Date(dto.expirationDate) : null;
+    if (expiry && Number.isNaN(expiry.getTime())) {
+      throw new BadRequestException('Ngày hết hạn chứng chỉ không hợp lệ');
+    }
     if (expiry && expiry < issue) {
       throw new BadRequestException('Ngày hết hạn không được trước ngày cấp');
     }
@@ -373,15 +379,38 @@ export class TrainingService {
       throw new BadRequestException('Trạng thái phê duyệt chứng chỉ không hợp lệ');
     }
 
+    let parsedIssue: Date | undefined = undefined;
+    if (dto.issueDate !== undefined) {
+      parsedIssue = new Date(dto.issueDate);
+      if (Number.isNaN(parsedIssue.getTime())) {
+        throw new BadRequestException('Ngày cấp chứng chỉ không hợp lệ');
+      }
+    }
+    let parsedExpiry: Date | null | undefined = undefined;
+    if (dto.expirationDate !== undefined) {
+      if (dto.expirationDate) {
+        parsedExpiry = new Date(dto.expirationDate);
+        if (Number.isNaN(parsedExpiry.getTime())) {
+          throw new BadRequestException('Ngày hết hạn chứng chỉ không hợp lệ');
+        }
+      } else {
+        parsedExpiry = null;
+      }
+    }
+    const effectiveIssue = parsedIssue ?? existing.issueDate;
+    const effectiveExpiry =
+      parsedExpiry !== undefined ? parsedExpiry : existing.expirationDate;
+    if (effectiveExpiry && effectiveIssue && effectiveExpiry < effectiveIssue) {
+      throw new BadRequestException('Ngày hết hạn không được trước ngày cấp');
+    }
+
     return this.prisma.certification.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.issuer !== undefined ? { issuer: dto.issuer?.trim() || null } : {}),
-        ...(dto.issueDate !== undefined ? { issueDate: new Date(dto.issueDate) } : {}),
-        ...(dto.expirationDate !== undefined
-          ? { expirationDate: dto.expirationDate ? new Date(dto.expirationDate) : null }
-          : {}),
+        ...(parsedIssue !== undefined ? { issueDate: parsedIssue } : {}),
+        ...(parsedExpiry !== undefined ? { expirationDate: parsedExpiry } : {}),
         ...(dto.credentialId !== undefined
           ? { credentialId: dto.credentialId?.trim() || null }
           : {}),
@@ -538,6 +567,14 @@ export class TrainingService {
       throw new BadRequestException('Chi phí và giá trị lợi ích phải là số không âm');
     }
 
+    let parsedTrainingDate = new Date();
+    if (dto.trainingDate) {
+      parsedTrainingDate = new Date(dto.trainingDate);
+      if (Number.isNaN(parsedTrainingDate.getTime())) {
+        throw new BadRequestException('Ngày triển khai đào tạo không hợp lệ');
+      }
+    }
+
     return this.prisma.trainingROI.create({
       data: {
         userId: dto.userId || actor.id,
@@ -545,7 +582,7 @@ export class TrainingService {
         description: dto.description?.trim() || null,
         cost,
         benefit,
-        trainingDate: dto.trainingDate ? new Date(dto.trainingDate) : new Date(),
+        trainingDate: parsedTrainingDate,
       },
     });
   }
@@ -564,6 +601,25 @@ export class TrainingService {
     if (!existing) {
       throw new NotFoundException('Không tìm thấy bản ghi Training ROI');
     }
+    if (dto.trainingName !== undefined && !dto.trainingName.trim()) {
+      throw new BadRequestException('Tên chương trình đào tạo không được để trống');
+    }
+    if (dto.cost !== undefined && (!Number.isFinite(Number(dto.cost)) || Number(dto.cost) < 0)) {
+      throw new BadRequestException('Chi phí đào tạo phải là số không âm');
+    }
+    if (
+      dto.benefit !== undefined &&
+      (!Number.isFinite(Number(dto.benefit)) || Number(dto.benefit) < 0)
+    ) {
+      throw new BadRequestException('Giá trị lợi ích đào tạo phải là số không âm');
+    }
+    let parsedDate: Date | undefined = undefined;
+    if (dto.trainingDate !== undefined && dto.trainingDate) {
+      parsedDate = new Date(dto.trainingDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new BadRequestException('Ngày triển khai đào tạo không hợp lệ');
+      }
+    }
     return this.prisma.trainingROI.update({
       where: { id },
       data: {
@@ -575,9 +631,7 @@ export class TrainingService {
           : {}),
         ...(dto.cost !== undefined ? { cost: Number(dto.cost) } : {}),
         ...(dto.benefit !== undefined ? { benefit: Number(dto.benefit) } : {}),
-        ...(dto.trainingDate !== undefined
-          ? { trainingDate: new Date(dto.trainingDate) }
-          : {}),
+        ...(parsedDate !== undefined ? { trainingDate: parsedDate } : {}),
       },
     });
   }
@@ -816,6 +870,7 @@ export class TrainingService {
                 learningUrl: rec.url,
                 kbPolicy: kb.citations[0]?.sourceCode || 'KB-TRAINING-01',
                 studyAllowance,
+                llmModel: process.env.OLLAMA_LLM_MODEL || 'qwen2.5:3b',
               },
               webhookPath: '/webhook/recommend-courses',
               status: 'PENDING_APPROVAL',
@@ -857,9 +912,15 @@ export class TrainingService {
       throw new NotFoundException('Không tìm thấy chứng chỉ để tạo nhắc nhở');
     }
 
-    const dueDate = cert.expirationDate
-      ? new Date(cert.expirationDate).toLocaleDateString('vi-VN')
-      : '30/12/2026';
+    let dueDate = '30/12/2026';
+    if (cert.expirationDate) {
+      const d = new Date(cert.expirationDate);
+      if (!Number.isNaN(d.getTime())) {
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        dueDate = `${dd}/${mm}/${d.getFullYear()}`;
+      }
+    }
 
     return this.aiService.draftTrainingReminderProposal({
       employeeName: cert.user.fullName,

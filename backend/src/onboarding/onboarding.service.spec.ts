@@ -128,11 +128,14 @@ describe('OnboardingService (Real DB + Local LLM + Semi-Auto Approval)', () => {
     });
   });
 
-  it('blocks EMPLOYEE from creating, editing, or deleting onboarding tasks', async () => {
+  it('blocks EMPLOYEE from creating, editing, deleting onboarding tasks or generating AI 30-day plan', async () => {
     const { svc } = makeService();
     const emp = { id: 'u1', role: 'EMPLOYEE' };
     await expect(svc.createTask(emp, { title: 'Tự tạo task' })).rejects.toThrow();
     await expect(svc.updateTask('t2', emp, { title: 'Sửa nội dung' })).rejects.toThrow();
     await expect(svc.deleteTask('t2', emp)).rejects.toThrow();
+    await expect(
+      svc.generateAiOnboardingPlan(emp, { userId: 'u1', roleTitle: 'Dev' }),
+    ).rejects.toThrow();
   });
 });

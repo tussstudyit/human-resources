@@ -5,6 +5,7 @@ import {
   buildPerformance360SummaryPrompt,
   buildTrainingSkillGapPrompt,
   extractCleanJson,
+  invokeLocalLlmJson,
   syncSeedKnowledgeCorpus,
 } from './index.js';
 
@@ -112,5 +113,35 @@ describe('KB Corpus, FAQs & Vietnamese Prompt Helpers (Task 2.1)', () => {
     expect(res.docsAdded).toBe(INITIAL_KNOWLEDGE_DOCS.length - 1);
     expect(res.faqsAdded).toBe(INITIAL_FAQS.length - 1);
     expect(reindexFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws ServiceUnavailableException when STRICT_LOCAL_LLM is enabled and allows policy fallback when explicitly disabled', async () => {
+    const prevAllow = process.env.ALLOW_LIVE_OLLAMA_IN_TEST;
+    const prevUrl = process.env.OLLAMA_BASE_URL;
+    const prevTimeout = process.env.OLLAMA_JSON_TIMEOUT_MS;
+    const prevStrict = process.env.STRICT_LOCAL_LLM;
+    process.env.ALLOW_LIVE_OLLAMA_IN_TEST = 'true';
+    process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:19999';
+    process.env.OLLAMA_JSON_TIMEOUT_MS = '1500';
+    try {
+      process.env.STRICT_LOCAL_LLM = 'true';
+      await expect(
+        invokeLocalLlmJson('sys', 'user', () => ({ ok: true })),
+      ).rejects.toThrow(/Không thể gọi Local LLM Ollama/);
+
+      process.env.STRICT_LOCAL_LLM = 'false';
+      const fallbackRes = await invokeLocalLlmJson('sys', 'user', () => ({ ok: true }));
+      expect(fallbackRes.usedLocalLlm).toBe(false);
+      expect(fallbackRes.data).toEqual({ ok: true });
+    } finally {
+      if (prevAllow === undefined) delete process.env.ALLOW_LIVE_OLLAMA_IN_TEST;
+      else process.env.ALLOW_LIVE_OLLAMA_IN_TEST = prevAllow;
+      if (prevUrl === undefined) delete process.env.OLLAMA_BASE_URL;
+      else process.env.OLLAMA_BASE_URL = prevUrl;
+      if (prevTimeout === undefined) delete process.env.OLLAMA_JSON_TIMEOUT_MS;
+      else process.env.OLLAMA_JSON_TIMEOUT_MS = prevTimeout;
+      if (prevStrict === undefined) delete process.env.STRICT_LOCAL_LLM;
+      else process.env.STRICT_LOCAL_LLM = prevStrict;
+    }
   });
 });

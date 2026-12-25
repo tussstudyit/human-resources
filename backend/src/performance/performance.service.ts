@@ -432,7 +432,7 @@ export class PerformanceService {
     const period = dto.period || '2026-Q4';
 
     const existing = await this.prisma.feedback.findFirst({
-      where: { revieweeId: reviewee.id, period },
+      where: { reviewerId: reviewee.id, revieweeId: reviewee.id, period },
     });
 
     if (existing) {
@@ -498,6 +498,7 @@ export class PerformanceService {
         ...(includeSensitiveMetrics
           ? {
               kpiMetrics: {
+                where: period !== 'ALL' ? { period } : undefined,
                 select: { id: true, actualValue: true, targetValue: true, period: true },
               },
             }
@@ -588,6 +589,7 @@ export class PerformanceService {
     const kpis = await this.prisma.kpiMetric.findMany({
       where: {
         ...(targetUser ? { userId: targetUser.id } : {}),
+        ...(period !== 'ALL' ? { period } : {}),
       },
       include: { user: { select: { fullName: true } } },
       orderBy: { createdAt: 'desc' },
