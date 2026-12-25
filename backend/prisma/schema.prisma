@@ -95,6 +95,8 @@ model Candidate {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  // Applied while the job had a test: invited once the CV was scored, or failed to be.
+  awaitingTest       Boolean         @default(false)
   latestEvaluationId String?
   evaluations        EvaluationRun[]
   visionChecks       CandidateVisionCheck[]
@@ -314,6 +316,8 @@ model TestQuestion {
   // For AI questions: did a second pass, without the key, pick the same option?
   aiAgrees   Boolean?
   aiAnswer   Int?
+  // Why the answer is right. For AI questions, from the second pass.
+  explanation String? @db.Text
   createdBy  String?
   approvedBy String?
   approvedAt DateTime?
@@ -375,6 +379,7 @@ model JobTest {
   skills          Json
   // Questions per skill and difficulty. Null: set up before this existed.
   blueprint       Json?
+  passPercent     Int      @default(60)
   // The job text this was based on, to notice later edits.
   sourceHash      String?
   updatedBy       String?
@@ -399,6 +404,10 @@ model TestAttempt {
   questionCount   Int
   skills          Json
   blueprint       Json?
+  // Copied from the job, so later settings do not change a result.
+  passPercent     Int       @default(60)
+  // ACCEPTED, NOT_PASSED or INVITE_ANYWAY; who and when is in changes.
+  decision        String?
   cameraRequired  Boolean   @default(true)
   startedAt       DateTime?
   expiresAt       DateTime?
@@ -482,7 +491,7 @@ model TestNotice {
   id        String      @id @default(uuid())
   attemptId String
   attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  // SCHEDULED, OPENED or CLOSING.
+  // SCHEDULED, OPENED, CLOSING, or REMINDER when HR asked for one.
   kind      String
   // The opening or closing time the mail is about.
   forAt     DateTime

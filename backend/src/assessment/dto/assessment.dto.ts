@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsISO8601,
   IsInt,
@@ -22,6 +23,7 @@ import {
 import { CLIENT_EVENTS, PHOTO_REASONS } from '../monitoring.js';
 import { LEVELS, type Level } from '../blueprint.js';
 import { DIFFICULTIES, type Difficulty } from '../question.js';
+import { DECISIONS, type Decision } from '../results.js';
 
 const MAX_AGO = 24 * 3_600_000;
 
@@ -36,6 +38,7 @@ export class QuestionDto {
   @IsInt() @Min(0) @Max(5) correct: number;
   @IsString() @MaxLength(100) skill: string;
   @IsIn(DIFFICULTIES) difficulty: Difficulty;
+  @IsOptional() @IsString() @MaxLength(1200) explanation?: string;
 }
 export class ApproveQuestionsDto {
   @IsArray()
@@ -95,6 +98,8 @@ export class JobTestDto {
   @IsInt() @Min(5) @Max(180) durationMinutes: number;
   @IsInt() @Min(0) @Max(30) openAfterDays: number;
   @IsInt() @Min(0) @Max(60) closeAfterDays: number;
+  /** Share of right answers needed to pass. */
+  @IsInt() @Min(1) @Max(100) passPercent: number = 60;
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })
@@ -137,6 +142,18 @@ export class EventsDto {
 export class PhotoDto {
   @IsIn(PHOTO_REASONS) reason: string;
   @Type(() => Number) @IsInt() @Min(0) @Max(MAX_AGO) ago: number;
+}
+export class DecisionDto {
+  @IsIn(DECISIONS) decision: Decision;
+  @IsOptional() @IsString() @MaxLength(500) reason?: string;
+  /** With NOT_PASSED: also send the answer mail. */
+  @IsOptional() @IsBoolean() notify?: boolean;
+}
+/** The interview rules themselves are checked where the mail is made. */
+export class InterviewDto {
+  @IsString() @MaxLength(40) start: string;
+  @IsEmail() interviewer: string;
+  @IsIn(['ONLINE', 'OFFLINE']) interviewType: string;
 }
 export class ReasonDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

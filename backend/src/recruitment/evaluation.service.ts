@@ -3,11 +3,12 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
   OnModuleInit,
   OnModuleDestroy,
   Logger,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
@@ -614,6 +615,80 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         data: { evaluationId: id, type: 'HR_APPROVED', data: { actorId } },
       });
       return { success: true, evaluationId: id };
+    });
+  }
+
+  /**
+   * HR's decision on a test result also approves the evaluation the mails hang
+   * on, so it takes one click. A CV that could not be scored does not stand in
+   * the way: the test is then the basis, and the record says so.
+   */
+  async approveForTest(candidateId: string, actor: { id: string; role: Role }) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id: candidateId },
+      include: { job: true },
+    });
+    const run =
+      candidate?.latestEvaluationId &&
+      (await this.prisma.evaluationRun.findUnique({
+        where: { id: candidate.latestEvaluationId },
+      }));
+    if (!candidate || !run)
+      throw new ConflictException(
+        'Hồ sơ chưa có lượt chấm CV nào. Hãy chấm CV trong hồ sơ trước.',
+      );
+    if (['PENDING', 'PROCESSING'].includes(run.status))
+      throw new ConflictException(
+        'CV đang được chấm. Hãy thử lại sau ít phút.',
+      );
+    if (
+      hash(JSON.stringify(jobSnapshot(candidate.job))) !==
+      object(run.snapshot).sourceHash
+    )
+      throw new ConflictException(
+        'Tin tuyển dụng đã sửa sau khi chấm CV. Hãy chấm lại CV trong hồ sơ rồi thử lại.',
+      );
+    if (object(run.report).approvalStatus === 'APPROVED') return;
+    if (actor.role !== Role.HR)
+      throw new ForbiddenException(
+        'Cần tài khoản HR duyệt kết quả CV của ứng viên này trước.',
+      );
+    if (typeof object(run.report).matchScore === 'number') {
+      await this.approve(run.id, actor.id);
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+      const { latestEvaluationId, parsedSkillsJson } =
+        await tx.candidate.findUniqueOrThrow({ where: { id: candidateId } });
+      if (latestEvaluationId !== run.id)
+        throw new ConflictException('CV vừa được chấm lại. Hãy thử lại.');
+      await tx.evaluationRun.update({
+        where: { id: run.id },
+        data: {
+          report: asJson({ ...object(run.report), approvalStatus: 'APPROVED' }),
+        },
+      });
+      const metadata = object(parsedSkillsJson);
+      await tx.candidate.update({
+        where: { id: candidateId },
+        data: {
+          parsedSkillsJson: asJson({
+            ...metadata,
+            evaluation: {
+              ...object(metadata.evaluation),
+              approvalStatus: 'APPROVED',
+            },
+          }),
+        },
+      });
+      await tx.evaluationEvent.create({
+        data: {
+          evaluationId: run.id,
+          type: 'HR_APPROVED',
+          data: { actorId: actor.id, basis: 'TEST' },
+        },
+      });
     });
   }
 

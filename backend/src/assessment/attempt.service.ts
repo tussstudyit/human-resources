@@ -30,6 +30,7 @@ import {
   type PaperQuestion,
 } from './paper.js';
 import { skillKey } from './skills.js';
+import { candidateStage } from '../recruitment/candidate-stage.js';
 import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
@@ -48,6 +49,9 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     // Submits tests whose time ran out even if the browser is long gone.
     this.timer = setInterval(() => {
+      this.inviteScored().catch(() =>
+        this.logger.error('Could not invite candidates to their test'),
+      );
       this.submitExpired().catch(() =>
         this.logger.error('Could not submit expired tests'),
       );
@@ -110,21 +114,64 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     if (failed) this.logger.error(`${failed} expired tests were not submitted`);
   }
 
-  /** Called after an application is saved. No test, or a test that is off: nothing. */
-  async schedule(candidateId: string, jobId: string, applied: Date) {
-    const test = await this.prisma.jobTest.findUnique({ where: { jobId } });
-    if (!test?.enabled) return null;
-    return this.prisma.testAttempt.create({
+  /**
+   * Invites everyone whose CV scoring has ended, well or badly. The score does
+   * not matter here: it only ranks. Repeating this is safe.
+   */
+  async inviteScored(now = new Date()) {
+    const waiting = await this.prisma.candidate.findMany({
+      where: {
+        awaitingTest: true,
+        OR: [
+          { aiStatus: { not: 'PENDING' } },
+          // Scoring gives up after 15 minutes; do not wait for it forever.
+          { createdAt: { lt: new Date(now.getTime() - 30 * MINUTE) } },
+        ],
+      },
+      select: { id: true },
+      take: 200,
+    });
+    for (const { id } of waiting)
+      try {
+        await this.prisma.$transaction((tx) => this.inviteOne(tx, id, now));
+      } catch {
+        this.logger.error(`Could not schedule a test for ${id}`);
+      }
+  }
+  private async inviteOne(tx: Tx, candidateId: string, now: Date) {
+    const { count } = await tx.candidate.updateMany({
+      where: { id: candidateId, awaitingTest: true },
+      data: { awaitingTest: false },
+    });
+    if (!count) return false;
+    const candidate = await tx.candidate.findUniqueOrThrow({
+      where: { id: candidateId },
+      include: {
+        job: { include: { test: true } },
+        testAttempts: { select: { id: true }, take: 1 },
+      },
+    });
+    const { test } = candidate.job;
+    // HR may have switched the test off, invited, or decided meanwhile.
+    if (
+      !test?.enabled ||
+      candidate.testAttempts.length ||
+      ['REJECTED', 'TALENT_POOL'].includes(candidateStage(candidate))
+    )
+      return false;
+    await tx.testAttempt.create({
       data: {
         candidateId,
         number: 1,
-        ...testWindow(applied, test.openAfterDays, test.closeAfterDays),
+        ...testWindow(now, test.openAfterDays, test.closeAfterDays),
         durationMinutes: test.durationMinutes,
         questionCount: test.questionCount,
         skills: test.skills as Prisma.InputJsonValue,
         blueprint: test.blueprint ?? undefined,
+        passPercent: test.passPercent,
       },
     });
+    return true;
   }
 
   // ---------------------------------------------------------------- candidate
@@ -445,6 +492,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           'Lượt thi hiện tại chưa nộp. Hãy gia hạn hoặc cộng giờ thay vì tạo lượt mới.',
         );
       const now = new Date();
+      await tx.candidate.update({
+        where: { id: candidateId },
+        data: { awaitingTest: false },
+      });
       const attempt = await tx.testAttempt.create({
         data: {
           candidateId,
@@ -455,6 +506,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           questionCount: test.questionCount,
           skills: test.skills as Prisma.InputJsonValue,
           blueprint: test.blueprint ?? undefined,
+          passPercent: test.passPercent,
           changes: {
             create: { action: last ? 'RETAKE' : 'INVITE', reason, actorId },
           },

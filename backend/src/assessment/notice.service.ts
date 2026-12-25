@@ -15,7 +15,9 @@ import { signAction } from '../recruitment/action-links.js';
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const BATCH = 20;
-export type NoticeKind = 'SCHEDULED' | 'OPENED' | 'CLOSING';
+export type NoticeKind = 'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER';
+/** HR can remind someone again after this long. */
+const REMIND_AGAIN = 12 * 60 * MINUTE;
 
 const withCandidate = {
   candidate: { include: { job: { select: { title: true } } } },
@@ -49,6 +51,10 @@ export function dueNotices(
     : [{ kind: 'OPENED', forAt: opensAt }];
 }
 
+const canRemind = (attempt: Attempt, now: Date) =>
+  now >= attempt.opensAt &&
+  dueNotices(attempt, now).some((d) => d.kind !== 'SCHEDULED');
+
 /** Asks n8n to mail candidates about their test, and keeps what became of it. */
 @Injectable()
 export class NoticeService implements OnModuleInit, OnModuleDestroy {
@@ -79,7 +85,12 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
       });
       let sent = 0;
       for (const attempt of attempts)
-        for (const { kind, forAt } of dueNotices(attempt, now)) {
+        for (const { kind, forAt } of [
+          ...dueNotices(attempt, now),
+          ...attempt.notices.filter(
+            (n) => n.kind === 'REMINDER' && n.status === 'WAITING',
+          ),
+        ]) {
           const old = attempt.notices.find(
             (n) => n.kind === kind && n.forAt.getTime() === forAt.getTime(),
           );
@@ -135,6 +146,7 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
     notice: { kind: string; forAt: Date; attempt: Attempt },
     now: Date,
   ) {
+    if (notice.kind === 'REMINDER') return canRemind(notice.attempt, now);
     return dueNotices(notice.attempt, now).some(
       (d) =>
         d.kind === notice.kind && d.forAt.getTime() === notice.forAt.getTime(),
@@ -144,7 +156,7 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
   /** True when a request went out. */
   private async request(id: string, tries: number, now: Date) {
     const url = process.env.N8N_TEST_INVITATION_WEBHOOK;
-    if (!url || !process.env.FRONTEND_URL || !process.env.N8N_API_KEY) {
+    if (!url || !this.configured()) {
       await this.prisma.testNotice.updateMany({
         where: { id, status: 'WAITING', detail: { not: 'NOT_CONFIGURED' } },
         data: { detail: 'NOT_CONFIGURED' },
@@ -168,7 +180,7 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
         { noticeId: id, token },
         {
           timeout: 10_000,
-          headers: { 'x-api-key': process.env.N8N_API_KEY },
+          headers: { 'x-api-key': process.env.N8N_API_KEY! },
         },
       );
     } catch {
@@ -214,7 +226,13 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
       claimed: true,
       noticeId: id,
       token,
-      kind: notice.kind,
+      // The workflow has a text for an open test and one for its last day.
+      kind:
+        notice.kind !== 'REMINDER'
+          ? notice.kind
+          : attempt.closesAt.getTime() - Date.now() < DAY
+            ? 'CLOSING'
+            : 'OPENED',
       candidateName: candidate.name,
       candidateEmail: candidate.email,
       jobTitle: candidate.job.title,
@@ -250,6 +268,48 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
     if (old.token === token && old.status === status)
       return { recorded: true, duplicate: true };
     throw new ConflictException('This request was replaced or finished');
+  }
+
+  /** Queues one more mail for a test that is open and not started. */
+  async remind(attemptId: string, now = new Date()) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM test_attempts WHERE id=${attemptId} FOR UPDATE`;
+      const attempt = await tx.testAttempt.findUnique({
+        where: { id: attemptId },
+        include: { ...withCandidate, notices: true },
+      });
+      if (!attempt) throw new NotFoundException('Không tìm thấy bài thi.');
+      if (!canRemind(attempt, now))
+        throw new ConflictException(
+          'Chỉ nhắc được khi bài thi đang mở và ứng viên chưa vào thi.',
+        );
+      if (
+        attempt.notices.some(
+          (n) =>
+            n.kind === 'REMINDER' &&
+            n.status !== 'CANCELLED' &&
+            now.getTime() - n.createdAt.getTime() < REMIND_AGAIN,
+        )
+      )
+        throw new ConflictException(
+          'Đã nhắc trong 12 giờ qua. Hãy chờ thêm để không làm phiền ứng viên.',
+        );
+      const { status, detail } = await tx.testNotice.create({
+        data: { attemptId, kind: 'REMINDER', forAt: now },
+      });
+      return {
+        queued: true,
+        status,
+        detail: this.configured() ? detail : 'NOT_CONFIGURED',
+      };
+    });
+  }
+  private configured() {
+    return !!(
+      process.env.N8N_TEST_INVITATION_WEBHOOK &&
+      process.env.FRONTEND_URL &&
+      process.env.N8N_API_KEY
+    );
   }
 
   /** HR decides, because an unconfirmed mail may already have arrived. */

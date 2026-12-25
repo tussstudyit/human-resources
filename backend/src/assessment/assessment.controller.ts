@@ -162,6 +162,10 @@ export class AssessmentController {
   ) {
     return this.attempts.change(id, dto, actorId);
   }
+  @Post('attempts/:id/remind')
+  remind(@Param('id', ParseUUIDPipe) id: string) {
+    return this.notices.remind(id);
+  }
   @Post('notices/:id/resend')
   resend(@Param('id', ParseUUIDPipe) id: string) {
     return this.notices.resend(id);

@@ -17,6 +17,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { AttemptService } from '../src/assessment/attempt.service.js';
 import { NoticeService } from '../src/assessment/notice.service.js';
+import { vi } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RecruitmentService } from '../src/recruitment/recruitment.service.js';
 
@@ -128,6 +129,14 @@ describe.skipIf(!safe)('taking a test', () => {
         },
         { buffer: Buffer.from('%PDF-1.4 test') } as Express.Multer.File,
       );
+    // Nobody answers the CV webhook here, so scoring fails and the invitation
+    // follows, as it would after a good score.
+    await vi.waitFor(async () =>
+      expect(
+        (await db.candidate.findUniqueOrThrow({ where: { id } })).aiStatus,
+      ).toBe('FAILED'),
+    );
+    await attempts.inviteScored();
     const attempt = await db.testAttempt.findFirst({
       where: { candidateId: id },
     });
@@ -187,13 +196,47 @@ describe.skipIf(!safe)('taking a test', () => {
       .expect(401);
   });
 
-  it('accepts the application when scheduling fails or the test is off', async () => {
-    const real = attempts.schedule.bind(attempts);
-    attempts.schedule = () => Promise.reject(new Error('down'));
-    expect((await apply()).attempt).toBeNull();
-    attempts.schedule = real;
+  it('invites after the CV scoring, whatever its result, and counts from then', async () => {
+    const { id } = await app
+      .get(RecruitmentService)
+      .applyJob(
+        { name: 'Chờ chấm', email: `cho-${Date.now()}@e2e.test`, jobId },
+        { buffer: Buffer.from('%PDF-1.4 test') } as Express.Multer.File,
+      );
+    const person = () => db.candidate.findUniqueOrThrow({ where: { id } });
+    await vi.waitFor(async () =>
+      expect((await person()).aiStatus).toBe('FAILED'),
+    );
+    const count = () => db.testAttempt.count({ where: { candidateId: id } });
+    await db.candidate.update({
+      where: { id },
+      data: { aiStatus: 'PENDING', createdAt: new Date(Date.now() - 6e5) },
+    });
+    await attempts.inviteScored();
+    expect(await count()).toBe(0);
+    // Scored late: the days run from the invitation, not from the application.
+    await db.candidate.update({
+      where: { id },
+      data: { aiStatus: 'DONE', matchScore: 3 },
+    });
+    const later = new Date(Date.now() + 5 * 1440 * MINUTE);
+    await Promise.all([
+      attempts.inviteScored(later),
+      attempts.inviteScored(later),
+    ]);
+    expect(await count()).toBe(1);
+    const attempt = await db.testAttempt.findFirstOrThrow({
+      where: { candidateId: id },
+    });
+    expect(attempt.opensAt.getTime()).toBeGreaterThan(later.getTime());
+    expect((await person()).awaitingTest).toBe(false);
+  });
+
+  it('accepts the application when the test is off, and never invites later by itself', async () => {
     await db.jobTest.update({ where: { jobId }, data: { enabled: false } });
     const { call } = await apply();
+    await db.jobTest.update({ where: { jobId }, data: { enabled: true } });
+    await attempts.inviteScored();
     expect((await call('get').expect(200)).body).toEqual({ test: null });
   });
 
@@ -752,6 +795,296 @@ describe.skipIf(!safe)('taking a test', () => {
       await propose().set('Authorization', hr).expect(200);
       await http().post(`/assessment/jobs/${jobId}/analysis`).expect(401);
       await http().get('/assessment/jobs').expect(401);
+    });
+  });
+
+  describe('results and decisions', () => {
+    let n8n: Server;
+    let sent: { path: string; body: any }[];
+    let base: string;
+    const sign = (role: Role) =>
+      'Bearer ' +
+      new JwtService().sign(
+        { sub: roles.get(role)!, email: `${role}@e2e.test`, role },
+        { secret: process.env.JWT_SECRET, expiresIn: '1h' },
+      );
+    const roles = new Map<Role, string>();
+    beforeAll(async () => {
+      for (const role of [Role.MANAGER, Role.EMPLOYEE])
+        roles.set(
+          role,
+          (
+            await db.user.upsert({
+              where: { email: `${role}@e2e.test` },
+              update: {},
+              create: {
+                email: `${role}@e2e.test`,
+                password: 'x',
+                fullName: role,
+                role,
+              },
+            })
+          ).id,
+        );
+      n8n = createServer((req, res) => {
+        let body = '';
+        req.on('data', (d) => (body += d));
+        req.on('end', () => {
+          sent.push({ path: req.url!, body: JSON.parse(body) });
+          res.writeHead(202).end('{}');
+        });
+      });
+      await new Promise<void>((done) => n8n.listen(0, '127.0.0.1', done));
+      base = `http://127.0.0.1:${(n8n.address() as AddressInfo).port}`;
+    });
+    afterAll(async () => {
+      delete process.env.N8N_SCHEDULE_WEBHOOK;
+      delete process.env.N8N_REJECTION_WEBHOOK;
+      await new Promise((done) => n8n.close(done));
+      await db.user.deleteMany({
+        where: { email: { in: ['MANAGER@e2e.test', 'EMPLOYEE@e2e.test'] } },
+      });
+    });
+    beforeEach(() => {
+      sent = [];
+      process.env.N8N_SCHEDULE_WEBHOOK = base + '/interview';
+      process.env.N8N_REJECTION_WEBHOOK = base + '/rejection';
+    });
+    /** Takes the test with this many right answers; photo keeps it clean. */
+    async function finished(right: number, clean = true) {
+      const person = await sitting();
+      const { paper } = await db.testAttempt.findUniqueOrThrow({
+        where: { id: person.attempt.id },
+      });
+      await db.testAttempt.update({
+        where: { id: person.attempt.id },
+        data: { startedAt: new Date(Date.now() - 10 * MINUTE) },
+      });
+      for (const [i, q] of (paper as { correct: number }[]).entries())
+        await person
+          .call(
+            'put',
+            '/answers/' + i,
+            {
+              choice: i < right ? q.correct : (q.correct + 1) % 3,
+              ago: (5 - i) * 20_000,
+            },
+            person.session,
+          )
+          .expect(200);
+      if (clean) await person.photo(jpeg()).expect(200);
+      await person.call('post', '/submit', {}, person.session).expect(200);
+      return person;
+    }
+    const row = async (id: string) =>
+      (
+        await http()
+          .get('/assessment/results')
+          .set('Authorization', hr)
+          .expect(200)
+      ).body.find((r: { candidateId: string }) => r.candidateId === id);
+    const overview = async () =>
+      (
+        await http()
+          .get('/assessment/overview')
+          .set('Authorization', hr)
+          .expect(200)
+      ).body;
+    const act = (attemptId: string, path: string, body: object, who = hr) =>
+      http()
+        .post(`/assessment/attempts/${attemptId}/${path}`)
+        .set('Authorization', who)
+        .send(body);
+    const slot = (day: number) => ({
+      start: new Date(Date.now() + day * 1440 * MINUTE).toISOString(),
+      interviewer: 'nguoi-pv@e2e.test',
+      interviewType: 'ONLINE',
+    });
+
+    it('sorts, counts with the same rows and sends nothing by itself', async () => {
+      const passed = await finished(3);
+      const warned = await finished(5, false);
+      const failed = await finished(2);
+      const waiting = await apply();
+      expect(await row(passed.id)).toMatchObject({
+        group: 'PASSED',
+        todo: 'INTERVIEW',
+        score: 3,
+        needed: 3,
+        skillScores: [{ skill: 'E2E', correct: 3, total: 5 }],
+      });
+      expect(await row(warned.id)).toMatchObject({
+        group: 'REVIEW',
+        todo: 'REVIEW',
+      });
+      expect(await row(failed.id)).toMatchObject({
+        group: 'FAILED',
+        todo: 'CONFIRM',
+      });
+      expect(await row(waiting.id)).toMatchObject({
+        group: 'UNFINISHED',
+        state: 'WAITING',
+      });
+      const all = (
+        await http().get('/assessment/results').set('Authorization', hr)
+      ).body;
+      const { todo, steps, tabs } = await overview();
+      const count = (kind: string) =>
+        all.filter((r: { todo: string }) => r.todo === kind).length;
+      expect(todo).toMatchObject({
+        review: count('REVIEW'),
+        interview: count('INTERVIEW'),
+        confirm: count('CONFIRM'),
+      });
+      expect(tabs.results).toBe(all.length);
+      expect(steps).toMatchObject({ invited: 0, submitted: 3, passed: 2 });
+      expect(sent).toEqual([]);
+    });
+
+    it('keeps the pass score of a test that was given out', async () => {
+      const { id } = await finished(3);
+      await db.jobTest.update({
+        where: { jobId },
+        data: { passPercent: 100 },
+      });
+      expect(await row(id)).toMatchObject({ group: 'PASSED', needed: 3 });
+      expect(await row((await finished(3)).id)).toMatchObject({
+        group: 'FAILED',
+        needed: 5,
+      });
+    });
+
+    it('invites to an interview with one request, also when the CV had no score', async () => {
+      const { id, attempt } = await finished(5);
+      // A manager cannot stand in for the approval of HR.
+      await act(attempt.id, 'interview', slot(3), sign(Role.MANAGER)).expect(
+        403,
+      );
+      expect(sent).toEqual([]);
+      const both = await Promise.all([
+        act(attempt.id, 'interview', slot(3)),
+        act(attempt.id, 'interview', slot(3)),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].path).toBe('/interview');
+      const { evaluationId, attemptId } = sent[0].body;
+      expect(await row(id)).toMatchObject({ group: 'PASSED', todo: null });
+      const flow = (path: string, body: object) =>
+        http()
+          .post(`/recruitment/evaluations/${evaluationId}/${path}`)
+          .set('x-api-key', process.env.N8N_API_KEY!)
+          .send(body)
+          .expect(201);
+      const claim = await flow('delivery/claim', {
+        action: 'INTERVIEW',
+        attemptId,
+      });
+      expect(claim.body.claimed).toBe(true);
+      await flow('delivery', {
+        attemptId,
+        action: 'INTERVIEW',
+        status: 'SENT',
+        metadata: { time: slot(3).start },
+      });
+      expect(await row(id)).toMatchObject({ group: 'INTERVIEW', todo: null });
+      await act(attempt.id, 'decision', {
+        decision: 'NOT_PASSED',
+        reason: 'Đổi ý sau khi hẹn',
+      }).expect(409);
+      const approval = await db.evaluationEvent.findFirstOrThrow({
+        where: { evaluationId, type: 'HR_APPROVED' },
+      });
+      expect(approval.data).toMatchObject({ basis: 'TEST' });
+    });
+
+    it('needs HR to accept warnings first and records who did', async () => {
+      const { id, attempt, review } = await finished(4, false);
+      await act(attempt.id, 'interview', slot(4)).expect(409);
+      await act(attempt.id, 'decision', { decision: 'INVITE_ANYWAY' }).expect(
+        409,
+      );
+      // Against the score needs a reason.
+      await act(attempt.id, 'decision', { decision: 'NOT_PASSED' }).expect(400);
+      await act(attempt.id, 'decision', { decision: 'ACCEPTED' }).expect(200);
+      expect(await row(id)).toMatchObject({
+        group: 'PASSED',
+        todo: 'INTERVIEW',
+        decision: 'ACCEPTED',
+      });
+      const { changes } = await review();
+      expect(changes[0]).toMatchObject({
+        action: 'ACCEPTED',
+        actor: 'HR thử nghiệm',
+      });
+      expect(Date.parse(changes[0].createdAt)).toBeGreaterThan(0);
+      expect(sent).toEqual([]);
+    });
+
+    it('mails a failed candidate only after HR confirms', async () => {
+      const { id, attempt } = await finished(1);
+      await act(attempt.id, 'decision', { decision: 'ACCEPTED' }).expect(409);
+      await act(attempt.id, 'interview', slot(5)).expect(409);
+      const body = { decision: 'NOT_PASSED', notify: true };
+      await act(attempt.id, 'decision', body, sign(Role.MANAGER)).expect(403);
+      expect(await row(id)).toMatchObject({ decision: null, todo: 'CONFIRM' });
+      expect(sent).toEqual([]);
+      const { body: done } = await act(attempt.id, 'decision', body).expect(
+        200,
+      );
+      expect(done.mail.success).toBe(true);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].path).toBe('/rejection');
+      expect(await row(id)).toMatchObject({
+        group: 'FAILED',
+        decision: 'NOT_PASSED',
+        todo: null,
+        mail: { kind: 'RESULT', status: 'PENDING' },
+      });
+    });
+
+    it('keeps the decision when the mail cannot be sent, and can invite anyway', async () => {
+      delete process.env.N8N_REJECTION_WEBHOOK;
+      const { id, attempt } = await finished(1);
+      const { body } = await act(attempt.id, 'decision', {
+        decision: 'NOT_PASSED',
+        notify: true,
+      }).expect(200);
+      expect(body).toMatchObject({ decided: true, mail: { success: false } });
+      expect((await row(id)).decision).toBe('NOT_PASSED');
+      await act(attempt.id, 'decision', {
+        decision: 'INVITE_ANYWAY',
+        reason: 'Có kinh nghiệm phù hợp',
+      }).expect(200);
+      expect(await row(id)).toMatchObject({
+        group: 'PASSED',
+        todo: 'INTERVIEW',
+      });
+      await act(attempt.id, 'interview', slot(6)).expect(200);
+      expect(sent.map((s) => s.path)).toEqual(['/interview']);
+    });
+
+    it('reminds an open test, not twice in a row', async () => {
+      const { attempt } = await apply();
+      await act(attempt.id, 'remind', {}).expect(409);
+      await openNow(attempt.id);
+      await act(attempt.id, 'remind', {}).expect(201);
+      await act(attempt.id, 'remind', {}).expect(409);
+      expect(
+        await db.testNotice.findMany({ where: { attemptId: attempt.id } }),
+      ).toMatchObject([{ kind: 'REMINDER', status: 'WAITING' }]);
+    });
+
+    it('is for HR and managers only', async () => {
+      for (const path of ['overview', 'results', 'jobs', 'questions']) {
+        const get = () => http().get('/assessment/' + path);
+        await get().expect(401);
+        await get().set('Authorization', sign(Role.EMPLOYEE)).expect(403);
+        await get().set('Authorization', sign(Role.MANAGER)).expect(200);
+      }
+      const { attempt } = await apply();
+      for (const path of ['decision', 'interview', 'remind'])
+        await act(attempt.id, path, {}, sign(Role.EMPLOYEE)).expect(403);
     });
   });
 

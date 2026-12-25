@@ -249,6 +249,7 @@ describe('approval and job tests', () => {
     durationMinutes: 30,
     openAfterDays: 1,
     closeAfterDays: 3,
+    passPercent: 60,
     skills: ['reactjs'],
   };
   it('does not bulk-approve questions whose answer is in doubt', async () => {
