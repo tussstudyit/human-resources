@@ -998,6 +998,13 @@ describe.skipIf(!safe)('taking a test', () => {
       expect(approval.data).toMatchObject({ basis: 'TEST' });
     });
 
+    it('holds a low score with warnings for review without sending mail', async () => {
+      const { id } = await finished(1, false);
+      expect(await row(id)).toMatchObject({ group: 'REVIEW', todo: 'REVIEW', decision: null });
+      await http().post('/recruitment/candidates/' + id + '/reject').set('Authorization', hr).expect(409);
+      expect(sent).toEqual([]);
+    });
+
     it('needs HR to accept warnings first and records who did', async () => {
       const { id, attempt, review } = await finished(4, false);
       await act(attempt.id, 'interview', slot(4)).expect(409);

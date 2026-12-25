@@ -29,9 +29,9 @@ export function groupResult(result: {
   const closed = stage === 'REJECTED' || stage === 'TALENT_POOL';
   const waiting = (todo: Todo) => (closed || sending ? null : todo);
   if (decision === 'NOT_PASSED') return { group: 'FAILED', todo: null };
-  if (!passed && !decision)
-    return { group: 'FAILED', todo: waiting('CONFIRM') };
   if (!decision && level !== null && level !== 'CLEAR')
     return { group: 'REVIEW', todo: waiting('REVIEW') };
+  if (!passed && !decision)
+    return { group: 'FAILED', todo: waiting('CONFIRM') };
   return { group: 'PASSED', todo: waiting('INTERVIEW') };
 }
