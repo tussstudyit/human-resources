@@ -46,6 +46,9 @@ export default function QuestionForm({
       correct: draft.correct,
       skill: draft.skill,
       difficulty: draft.difficulty,
+      ...(draft.explanation?.trim() && {
+        explanation: draft.explanation.trim(),
+      }),
     };
     try {
       if (question)
@@ -148,6 +151,18 @@ export default function QuestionForm({
           </select>
         </label>
       </div>
+      <label className="block space-y-1">
+        <span className="font-medium">
+          Giải thích đáp án (không bắt buộc, ứng viên không thấy)
+        </span>
+        <textarea
+          className={field}
+          rows={2}
+          maxLength={1000}
+          value={draft.explanation ?? ''}
+          onChange={(e) => change({ explanation: e.target.value })}
+        />
+      </label>
       {error && (
         <p role="alert" className="text-red-700">
           {error}
