@@ -1,6 +1,7 @@
 'use client';
 
 import { CvPreview } from './CvPreview';
+import { CvCameraScanner, CvCameraScanResult } from './CvCameraScanner';
 import React, { useState, useEffect } from 'react';
 import { Job } from '@/types/topdev';
 import { applyJob } from '@/lib/api/recruitment';
@@ -11,6 +12,7 @@ import {
   AlertCircle,
   Send,
   Loader2,
+  Camera,
 } from 'lucide-react';
 
 interface ApplicationModalProps {
@@ -36,6 +38,8 @@ const ApplicationForm: React.FC<ApplicationModalProps> = ({
   const [coverNote, setCoverNote] = useState('');
 
   const [file, setFile] = useState<File | null>(null);
+  const [cvSourceTab, setCvSourceTab] = useState<'upload' | 'camera'>('upload');
+  const [cameraScanNotice, setCameraScanNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDone, setIsDone] = useState(false);
@@ -160,8 +164,28 @@ const ApplicationForm: React.FC<ApplicationModalProps> = ({
     setSalaryExpectation('');
     setCoverNote('');
     setFile(null);
+    setCvSourceTab('upload');
+    setCameraScanNotice(null);
     setAppId('');
     onClose();
+  };
+
+  const handleCameraScanComplete = (result: CvCameraScanResult) => {
+    setErrorMsg(null);
+    setFileRevision((v) => v + 1);
+    setFile(result.file);
+    if (!fullName.trim() && result.extractedFields.name) {
+      setFullName(result.extractedFields.name);
+    }
+    if (!email.trim() && result.extractedFields.email) {
+      setEmail(result.extractedFields.email);
+    }
+    if (!phone.trim() && result.extractedFields.phone) {
+      setPhone(result.extractedFields.phone);
+    }
+    setCameraScanNotice(
+      `Đã tạo ${result.file.name} (${result.pageCount} trang) từ Camera. Vui lòng rà lại thông tin liên hệ bên dưới trước khi gửi.`,
+    );
   };
 
   return (
@@ -295,67 +319,121 @@ const ApplicationForm: React.FC<ApplicationModalProps> = ({
                 </div>
               )}
 
-              <h4 className="text-sm font-semibold text-slate-900">
-                1. Chọn CV
-              </h4>
-              {/* CV Upload Box with PDF Requirement */}
-              <div>
-                <label className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold text-slate-700 mb-1.5">
-                  <span>
-                    Đính kèm hồ sơ CV <span className="text-red-500">*</span>
-                  </span>
-                  <span className="text-xs text-slate-500 font-normal">
-                    Định dạng PDF (tối đa 10MB)
-                  </span>
-                </label>
-
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-slate-900">
+                  1. Chọn CV
+                </h4>
                 <div
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    selectFile(e.dataTransfer.files[0]);
-                  }}
-                  className="relative focus-within:ring-2 focus-within:ring-blue-500 border-2 border-dashed border-indigo-200 hover:border-[#3B66F5] rounded-xl p-4 text-center transition-colors bg-indigo-50/40 hover:bg-indigo-50"
+                  role="tablist"
+                  aria-label="Phương thức đính kèm CV"
+                  className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold"
                 >
-                  <input
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    aria-label="Tải lên tệp CV PDF"
-                    onChange={(e) => {
-                      selectFile(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  />
-                  <div className="flex flex-col items-center justify-center gap-1.5 pointer-events-none">
-                    {file ? (
-                      <>
-                        <FileText className="w-7 h-7 text-emerald-600" />
-                        <div className="text-xs font-bold text-slate-900 break-all max-w-full">
-                          {file.name}
-                        </div>
-                        <div className="text-[11px] text-emerald-600 font-semibold">
-                          {(file.size / 1024 / 1024).toFixed(2)} MB · Chọn lại
-                          để thay tệp
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-7 h-7 text-slate-400" />
-                        <div className="text-xs font-bold text-slate-800">
-                          Kéo thả file CV của bạn vào đây hoặc{' '}
-                          <span className="text-[#3B66F5]">
-                            chọn từ máy tính
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          Bản xem trước được xử lý trên thiết bị của bạn
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={cvSourceTab === 'upload'}
+                    onClick={() => setCvSourceTab('upload')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition cursor-pointer ${
+                      cvSourceTab === 'upload'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Tải lên file PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={cvSourceTab === 'camera'}
+                    onClick={() => setCvSourceTab('camera')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition cursor-pointer ${
+                      cvSourceTab === 'camera'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>Quét CV giấy bằng Camera</span>
+                  </button>
                 </div>
               </div>
+
+              {cvSourceTab === 'camera' ? (
+                <CvCameraScanner
+                  disabled={isSubmitting}
+                  onScanComplete={handleCameraScanComplete}
+                />
+              ) : (
+                /* CV Upload Box with PDF Requirement */
+                <div>
+                  <label className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold text-slate-700 mb-1.5">
+                    <span>
+                      Đính kèm hồ sơ CV <span className="text-red-500">*</span>
+                    </span>
+                    <span className="text-xs text-slate-500 font-normal">
+                      Định dạng PDF (tối đa 10MB)
+                    </span>
+                  </label>
+
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      selectFile(e.dataTransfer.files[0]);
+                    }}
+                    className="relative focus-within:ring-2 focus-within:ring-blue-500 border-2 border-dashed border-indigo-200 hover:border-[#3B66F5] rounded-xl p-4 text-center transition-colors bg-indigo-50/40 hover:bg-indigo-50"
+                  >
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      aria-label="Tải lên tệp CV PDF"
+                      onChange={(e) => {
+                        selectFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <div className="flex flex-col items-center justify-center gap-1.5 pointer-events-none">
+                      {file ? (
+                        <>
+                          <FileText className="w-7 h-7 text-emerald-600" />
+                          <div className="text-xs font-bold text-slate-900 break-all max-w-full">
+                            {file.name}
+                          </div>
+                          <div className="text-[11px] text-emerald-600 font-semibold">
+                            {(file.size / 1024 / 1024).toFixed(2)} MB · Chọn lại
+                            để thay tệp
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-7 h-7 text-slate-400" />
+                          <div className="text-xs font-bold text-slate-800">
+                            Kéo thả file CV của bạn vào đây hoặc{' '}
+                            <span className="text-[#3B66F5]">
+                              chọn từ máy tính
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Bản xem trước được xử lý trên thiết bị của bạn
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {cameraScanNotice && file && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{cameraScanNotice}</span>
+                </div>
+              )}
 
               {file && (
                 <CvPreview

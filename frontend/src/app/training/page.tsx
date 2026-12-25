@@ -6,6 +6,10 @@ import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SemiAutoApprovalPanel } from '@/components/ai/SemiAutoApprovalPanel';
+import {
+  CertCameraScanner,
+  ScannedCertificationRecord,
+} from '@/components/training/CertCameraScanner';
 import { useAuthStore } from '@/store/useAuthStore';
 import { api } from '@/lib/api';
 import { aiApi } from '@/lib/api/ai';
@@ -289,6 +293,7 @@ export default function TrainingPage() {
   const [loadingData, setLoadingData] = useState(false);
   const [search, setSearch] = useState('');
   const [showCertForm, setShowCertForm] = useState(false);
+  const [showCertCamera, setShowCertCamera] = useState(false);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoiForm, setShowRoiForm] = useState(false);
 
@@ -420,6 +425,15 @@ export default function TrainingPage() {
       loadTrainingData();
     }
   }, [user, loadTrainingData]);
+
+  const handleCertScanned = async (scanned: ScannedCertificationRecord) => {
+    await loadTrainingData();
+    setApprovalRefresh((n) => n + 1);
+    setStatus({
+      type: 'success',
+      message: `Đã quét chứng chỉ "${scanned.name}" bằng Camera và gửi vào hàng đợi HR duyệt.`,
+    });
+  };
 
   const handleAnalyzeAiRoadmap = async (createProposals = false) => {
     setFetchingAi(true);
@@ -840,6 +854,15 @@ export default function TrainingPage() {
 
               <button
                 type="button"
+                onClick={() => setShowCertCamera((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-emerald-950 bg-emerald-300 hover:bg-emerald-200 transition-all shadow-md cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{showCertCamera ? 'Ẩn Camera Chứng chỉ' : 'Quét Chứng chỉ bằng Camera'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleAnalyzeAiRoadmap(isHR)}
                 disabled={fetchingAi}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-indigo-600 hover:bg-indigo-700 shadow-md disabled:opacity-50 cursor-pointer"
@@ -855,6 +878,10 @@ export default function TrainingPage() {
               </button>
             </div>
           </div>
+
+          {showCertCamera && (
+            <CertCameraScanner onCertificationScanned={handleCertScanned} />
+          )}
 
           {(fetchingAi || Boolean(remindingCertId)) && (
             <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-800 flex items-center gap-2.5 shadow-xs">
@@ -942,7 +969,6 @@ export default function TrainingPage() {
               </div>
             )}
           </section>
-
           {/* HR ONLY: Semi-Automatic Approval Gate */}
           {isHR && (
             <SemiAutoApprovalPanel
@@ -1333,21 +1359,23 @@ export default function TrainingPage() {
                   </div>
                 </div>
 
-                {/* ========================================================================
-                    SLOT DÀNH RIÊNG CHO NHÂN (feat/vision-document-scanner):
-                    Gắn component <CertCameraScanner onCertificationCreated={loadTrainingData} />
-                    trực tiếp vào khung bên dưới mà không cần sửa phần logic còn lại của trang.
-                   ======================================================================== */}
                 <div
                   id="cert-camera-scanner-slot"
-                  className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-300 flex items-center justify-between gap-3 text-xs text-slate-600"
+                  className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-900"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Camera className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <Camera className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>
-                      <strong>Quét Chứng chỉ bằng Camera:</strong> Sẵn sàng tích hợp tính năng chụp ảnh chứng chỉ tự động nhận diện tên & hạn hiệu lực để gửi HR duyệt.
+                      <strong>Quét Chứng chỉ bằng Camera:</strong> Chụp trực tiếp ảnh chứng chỉ để tự động điền tên, đơn vị cấp & hạn hiệu lực gửi HR xác minh.
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCertCamera((v) => !v)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    {showCertCamera ? 'Ẩn Camera' : 'Mở Camera Quét'}
+                  </button>
                 </div>
 
                 {showCertForm && (

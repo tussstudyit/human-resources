@@ -12,6 +12,7 @@ import {
   Query,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -23,7 +24,7 @@ import {
   distinctUntilChanged,
   take,
 } from 'rxjs';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
@@ -38,6 +39,7 @@ import {
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { verifyAction } from './action-links.js';
 import { RecruitmentService } from './recruitment.service.js';
+import { CvCameraService } from './cv-camera.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
 import { UpdateJobDto } from './dto/update-job.dto.js';
 import { ApplyJobDto } from './dto/apply-job.dto.js';
@@ -53,6 +55,7 @@ export class RecruitmentController {
   constructor(
     private readonly recruitmentService: RecruitmentService,
     private readonly evaluations: EvaluationService,
+    private readonly cvCameraService: CvCameraService,
   ) {}
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -298,6 +301,40 @@ export class RecruitmentController {
     @Body('scenario') scenario?: string,
   ) {
     return this.recruitmentService.rejectCandidate(id, scenario);
+  }
+
+  // 9.1 PUBLIC: Scan paper CV images via Camera -> build PDF + extract contact via Local Vision
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('cv/scan-camera')
+  @UseInterceptors(
+    FilesInterceptor('pages', 4, {
+      storage: memoryStorage(),
+      limits: {
+        fileSize: 10 * 1024 * 1024,
+      },
+      fileFilter: (_req, file, cb) => {
+        if (!file.mimetype.startsWith('image/')) {
+          return cb(
+            new BadRequestException('Chỉ chấp nhận tệp ảnh chụp CV'),
+            false,
+          );
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  async scanPaperCv(
+    @UploadedFiles() files: Express.Multer.File[] | undefined,
+    @Body('ocrText') ocrText?: string,
+  ) {
+    return this.cvCameraService.scanPaperCv(
+      (files || []).map((f) => ({
+        buffer: f.buffer,
+        mimetype: f.mimetype,
+        originalname: f.originalname,
+      })),
+      ocrText,
+    );
   }
 
   // 9. PUBLIC: Apply for job with CV upload (memoryStorage, magic bytes check, rate-limited)

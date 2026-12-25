@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { RecruitmentController } from './recruitment.controller.js';
 import { RecruitmentService } from './recruitment.service.js';
+import { CvCameraService } from './cv-camera.service.js';
 import { ApiKeyGuard } from './guards/api-key.guard.js';
 import { HrOrApiKeyGuard } from './guards/hr-or-api-key.guard.js';
 
@@ -15,7 +16,13 @@ import { HrOrApiKeyGuard } from './guards/hr-or-api-key.guard.js';
     }),
   ],
   controllers: [RecruitmentController],
-  providers: [EvaluationService, RecruitmentService, ApiKeyGuard, HrOrApiKeyGuard],
+  providers: [
+    EvaluationService,
+    RecruitmentService,
+    CvCameraService,
+    ApiKeyGuard,
+    HrOrApiKeyGuard,
+  ],
   exports: [RecruitmentService],
 })
 export class RecruitmentModule {}

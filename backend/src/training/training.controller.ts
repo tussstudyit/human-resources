@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -7,10 +8,19 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import type { Response } from 'express';
+import { createReadStream } from 'node:fs';
 import { Role } from '@prisma/client';
 import { TrainingService } from './training.service.js';
+import { CertVisionService } from './cert-vision.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -19,7 +29,10 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 @Controller('training')
 @UseGuards(JwtAuthGuard)
 export class TrainingController {
-  constructor(private readonly trainingService: TrainingService) {}
+  constructor(
+    private readonly trainingService: TrainingService,
+    private readonly certVisionService: CertVisionService,
+  ) {}
 
   // ===================== SKILLS =====================
 
@@ -73,6 +86,54 @@ export class TrainingController {
     return this.trainingService.createCertification(user, body);
   }
 
+  @Post('certifications/scan-camera')
+  @UseInterceptors(
+    FileInterceptor('image', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        if (!file.mimetype.startsWith('image/')) {
+          return cb(
+            new BadRequestException('Chỉ chấp nhận tệp ảnh chứng chỉ'),
+            false,
+          );
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  scanCertificateCamera(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() req: any,
+    @Body()
+    body: {
+      name?: string;
+      issuer?: string;
+      issueDate?: string;
+      expirationDate?: string;
+      credentialId?: string;
+      ocrText?: string;
+    },
+  ) {
+    if (!file) {
+      throw new BadRequestException(
+        'Vui lòng chụp hoặc tải lên ảnh chứng chỉ.',
+      );
+    }
+
+    return this.certVisionService.scanAndCreateCertification({
+      file: {
+        buffer: file.buffer,
+        mimetype: file.mimetype,
+        originalname: file.originalname,
+      },
+      userId: req.user?.id,
+      userEmail: req.user?.email || 'employee@upcareer.vn',
+      userFullName: req.user?.fullName || req.user?.email || 'Nhân sự UpCareer',
+      overrides: body,
+    });
+  }
+
   @Patch('certifications/:id')
   updateCertification(
     @Param('id') id: string,
@@ -102,6 +163,37 @@ export class TrainingController {
   @Roles(Role.HR, Role.MANAGER)
   createCertReminder(@Param('id') id: string) {
     return this.trainingService.createCertExpiryReminderProposal(id);
+  }
+
+  @Post('certifications/:id/review')
+  @UseGuards(RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  reviewCertification(
+    @Param('id') id: string,
+    @Body('decision') decision: 'APPROVED' | 'REJECTED',
+  ) {
+    if (decision !== 'APPROVED' && decision !== 'REJECTED') {
+      throw new BadRequestException(
+        'Trạng thái duyệt phải là APPROVED hoặc REJECTED.',
+      );
+    }
+    return this.certVisionService.reviewCertification(id, decision);
+  }
+
+  @Get('certifications/:id/image')
+  async getCertificateImage(@Param('id') id: string, @Res() res: Response) {
+    const { filePath, mimetype, filename } =
+      await this.certVisionService.getCertificateImageInfo(id);
+
+    res.setHeader('Content-Type', mimetype);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    const stream = createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).json({ message: 'Lỗi đọc ảnh chứng chỉ' });
+      }
+    });
+    stream.pipe(res);
   }
 
   // ===================== TRAINING ROI (HR / MANAGER ONLY) =====================
