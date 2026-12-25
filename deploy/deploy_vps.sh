@@ -116,8 +116,8 @@ N8N_API_KEY="750845dc3e9ed5275635283ee9a5d186e94aba1dec18590dd3dd92ff14c39b71"
 EOF
 
 npm install --legacy-peer-deps
-npx prisma db push --accept-data-loss
 npm run build
+bash "$PROJECT_ROOT/deploy/migrate_db.sh"
 pm2 delete hr-backend 2>/dev/null || true
 pm2 start dist/main.js --name "hr-backend"
 
