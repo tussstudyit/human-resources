@@ -56,8 +56,11 @@ export function useAnswers(
         }
         if (alive.current) setUnsaved(pending.current.size);
       }
+    })().finally(() => {
+      // Not inside the loop: with nothing to save it would run before ??= does,
+      // and the finished promise would block every later save.
       running.current = undefined;
-    })();
+    });
     return running.current;
   }, [call, started.session]);
   const choose = (position: number, choice: number) => {

@@ -134,6 +134,21 @@ it('keeps the last choice while offline and sends it when the network is back', 
   expect(saves().at(-1)!.body).toMatchObject({ choice: 1 });
 });
 
+it('still saves a choice made after a failed submission', async () => {
+  await enter();
+  broken['/submit'] = 'network';
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài ngay' }));
+  await vi.waitFor(() =>
+    expect(requests.some((r) => r.path === '/submit')).toBe(true),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  delete broken['/submit'];
+  fireEvent.click(screen.getByLabelText('B. B1'));
+  await act(() => vi.advanceTimersByTimeAsync(2500));
+  expect(saves()).toMatchObject([{ path: '/answers/0', body: { choice: 1 } }]);
+});
+
 it('ends when the time is over', async () => {
   await enter();
   test = {
