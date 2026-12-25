@@ -64,7 +64,7 @@ export class AssessmentController {
     @Body() dto: ApproveQuestionsDto,
     @CurrentUser('id') actorId: string,
   ) {
-    return this.bank.approve(dto.ids, new Date(dto.asOf), actorId);
+    return this.bank.approve(dto.questions, actorId);
   }
   @Post('questions/import')
   @UseInterceptors(

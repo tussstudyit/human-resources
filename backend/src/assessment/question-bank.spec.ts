@@ -271,13 +271,14 @@ describe('approval and job tests', () => {
   it('does not bulk-approve questions whose answer is in doubt', async () => {
     const { db, bank } = setup();
     db.testQuestion.count.mockResolvedValue(1);
+    const seen = (id: string) => ({ id, updatedAt: '2026-12-25T07:00:00Z' });
     await expect(
-      bank.approve(['a', 'b'], new Date(), 'hr'),
+      bank.approve([seen('a'), seen('b')], 'hr'),
     ).rejects.toMatchObject({
       status: 400,
     });
     expect(db.testQuestion.updateMany).not.toHaveBeenCalled();
-    await expect(bank.approve(['a'], new Date(), 'hr')).resolves.toEqual({
+    await expect(bank.approve([seen('a')], 'hr')).resolves.toEqual({
       approved: 1,
     });
   });

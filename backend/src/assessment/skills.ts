@@ -145,6 +145,9 @@ export function findSkills(text: string): string[] {
     ...new Set(found.sort((a, b) => a.at - b.at).map((skill) => skill.name)),
   ];
 }
+/** The name as a word of its own, also in lower case. Not Java in JavaScript. */
+export const hasWord = (text: string, name: string) =>
+  matcher(name.normalize('NFC')).test(text.normalize('NFC'));
 /** Does this text really name the skill, not just something like it? */
 export function mentions(text: string, skill: string) {
   const name = canonicalSkill(skill);

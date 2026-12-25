@@ -31,6 +31,8 @@ describe('question rules', () => {
     [{ options: ['2', '4', '3', 'Chỉ A và C.'] }],
     [{ options: ['2', '4', '3', 'A, B và C'] }],
     [{ options: ['2', '4', '3', 'a and b are correct'] }],
+    [{ options: ['2', '4', '3', 'A & B'] }],
+    [{ options: ['2', '4', '3', 'Only A and C'] }],
     [{ correct: 3 }],
     [{ correct: -1 }],
     [{ correct: 0.5 }],
@@ -48,6 +50,9 @@ describe('question rules', () => {
       errorOf({
         options: ['C và C++', 'a && b', 'A và mọi lớp con', 'B-tree và hash'],
       }),
+    ).toBeUndefined();
+    expect(
+      errorOf({ options: ['a & b', 'a | b', 'a and b', 'A AND B'] }),
     ).toBeUndefined();
   });
   it('treats spacing, case and final punctuation as the same question', () => {

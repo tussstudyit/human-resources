@@ -178,6 +178,15 @@ describe('reading a job post', () => {
       reason: 'NO_EVIDENCE',
     });
   });
+  it('keeps a skill that the post writes in lower case', async () => {
+    say([item('Rust', 'Lập trình Rust')]);
+    const result = await read({
+      title: 'Backend Developer',
+      description: '',
+      requirements: 'Lập trình rust tối thiểu 3 năm',
+    });
+    expect(result.skills.map((s) => s.skill)).toEqual(['Rust']);
+  });
   it('drops what the post does not say, even with a real quote', async () => {
     say([
       item('Java', 'Java, Spring Boot, Kafka'),

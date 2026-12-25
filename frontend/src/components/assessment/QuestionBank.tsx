@@ -98,6 +98,11 @@ export default function QuestionBank({
       setBusy(false);
     }
   }
+  /** Says which version was on screen, in case someone else just changed it. */
+  const approve = (seen: TestQuestion[]) =>
+    act('approve', {
+      questions: seen.map(({ id, updatedAt }) => ({ id, updatedAt })),
+    });
   const skills = [
     ...new Set([
       ...(skill ? [skill] : []),
@@ -219,7 +224,9 @@ export default function QuestionBank({
           <button
             className={primary}
             disabled={busy || !picked.length}
-            onClick={() => void act('approve', { ids: picked, asOf: data!.asOf })}
+            onClick={() =>
+              void approve(bulk.filter((q) => picked.includes(q.id)))
+            }
           >
             Duyệt {picked.length} câu đã chọn
           </button>
@@ -260,7 +267,7 @@ export default function QuestionBank({
                   <button
                     className={secondary}
                     disabled={busy}
-                    onClick={() => void act('approve', { ids: [q.id], asOf: data.asOf })}
+                    onClick={() => void approve([q])}
                   >
                     Duyệt câu này
                   </button>

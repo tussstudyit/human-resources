@@ -50,24 +50,34 @@ export function dueNotices(
     : [{ kind: 'OPENED', forAt: opensAt }];
 }
 
-/** HR's own reminder has the same text, so it takes the place of ours. */
+/**
+ * HR's own reminder has the same text, so it takes the place of ours, unless
+ * the deadline it told was changed since.
+ */
 const remindedSince = (
-  attempt: { notices: { kind: string; status: string; createdAt: Date }[] },
+  attempt: {
+    notices: { kind: string; status: string; createdAt: Date }[];
+    changes: { createdAt: Date }[];
+  },
   kind: string,
   forAt: Date,
 ) => {
-  const from =
-    kind === 'CLOSING' ? new Date(forAt.getTime() - DAY) : new Date(forAt);
+  const from = kind === 'CLOSING' ? forAt.getTime() - DAY : forAt.getTime();
   return (
     kind !== 'SCHEDULED' &&
     attempt.notices.some(
       (n) =>
         n.kind === 'REMINDER' &&
         !['CANCELLED', 'FAILED'].includes(n.status) &&
-        n.createdAt >= from,
+        n.createdAt.getTime() >= from &&
+        !attempt.changes.some((c) => c.createdAt > n.createdAt),
     )
   );
 };
+const withNotices = {
+  notices: true,
+  changes: { where: { action: 'EXTEND' }, select: { createdAt: true } },
+} satisfies Prisma.TestAttemptInclude;
 
 const canRemind = (attempt: Attempt, now: Date) =>
   now >= attempt.opensAt &&
@@ -98,7 +108,7 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
       await this.settle(now);
       const attempts = await this.prisma.testAttempt.findMany({
         where: { status: 'SCHEDULED', closesAt: { gt: now } },
-        include: { ...withCandidate, notices: true },
+        include: { ...withCandidate, ...withNotices },
         orderBy: { createdAt: 'asc' },
       });
       let sent = 0;
@@ -116,20 +126,30 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
           if (kind !== 'REMINDER' && remindedSince(attempt, kind, forAt))
             continue;
           if (sent >= BATCH) return;
-          const notice =
-            old ??
-            (await this.prisma.testNotice.upsert({
-              where: {
-                attemptId_kind_forAt: { attemptId: attempt.id, kind, forAt },
-              },
-              create: { attemptId: attempt.id, kind, forAt },
-              update: {},
-            }));
+          const notice = old ?? (await this.add(attempt.id, kind, forAt));
+          if (!notice) continue;
           if (await this.request(notice.id, notice.tries, now)) sent++;
         }
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Takes turns with remind(), so that only one of the two mails is made. */
+  private add(attemptId: string, kind: string, forAt: Date) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM test_attempts WHERE id=${attemptId} FOR UPDATE`;
+      const attempt = await tx.testAttempt.findUnique({
+        where: { id: attemptId },
+        select: withNotices,
+      });
+      if (!attempt || remindedSince(attempt, kind, forAt)) return null;
+      return tx.testNotice.upsert({
+        where: { attemptId_kind_forAt: { attemptId, kind, forAt } },
+        create: { attemptId, kind, forAt },
+        update: {},
+      });
+    });
   }
 
   /** Mails nobody answered for. One that may have gone out is never repeated. */
@@ -306,8 +326,9 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
       if (
         attempt.notices.some(
           (n) =>
-            ['OPENED', 'CLOSING'].includes(n.kind) &&
-            ['REQUESTED', 'PROCESSING'].includes(n.status),
+            n.kind !== 'REMINDER' &&
+            this.stillDue({ ...n, attempt }, now) &&
+            ['WAITING', 'REQUESTED', 'PROCESSING'].includes(n.status),
         )
       )
         throw new ConflictException(
