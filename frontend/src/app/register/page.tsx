@@ -59,7 +59,7 @@ export default function RegisterPage() {
         role: 'EMPLOYEE',
         departmentId: departmentId || undefined,
       });
-      router.push('/onboarding');
+      router.push('/');
     } catch {
       // Handled by store
     } finally {

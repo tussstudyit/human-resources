@@ -86,7 +86,7 @@ describe('LoginPage - Xác Thực Người Dùng Chuẩn UI/UX Pro Max', () => {
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith('hr@company.com', 'password123');
-      expect(mockPush).toHaveBeenCalledWith('/recruitment');
+      expect(mockPush).toHaveBeenCalledWith('/');
     });
   });
 

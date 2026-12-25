@@ -30,7 +30,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (isInitialized && isAuthenticated) {
-      router.push('/recruitment');
+      router.push('/');
     }
   }, [isInitialized, isAuthenticated, router]);
 
@@ -40,7 +40,7 @@ export default function LoginPage() {
     setIsSubmitting(true);
     try {
       await login(email, password);
-      router.push('/recruitment');
+      router.push('/');
     } catch {
       // Error handled in store
     } finally {
@@ -72,10 +72,10 @@ export default function LoginPage() {
               </div>
               <div>
                 <span className="font-extrabold text-base text-slate-900 tracking-tight block leading-tight">
-                  <span className="text-red-600">TOP</span>DEV <span className="text-slate-700 font-semibold text-sm">HR Platform</span>
+                  <span className="text-red-600">UP</span>CAREER <span className="text-slate-700 font-semibold text-sm">HR Platform</span>
                 </span>
                 <span className="font-mono text-[9px] text-slate-400 uppercase tracking-wider block">
-                  Enterprise ATS & Recruitment
+                  Hệ Sinh Thái Nhân Sự & Tuyển Dụng
                 </span>
               </div>
             </Link>
