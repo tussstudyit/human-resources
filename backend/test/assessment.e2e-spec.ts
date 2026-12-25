@@ -602,6 +602,159 @@ describe.skipIf(!safe)('taking a test', () => {
     expect(after.score).toBe(0);
   });
 
+  describe('question library', () => {
+    const as = (method: 'get' | 'put' | 'post', path: string, body?: object) =>
+      http()
+        [method]('/assessment/' + path)
+        .set('Authorization', hr)
+        .send(body);
+    const config = {
+      enabled: true,
+      questionCount: 5,
+      durationMinutes: 30,
+      openAfterDays: 1,
+      closeAfterDays: 3,
+      skills: [],
+      blueprint: [
+        { skill: 'e2e', required: true, EASY: 1, MEDIUM: 3, HARD: 1 },
+      ],
+    };
+    const levels = (easy: number, hard: number) =>
+      Promise.all(
+        [
+          {
+            keys: Array.from({ length: easy }, (_, i) => i),
+            difficulty: 'EASY',
+          },
+          {
+            keys: Array.from({ length: hard }, (_, i) => 9 - i),
+            difficulty: 'HARD',
+          },
+        ].map(({ keys, difficulty }) =>
+          db.testQuestion.updateMany({
+            where: { textKey: { in: keys.map((i) => 'e2e ' + i) } },
+            data: { difficulty },
+          }),
+        ),
+      );
+    const row = async () =>
+      (await as('get', 'jobs').expect(200)).body.find(
+        (j: { id: string }) => j.id === jobId,
+      );
+
+    it('turns on only when every part is there and gives everyone the same shape', async () => {
+      const refused = await as('put', `jobs/${jobId}/test`, config).expect(400);
+      expect(refused.body.message).toContain('thiếu 1 câu dễ');
+      expect((await row()).test.blueprint).toBeNull();
+      await levels(3, 2);
+      await as('put', `jobs/${jobId}/test`, config).expect(200);
+      const shapes: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const { attempt, call } = await apply();
+        await openNow(attempt.id);
+        await call('post', '/start', { consent: true }).expect(200);
+        const { paper } = await db.testAttempt.findUniqueOrThrow({
+          where: { id: attempt.id },
+        });
+        shapes.push(
+          (paper as { difficulty: string }[])
+            .map((q) => q.difficulty)
+            .sort()
+            .join(),
+        );
+      }
+      expect(new Set(shapes)).toEqual(
+        new Set(['EASY,HARD,MEDIUM,MEDIUM,MEDIUM']),
+      );
+      // Later settings do not reach a test that was already given out.
+      const { attempt, call } = await apply();
+      await openNow(attempt.id);
+      await as('put', `jobs/${jobId}/test`, {
+        ...config,
+        blueprint: [{ ...config.blueprint[0], EASY: 2, HARD: 0 }],
+      }).expect(200);
+      await call('post', '/start', { consent: true }).expect(200);
+      expect(
+        (
+          (await db.testAttempt.findUniqueOrThrow({
+            where: { id: attempt.id },
+          }))!.paper as { difficulty: string }[]
+        ).filter((q) => q.difficulty === 'HARD'),
+      ).toHaveLength(1);
+    });
+
+    it('notices an edited post without touching the test', async () => {
+      await levels(3, 2);
+      await as('put', `jobs/${jobId}/test`, config).expect(200);
+      expect((await row()).test.outdated).toBe(false);
+      await db.jobPost.update({
+        where: { id: jobId },
+        data: { requirements: 'Kafka' },
+      });
+      const after = await row();
+      expect(after.test).toMatchObject({ outdated: true, enabled: true });
+      expect(after.test.blueprint).toHaveLength(1);
+    });
+
+    it('counts uses and right answers, blanks as wrong', async () => {
+      for (const right of [true, false]) {
+        const { attempt, call } = await apply();
+        await openNow(attempt.id);
+        const { session, questions } = (
+          await call('post', '/start', { consent: true }).expect(200)
+        ).body;
+        if (right)
+          for (const q of questions)
+            await call(
+              'put',
+              '/answers/' + q.position,
+              { choice: q.options.indexOf('dung') },
+              session,
+            ).expect(200);
+        await call('post', '/submit', {}, session).expect(200);
+      }
+      const { body } = await as(
+        'get',
+        'questions?skill=E2E&status=APPROVED&difficulty=MEDIUM',
+      ).expect(200);
+      const used = body.items.filter((q: { used: number }) => q.used);
+      expect(
+        used.reduce((n: number, q: { used: number }) => n + q.used, 0),
+      ).toBe(10);
+      expect(
+        used.reduce(
+          (n: number, q: { used: number; correctRate: number }) =>
+            n + (q.used * q.correctRate) / 100,
+          0,
+        ),
+      ).toBe(5);
+    });
+
+    it('is closed to everyone but HR and managers', async () => {
+      const sign = (role: Role) =>
+        'Bearer ' +
+        new JwtService().sign(
+          { sub: 'someone', email: 'x@e2e.test', role },
+          { secret: process.env.JWT_SECRET, expiresIn: '1h' },
+        );
+      const body = {
+        skills: [{ skill: 'A', required: true }],
+        count: 5,
+        level: 'JUNIOR',
+      };
+      const propose = () => http().post('/assessment/blueprint').send(body);
+      await propose().expect(401);
+      const employee = await propose().set(
+        'Authorization',
+        sign(Role.EMPLOYEE),
+      );
+      expect([401, 403]).toContain(employee.status);
+      await propose().set('Authorization', hr).expect(200);
+      await http().post(`/assessment/jobs/${jobId}/analysis`).expect(401);
+      await http().get('/assessment/jobs').expect(401);
+    });
+  });
+
   describe('mails', () => {
     const API_KEY = 'e2e-n8n-key';
     let n8n: Server;

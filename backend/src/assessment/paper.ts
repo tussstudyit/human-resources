@@ -1,5 +1,8 @@
 import { randomInt } from 'node:crypto';
 import type { TestQuestion } from '@prisma/client';
+import type { BlueprintRow } from './blueprint.js';
+import { DIFFICULTIES } from './question.js';
+import { skillKey } from './skills.js';
 
 /** One question as this candidate sees it; correct is an index in options. */
 export type PaperQuestion = {
@@ -37,25 +40,53 @@ export function shuffle<T>(list: T[]): T[] {
   return result;
 }
 
-/** Random questions, shared evenly between skills. Null when there are too few. */
+type BankQuestion = Pick<
+  TestQuestion,
+  'id' | 'text' | 'options' | 'correct' | 'skill' | 'difficulty'
+>;
+
+/**
+ * Random questions, but the same number per skill and difficulty for everyone,
+ * so scores can be compared. Null when any part is short: nothing is swapped.
+ */
+export function drawByBlueprint(
+  bank: BankQuestion[],
+  blueprint: BlueprintRow[],
+): PaperQuestion[] | null {
+  const drawn: BankQuestion[] = [];
+  for (const row of blueprint)
+    for (const difficulty of DIFFICULTIES) {
+      const fitting = bank.filter(
+        (q) =>
+          q.difficulty === difficulty &&
+          skillKey(q.skill) === skillKey(row.skill),
+      );
+      if (fitting.length < row[difficulty]) return null;
+      drawn.push(...shuffle(fitting).slice(0, row[difficulty]));
+    }
+  return asPaper(drawn);
+}
+
+/** For tests set up before blueprints: shared evenly between skills. */
 export function drawPaper(
-  bank: Pick<
-    TestQuestion,
-    'id' | 'text' | 'options' | 'correct' | 'skill' | 'difficulty'
-  >[],
+  bank: BankQuestion[],
   count: number,
 ): PaperQuestion[] | null {
   if (bank.length < count) return null;
-  const bySkill = new Map<string, typeof bank>();
+  const bySkill = new Map<string, BankQuestion[]>();
   for (const q of shuffle(bank))
     bySkill.set(q.skill, [...(bySkill.get(q.skill) ?? []), q]);
   const piles = shuffle([...bySkill.values()]);
-  const drawn: typeof bank = [];
+  const drawn: BankQuestion[] = [];
   for (let i = 0; drawn.length < count; i++) {
     const next = piles[i % piles.length].pop();
     if (next) drawn.push(next);
   }
-  return shuffle(drawn).map(
+  return asPaper(drawn);
+}
+
+function asPaper(questions: BankQuestion[]): PaperQuestion[] {
+  return shuffle(questions).map(
     ({ id, text, options, correct, skill, difficulty }) => {
       const order = shuffle((options as string[]).map((_, i) => i));
       return {
@@ -74,3 +105,23 @@ export const scoreOf = (
   paper: PaperQuestion[],
   answers: { position: number; choice: number | null }[],
 ) => answers.filter((a) => paper[a.position]?.correct === a.choice).length;
+
+/** Correct answers per skill, in the order of the paper's skills by name. */
+export function scoreBySkill(
+  paper: PaperQuestion[],
+  answers: { position: number; choice: number | null }[],
+) {
+  const choices = new Map(answers.map((a) => [a.position, a.choice]));
+  const result = new Map<
+    string,
+    { skill: string; correct: number; total: number }
+  >();
+  paper.forEach((q, position) => {
+    const key = skillKey(q.skill);
+    const row = result.get(key) ?? { skill: q.skill, correct: 0, total: 0 };
+    row.total++;
+    if (choices.get(position) === q.correct) row.correct++;
+    result.set(key, row);
+  });
+  return [...result.values()].sort((a, b) => a.skill.localeCompare(b.skill));
+}

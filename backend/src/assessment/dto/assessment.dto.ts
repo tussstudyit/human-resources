@@ -20,6 +20,7 @@ import {
   Equals,
 } from 'class-validator';
 import { CLIENT_EVENTS, PHOTO_REASONS } from '../monitoring.js';
+import { LEVELS, type Level } from '../blueprint.js';
 import { DIFFICULTIES, type Difficulty } from '../question.js';
 
 const MAX_AGO = 24 * 3_600_000;
@@ -46,8 +47,14 @@ export class ApproveQuestionsDto {
 export class QuestionListDto {
   @IsOptional() @IsIn(['DRAFT', 'APPROVED', 'RETIRED']) status?: string;
   @IsOptional() @IsString() @MaxLength(100) skill?: string;
+  @IsOptional() @IsIn(DIFFICULTIES) difficulty?: Difficulty;
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page?: number;
+}
+export class LevelCountsDto {
+  @IsInt() @Min(0) @Max(60) EASY: number;
+  @IsInt() @Min(0) @Max(60) MEDIUM: number;
+  @IsInt() @Min(0) @Max(60) HARD: number;
 }
 export class GenerateDto {
   @IsArray()
@@ -58,6 +65,29 @@ export class GenerateDto {
   skills: string[];
   @IsInt() @Min(1) @Max(60) count: number;
   @IsIn([...DIFFICULTIES, 'MIXED']) difficulty: Difficulty | 'MIXED';
+  /** Exactly how many of each difficulty; count and difficulty are then ignored. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LevelCountsDto)
+  levels?: LevelCountsDto;
+}
+export class SkillChoiceDto {
+  @IsString() @MinLength(1) @MaxLength(60) skill: string;
+  @IsBoolean() required: boolean;
+}
+export class ProposalDto {
+  @IsInt() @Min(5) @Max(60) count: number;
+  @IsIn(LEVELS) level: Level;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => SkillChoiceDto)
+  skills: SkillChoiceDto[];
+}
+export class BlueprintRowDto extends LevelCountsDto {
+  @IsString() @MinLength(1) @MaxLength(60) skill: string;
+  @IsBoolean() required: boolean;
 }
 export class JobTestDto {
   @IsBoolean() enabled: boolean;
@@ -70,6 +100,14 @@ export class JobTestDto {
   @IsString({ each: true })
   @MaxLength(60, { each: true })
   skills: string[];
+  /** Absent only for tests set up before blueprints. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => BlueprintRowDto)
+  blueprint?: BlueprintRowDto[];
 }
 export class AnswerDto {
   @ValidateIf((dto: AnswerDto) => dto.choice !== null)

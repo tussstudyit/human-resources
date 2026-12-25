@@ -20,7 +20,16 @@ import {
   MAX_PHOTOS,
   SILENCE_MS,
 } from './monitoring.js';
-import { drawPaper, scoreOf, testWindow, type PaperQuestion } from './paper.js';
+import type { BlueprintRow } from './blueprint.js';
+import {
+  drawByBlueprint,
+  drawPaper,
+  scoreBySkill,
+  scoreOf,
+  testWindow,
+  type PaperQuestion,
+} from './paper.js';
+import { skillKey } from './skills.js';
 import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
@@ -113,6 +122,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         durationMinutes: test.durationMinutes,
         questionCount: test.questionCount,
         skills: test.skills as Prisma.InputJsonValue,
+        blueprint: test.blueprint ?? undefined,
       },
     });
   }
@@ -142,15 +152,25 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           throw new ForbiddenException(
             'Bài thi đã đóng. Hãy liên hệ bộ phận tuyển dụng nếu bạn cần hỗ trợ.',
           );
-        const paper = drawPaper(
-          await tx.testQuestion.findMany({
-            where: {
-              status: 'APPROVED',
-              skill: { in: attempt.skills as string[] },
+        const wanted = new Set((attempt.skills as string[]).map(skillKey));
+        const names = await tx.testQuestion.findMany({
+          where: { status: 'APPROVED' },
+          distinct: ['skill'],
+          select: { skill: true },
+        });
+        const bank = await tx.testQuestion.findMany({
+          where: {
+            status: 'APPROVED',
+            skill: {
+              in: names
+                .map((n) => n.skill)
+                .filter((name) => wanted.has(skillKey(name))),
             },
-          }),
-          attempt.questionCount,
-        );
+          },
+        });
+        const paper = attempt.blueprint
+          ? drawByBlueprint(bank, attempt.blueprint as BlueprintRow[])
+          : drawPaper(bank, attempt.questionCount);
         if (!paper) {
           this.logger.error(`Not enough approved questions for test ${id}`);
           throw new ConflictException(
@@ -373,6 +393,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       testEnabled: !!candidate.job.test?.enabled,
       attempts: attempts.map(({ changes, ...attempt }) => ({
         ...attempt,
+        skillScores:
+          attempt.status === 'SUBMITTED' && attempt.paper
+            ? scoreBySkill(attempt.paper as PaperQuestion[], attempt.answers)
+            : null,
         missed: attempt.status === 'SCHEDULED' && attempt.closesAt < new Date(),
         monitoring: attempt.startedAt
           ? assess(
@@ -430,6 +454,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           durationMinutes: test.durationMinutes,
           questionCount: test.questionCount,
           skills: test.skills as Prisma.InputJsonValue,
+          blueprint: test.blueprint ?? undefined,
           changes: {
             create: { action: last ? 'RETAKE' : 'INVITE', reason, actorId },
           },
