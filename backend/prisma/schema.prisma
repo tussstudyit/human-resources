@@ -96,6 +96,7 @@ model Candidate {
   latestEvaluationId String?
   evaluations        EvaluationRun[]
   visionChecks       CandidateVisionCheck[]
+  interviewSessions  InterviewSession[]
 
   @@unique([email, jobId])
   @@index([jobId])
@@ -287,6 +288,67 @@ model CandidateVisionCheck {
 
   @@index([candidateId, createdAt])
   @@map("candidate_vision_checks")
+}
+
+// One async video interview. HR approves the questions before a candidate sees them.
+model InterviewSession {
+  id           String              @id @default(uuid())
+  candidateId  String
+  candidate    Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  evaluationId String?
+  status       String              @default("DRAFT")
+  errorCode    String?
+  deadline     DateTime?
+  createdBy    String?
+  approvedBy   String?
+  approvedAt   DateTime?
+  hrResult     String?
+  hrNote       String?             @db.Text
+  decidedBy    String?
+  decidedAt    DateTime?
+  questions    InterviewQuestion[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([candidateId, createdAt])
+  @@map("interview_sessions")
+}
+
+model InterviewQuestion {
+  id             String            @id @default(uuid())
+  sessionId      String
+  session        InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  position       Int
+  text           String            @db.Text
+  expectedPoints Json
+  prepSeconds    Int               @default(30)
+  maxSeconds     Int               @default(90)
+  maxTakes       Int               @default(2)
+  answers        InterviewAnswer[]
+  createdAt      DateTime          @default(now())
+
+  @@unique([sessionId, position])
+  @@map("interview_questions")
+}
+
+// Nullable fields are filled by later stages: recording, transcription, draft scoring.
+model InterviewAnswer {
+  id         String            @id @default(uuid())
+  questionId String
+  question   InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  take       Int               @default(1)
+  videoPath  String?
+  duration   Float?
+  metrics    Json?
+  transcript Json?
+  draftScore Float?
+  citations  Json?
+  errorCode  String?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@unique([questionId, take])
+  @@map("interview_answers")
 }
 
 model KnowledgeDocument {

@@ -143,6 +143,25 @@ export interface EvaluationHistory {
   events: Array<{id:string;type:string;data:Record<string,unknown>;createdAt:string}>;
 }
 
+export interface InterviewQuestion {
+  id: string;
+  position: number;
+  text: string;
+  expectedPoints: string[];
+  prepSeconds: number;
+  maxSeconds: number;
+  maxTakes: number;
+}
+export interface InterviewSession {
+  id: string;
+  status: 'DRAFT' | 'APPROVED' | string;
+  errorCode?: string | null;
+  deadline?: string | null;
+  approvedAt?: string | null;
+  createdAt: string;
+  questions: InterviewQuestion[];
+}
+
 export type CandidateSkills = string[] | ParsedSkillsData | null;
 
 export interface Candidate {
