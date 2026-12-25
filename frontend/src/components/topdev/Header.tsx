@@ -187,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
     return getRoleBadgeInfo(role).badgeClass;
   };
 
-  const isHRPage = ['/dashboard', '/recruitment', '/performance'].some(
+  const isHRPage = ['/dashboard', '/recruitment', '/onboarding', '/performance', '/training', '/engagement'].some(
     p => pathname === p || pathname.startsWith(p + '/')
   );
 
@@ -277,6 +277,16 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <Briefcase className="w-4 h-4 text-slate-400" />
                         <span className="leading-tight">Tuyển Dụng & Ứng Viên (ATS)</span>
+                      </Link>
+                      <Link
+                        href="/onboarding"
+                        onClick={() => setHrDropdownOpen(false)}
+                        className={`mx-1 flex min-h-10 items-center gap-2.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-inset ${
+                          pathname === '/onboarding' ? 'bg-red-50 text-red-600 font-bold' : 'text-slate-700'
+                        }`}
+                      >
+                        <Compass className="w-4 h-4 text-slate-400" />
+                        <span className="leading-tight">Quản Trị Hội Nhập (Onboarding)</span>
                       </Link>
                       <Link
                         href="/performance"
@@ -570,6 +580,15 @@ export const Header: React.FC<HeaderProps> = ({
                             </Link>
 
                             <Link
+                              href="/onboarding"
+                              onClick={() => setProfileDropdownOpen(false)}
+                              className="flex items-center gap-2.5 px-4 py-2 hover:bg-red-50/60 hover:text-red-600 transition-colors"
+                            >
+                              <Compass className="w-4 h-4 text-slate-400" />
+                              <span>Quản Trị Hội Nhập (Onboarding)</span>
+                            </Link>
+
+                            <Link
                               href="/performance"
                               onClick={() => setProfileDropdownOpen(false)}
                               className="flex items-center gap-2.5 px-4 py-2 hover:bg-red-50/60 hover:text-red-600 transition-colors"
@@ -783,6 +802,15 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Briefcase className="w-4 h-4 text-slate-500" />
                   Tuyển Dụng & Ứng Viên (ATS)
+                </Link>
+
+                <Link
+                  href="/onboarding"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-left py-2.5 px-3 text-slate-800 hover:bg-slate-100 rounded-md flex items-center gap-2"
+                >
+                  <Compass className="w-4 h-4 text-slate-500" />
+                  Quản Trị Hội Nhập (Onboarding)
                 </Link>
 
                 <Link

@@ -592,9 +592,9 @@ export default function DashboardPage() {
                 </div>
               </Link>
 
-              {/* Agent 2: Onboarding Policy & Knowledge Base */}
+              {/* Agent 2: Onboarding */}
               <Link
-                href="/knowledge-base"
+                href="/onboarding"
                 className="group p-4 bg-[#fafafa] rounded-[8px] border border-[#ebebeb] hover:border-[#171717]/40 transition-all hover-lift block"
               >
                 <div className="flex items-center justify-between mb-2.5">
@@ -602,7 +602,7 @@ export default function DashboardPage() {
                     <Compass className="h-4 w-4" />
                   </div>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-100/70 text-cyan-800 border border-cyan-200">
-                    Kho Tri Thức & FAQ
+                    Hội nhập
                   </span>
                 </div>
                 <h4 className="text-xs font-semibold text-[#171717] group-hover:text-[#0070f3] transition-colors flex items-center justify-between">
@@ -610,11 +610,11 @@ export default function DashboardPage() {
                   <ArrowRight className="h-3 w-3 text-[#8f8f8f] group-hover:translate-x-0.5 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-[#4d4d4d] mt-1 line-clamp-2 leading-relaxed">
-                  Quản trị cẩm nang hội nhập, tài liệu quy chế nội bộ & câu hỏi thường gặp.
+                  Theo dõi tiến độ hội nhập nhân sự mới, cấp phát tài khoản IT & hỗ trợ tuần đầu.
                 </p>
                 <div className="mt-3 pt-2 border-t border-[#ebebeb] flex items-center justify-between text-[10px] font-mono text-emerald-600">
                   <span>TRẠNG THÁI</span>
-                  <span className="font-semibold">Kho Tri Thức Sẵn Sàng</span>
+                  <span className="font-semibold">Hoạt động (Onboarding)</span>
                 </div>
               </Link>
 
