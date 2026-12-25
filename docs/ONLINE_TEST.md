@@ -4,11 +4,20 @@
 
 ## HR chuẩn bị đề
 
-Mở **Tuyển dụng > Bài trắc nghiệm**.
+Mở **Tuyển dụng > Bài thi** (`/recruitment/bai-thi`). Trang có bốn thẻ, mỗi thẻ một địa chỉ:
 
-1. Thêm câu hỏi: nhập tay, nhập từ Excel/CSV (tệp mẫu `frontend/public/mau-cau-hoi-trac-nghiem.xlsx`) hoặc để AI soạn.
-2. Xem đáp án rồi duyệt. Chỉ câu đã duyệt mới vào đề. AI có thể soạn sai, kể cả câu không bị đánh dấu nghi ngờ.
-3. Ở **Đề thi theo vị trí**, chọn số câu, kỹ năng, thời gian và bật bài thi. Chỉ hồ sơ nộp sau khi bật mới có lịch thi.
+- **Việc cần làm**: số hồ sơ qua từng bước trong 7 ngày và các việc đang chờ HR.
+- **Đề thi theo tin** (`/de-thi`): bấm **AI phân tích tin** để lấy kỹ năng kèm câu trích trong tin, rồi chỉnh số câu, thời gian, ngày mở, điểm đạt. Đề chỉ bật được khi mỗi kỹ năng và độ khó đủ câu đã duyệt.
+- **Thư viện câu hỏi** (`/thu-vien`): nhập tay, nhập Excel/CSV (tệp mẫu `frontend/public/mau-cau-hoi-trac-nghiem.xlsx`, có thể thêm cột "Giải thích") hoặc để AI soạn. Xem đáp án rồi duyệt; chỉ câu đã duyệt mới vào đề. AI có thể soạn sai, kể cả câu không bị đánh dấu nghi ngờ.
+- **Kết quả ứng viên** (`/ket-qua`): xem điểm từng kỹ năng, cảnh báo và quyết định.
+
+## Từ nộp CV tới phỏng vấn
+
+1. Ứng viên nộp CV vào tin đang bật bài thi. Điểm CV chỉ để xếp hạng, không chặn ai thi.
+2. Chấm CV xong, kể cả khi chấm lỗi hoặc quá 30 phút, hệ thống mới mời thi. Ngày mở và hạn tính từ lúc này.
+3. Đủ điểm đạt (mặc định 60%, làm tròn lên) thì chờ HR hẹn phỏng vấn; có cảnh báo thì HR phải chấp nhận kết quả trước. Điểm đạt được giữ nguyên cho từng lượt thi, đổi cài đặt sau không ảnh hưởng.
+4. **Gửi lịch phỏng vấn** dùng WF_05. **Xác nhận không đạt và gửi thư** dùng WF_06. Không thư kết quả hay thư mời phỏng vấn nào tự gửi. Lần gửi đầu cũng tính là HR duyệt đánh giá CV, nên cần tài khoản HR.
+5. Mỗi quyết định được lưu kèm người và thời điểm trong lịch sử bài thi.
 
 AI soạn đề dùng `ASSESSMENT_LLM_MODEL` trong `backend/.env`. Thiếu mô hình này thì dùng `OLLAMA_LLM_MODEL`.
 
@@ -30,7 +39,7 @@ Ghi lại: rời trang, thoát toàn màn hình, sao chép, dán, chuột phải
 
 ## Thư gửi ứng viên
 
-Backend tự chọn thư cần gửi mỗi phút: xác nhận lịch thi, bài thi đã mở, nhắc trước khi đóng 24 giờ. Workflow `n8n/workflows/WF_13_test_invitation.json` gửi thư từ `upcareercvresources@gmail.com`, dùng lại tài khoản SMTP của WF_10. Workflow được lưu ở trạng thái tắt.
+Backend tự chọn thư cần gửi mỗi phút: xác nhận lịch thi, bài thi đã mở, nhắc trước khi đóng 24 giờ. HR có thể bấm **Gửi thư nhắc** khi bài đang mở, cách nhau ít nhất 12 giờ. Workflow `n8n/workflows/WF_13_test_invitation.json` gửi thư từ `upcareercvresources@gmail.com`, dùng lại tài khoản SMTP của WF_10. Workflow được lưu ở trạng thái tắt.
 
 Để bật thư:
 

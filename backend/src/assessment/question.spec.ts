@@ -80,6 +80,17 @@ describe('question file', () => {
       question: { correct: 2, difficulty: 'HARD', options: ['1', '2', '3'] },
     });
   });
+  it('keeps an explanation when the file has that column', async () => {
+    const [row] = await readQuestionFile(
+      Buffer.from(
+        head.replace('\r\n', ';Giải thích\r\n') +
+          'Lệnh nào đọc dữ liệu?;SELECT;INSERT;;A;SQL;Dễ;SELECT đọc bảng.\r\n',
+      ),
+    );
+    expect(row).toMatchObject({
+      question: { explanation: 'SELECT đọc bảng.' },
+    });
+  });
   it('refuses other files, missing columns and too many rows', async () => {
     for (const bad of [
       Buffer.from([0xff, 0xd8, 0xff, 0x00]),

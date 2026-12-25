@@ -176,6 +176,14 @@ export default function JobExam({
   );
   const dropped = (kind: string) =>
     (analysis?.dropped ?? []).filter((d) => d.reason === kind);
+  // A part of a line that is listed whole says nothing new.
+  const interview = dropped('SOFT').filter(
+    (d, _i, all) =>
+      !all.some(
+        (o) =>
+          o !== d && o.text.length > d.text.length && o.text.includes(d.text),
+      ),
+  );
   const outdated = analysis?.outdated || job.test?.outdated;
   return (
     <div className="space-y-4">
@@ -294,11 +302,11 @@ export default function JobExam({
             </ul>
           </div>
         )}
-        {dropped('SOFT').length > 0 && (
+        {interview.length > 0 && (
           <div className="space-y-1">
             <h3 className="font-semibold">Để hỏi khi phỏng vấn</h3>
             <ul className="list-disc pl-5">
-              {dropped('SOFT').map((d) => (
+              {interview.map((d) => (
                 <li key={d.text}>{d.text}</li>
               ))}
             </ul>
