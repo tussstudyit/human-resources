@@ -1078,6 +1078,52 @@ describe.skipIf(!safe)('taking a test', () => {
         );
       });
 
+      const manual = (id: string) =>
+        http()
+          .post(`/assessment/candidates/${id}/attempts`)
+          .set('Authorization', hr)
+          .send({ reason: 'Màn hình cũ của HR' });
+      const extend = (attemptId: string) =>
+        act(attemptId, 'changes', {
+          action: 'EXTEND',
+          reason: 'Màn hình cũ của HR',
+          closesAt: new Date(Date.now() + 1440 * MINUTE).toISOString(),
+        });
+
+      it('gives no new chance while the rejection is on its way', async () => {
+        const { id, attempt } = await missed();
+        await reject(id).expect(201);
+        await extend(attempt.id).expect(409);
+        const other = await apply();
+        await approveCv(other.id);
+        await db.testAttempt.deleteMany({ where: { candidateId: other.id } });
+        await db.candidate.update({
+          where: { id: other.id },
+          data: { awaitingTest: true },
+        });
+        await reject(other.id).expect(201);
+        await manual(other.id).expect(409);
+        expect(
+          await db.testAttempt.count({ where: { candidateId: other.id } }),
+        ).toBe(0);
+      });
+
+      it('gives no new chance after the rejection, and an old link starts nothing', async () => {
+        const { id, attempt, call } = await missed();
+        await db.candidate.update({
+          where: { id },
+          data: { parsedSkillsJson: { rejection: { status: 'REJECTED' } } },
+        });
+        await extend(attempt.id).expect(409);
+        await db.testAttempt.update({
+          where: { id: attempt.id },
+          data: { closesAt: new Date(Date.now() + 1440 * MINUTE) },
+        });
+        await call('post', '/start', { consent: true }).expect(403);
+        await db.testAttempt.deleteMany({ where: { candidateId: id } });
+        await manual(id).expect(409);
+      });
+
       it('waits while the test can still be taken or is running', async () => {
         const { id, attempt, call } = await apply();
         await approveCv(id);

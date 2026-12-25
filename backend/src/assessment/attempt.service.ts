@@ -31,6 +31,7 @@ import {
 } from './paper.js';
 import { skillKey } from './skills.js';
 import { candidateStage } from '../recruitment/candidate-stage.js';
+import { ensureNoPendingDelivery } from '../recruitment/delivery-policy.js';
 import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
@@ -188,13 +189,17 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     const id = await this.requireId(candidateId);
     const key = randomBytes(24).toString('base64url');
     const result = await this.prisma.$transaction(async (tx) => {
+      const turnedDown = await this.ensureNotTurnedDown(tx, candidateId).then(
+        () => false,
+        () => true,
+      );
       let attempt = await this.locked(tx, id);
       const now = new Date();
       if (attempt.status === 'SUBMITTED') return null;
       if (attempt.status === 'SCHEDULED') {
         if (now < attempt.opensAt)
           throw new ForbiddenException('Chưa tới giờ mở bài thi.');
-        if (now >= attempt.closesAt)
+        if (now >= attempt.closesAt || turnedDown)
           throw new ForbiddenException(
             'Bài thi đã đóng. Hãy liên hệ bộ phận tuyển dụng nếu bạn cần hỗ trợ.',
           );
@@ -477,12 +482,11 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   /** A first test for someone who applied earlier, or another try. */
   async invite(candidateId: string, reason: string, actorId: string) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
-      const candidate = await tx.candidate.findUnique({
+      await this.ensureNotTurnedDown(tx, candidateId);
+      const candidate = await tx.candidate.findUniqueOrThrow({
         where: { id: candidateId },
         select: { job: { select: { test: true } } },
       });
-      if (!candidate) throw new NotFoundException('Không tìm thấy hồ sơ.');
       const test = candidate.job.test;
       if (!test?.enabled)
         throw new ConflictException('Vị trí này chưa bật bài thi.');
@@ -521,7 +525,13 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   }
 
   async change(id: string, dto: AttemptChangeDto, actorId: string) {
+    const found = await this.prisma.testAttempt.findUnique({
+      where: { id },
+      select: { candidateId: true },
+    });
+    if (!found) throw new NotFoundException('Không tìm thấy bài thi.');
     const result = await this.prisma.$transaction(async (tx) => {
+      await this.ensureNotTurnedDown(tx, found.candidateId);
       const attempt = await this.locked(tx, id);
       if (attempt.status === 'SUBMITTED') return null;
       const now = new Date();
@@ -621,6 +631,23 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       });
   }
   /** Locks the attempt and submits it first if its time is already over. */
+  /**
+   * No new chance once the outcome is decided or its mail is on the way. Locks
+   * the candidate, always before the test, as sending that mail does.
+   */
+  private async ensureNotTurnedDown(tx: Tx, candidateId: string) {
+    await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+    const candidate = await tx.candidate.findUnique({
+      where: { id: candidateId },
+      select: { aiStatus: true, parsedSkillsJson: true },
+    });
+    if (!candidate) throw new NotFoundException('Không tìm thấy hồ sơ.');
+    if (['REJECTED', 'TALENT_POOL'].includes(candidateStage(candidate)))
+      throw new ConflictException(
+        'Hồ sơ đã kết thúc tuyển dụng, không mở thêm bài thi.',
+      );
+    await ensureNoPendingDelivery(tx, candidateId);
+  }
   private async locked(tx: Tx, id: string): Promise<TestAttempt> {
     await tx.$queryRaw`SELECT id FROM test_attempts WHERE id=${id} FOR UPDATE`;
     const attempt = await tx.testAttempt.findUnique({ where: { id } });
