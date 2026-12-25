@@ -65,25 +65,39 @@ export async function invokeLocalLlmJson<T extends Record<string, any>>(
   }
 
   try {
+    const numPredict = Number(process.env.OLLAMA_JSON_NUM_PREDICT || 480);
+    const numCtx = Number(process.env.OLLAMA_JSON_NUM_CTX || 3072);
     const jsonModel = new ChatOllama({
       baseUrl,
       model: modelName,
       temperature: 0,
       format: 'json',
+      numPredict,
+      numCtx,
     });
 
     const timeoutMs = Number(process.env.OLLAMA_JSON_TIMEOUT_MS || 120000);
-    const invokePromise = jsonModel.invoke([
-      new SystemMessage(systemPrompt),
-      new HumanMessage(userPrompt),
-    ]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const response = await Promise.race([
-      invokePromise,
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('OLLAMA_TIMEOUT')), timeoutMs),
-      ),
-    ]);
+    let response;
+    try {
+      response = await jsonModel.invoke(
+        [new SystemMessage(systemPrompt), new HumanMessage(userPrompt)],
+        { signal: controller.signal },
+      );
+    } catch (invokeErr: any) {
+      if (
+        controller.signal.aborted ||
+        invokeErr?.name === 'AbortError' ||
+        /abort/i.test(String(invokeErr?.message || ''))
+      ) {
+        throw new Error('OLLAMA_TIMEOUT');
+      }
+      throw invokeErr;
+    } finally {
+      clearTimeout(timer);
+    }
 
     const rawText =
       typeof response.content === 'string'
