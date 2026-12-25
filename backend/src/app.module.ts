@@ -12,6 +12,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { RecruitmentModule } from './recruitment/recruitment.module.js';
 import { TrainingModule } from './training/training.module.js';
 import { AiModule } from './ai/ai.module.js';
+import { AssessmentModule } from './assessment/assessment.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { AiModule } from './ai/ai.module.js';
     PerformanceModule,
     TrainingModule,
     AiModule,
+    AssessmentModule,
   ],
   controllers: [AppController],
   providers: [

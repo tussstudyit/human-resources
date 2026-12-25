@@ -70,6 +70,7 @@ model JobPost {
   status         JobStatus          @default(OPEN)
   candidates     Candidate[]
   rubricVersions JobRubricVersion[]
+  test           JobTest?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
@@ -357,6 +358,52 @@ model InterviewAnswer {
 
   @@unique([questionId, take])
   @@map("interview_answers")
+}
+
+// Multiple-choice bank. Only APPROVED questions can be drawn into a test.
+model TestQuestion {
+  id         String    @id @default(uuid())
+  text       String    @db.Text
+  // Normalised text, so the same question cannot be added twice.
+  textKey    String    @unique
+  options    Json
+  correct    Int
+  skill      String
+  // EASY, MEDIUM or HARD.
+  difficulty String    @default("MEDIUM")
+  // DRAFT, APPROVED or RETIRED.
+  status     String    @default("DRAFT")
+  // HR, IMPORT or AI.
+  source     String    @default("HR")
+  // For AI questions: did a second pass, without the key, pick the same option?
+  aiAgrees   Boolean?
+  aiAnswer   Int?
+  createdBy  String?
+  approvedBy String?
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, skill])
+  @@map("test_questions")
+}
+
+model JobTest {
+  id              String   @id @default(uuid())
+  jobId           String   @unique
+  job             JobPost  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(false)
+  questionCount   Int      @default(20)
+  durationMinutes Int      @default(30)
+  // Whole days after applying, Vietnam time: opens at 00:00, closes at the day's end.
+  openAfterDays   Int      @default(1)
+  closeAfterDays  Int      @default(3)
+  skills          Json
+  updatedBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("job_tests")
 }
 
 model KnowledgeDocument {

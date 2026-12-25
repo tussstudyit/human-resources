@@ -1,0 +1,184 @@
+import axios from 'axios';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { QuestionBankService } from './question-bank.service.js';
+
+const reply = (content: unknown) => ({
+  data: { message: { content: JSON.stringify(content) } },
+});
+const item = (text: string, extra = {}) => ({
+  text,
+  a: 'một',
+  b: 'hai',
+  c: 'ba',
+  d: 'bốn',
+  answer: 'b',
+  ...extra,
+});
+function setup(existing: string[] = []) {
+  const rows: any[] = [];
+  const db: any = {
+    testQuestion: {
+      findMany: vi.fn(async () => existing.map((text) => ({ text }))),
+      create: vi.fn(async ({ data }) => void rows.push(data)),
+      count: vi.fn(async () => 0),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      groupBy: vi.fn(async () => [{ skill: 'React', _count: 12 }]),
+    },
+    jobPost: { findUnique: vi.fn(async () => ({ id: 'job' })) },
+    jobTest: { upsert: vi.fn(async ({ create }) => create) },
+  };
+  return { rows, db, bank: new QuestionBankService(db) };
+}
+/** Plays the model: topics, then batches, then an answer for each question. */
+function model(batches: object[][], solve: (options: any) => string) {
+  const seen: any[] = [];
+  vi.spyOn(axios, 'post').mockImplementation(async (_url, body: any) => {
+    const keys = Object.keys(body.format.properties);
+    const user = JSON.parse(body.messages[1].content);
+    if (keys.includes('topics')) return reply({ topics: ['một', 'hai'] });
+    if (keys.includes('questions'))
+      return reply({ questions: batches.shift() ?? [] });
+    seen.push(user);
+    return reply({ reason: 'x', answer: solve(user.options) });
+  });
+  return seen;
+}
+const finished = async (bank: QuestionBankService) => {
+  await vi.waitFor(() =>
+    expect(bank.progress().generation!.status).not.toBe('RUNNING'),
+  );
+  return bank.progress().generation!;
+};
+const letterOf = (options: Record<string, string>, text: string) =>
+  Object.keys(options).find((k) => options[k] === text)!;
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('AI drafting', () => {
+  it('drops bad questions, writes replacements and keeps everything a draft', async () => {
+    const { rows, bank } = setup(['Câu cũ đã có sẵn trong ngân hàng?']);
+    const seen = model(
+      [
+        [
+          item('Câu hỏi thứ nhất về hook?'),
+          item('Câu cũ đã có sẵn trong ngân hàng ?'),
+          item('Hai đáp án giống nhau thì sao?', { c: 'hai' }),
+        ],
+        [
+          item('只有中文的问题是什么呢？'),
+          item('English question without translation?'),
+          item('Câu hỏi thứ hai về state?'),
+        ],
+        [item('Render lại khi nào vậy?')],
+      ],
+      (options) => letterOf(options, 'hai'),
+    );
+    bank.generate({ skills: ['reactjs'], count: 3, difficulty: 'MIXED' }, 'hr');
+    expect(() =>
+      bank.generate({ skills: ['React'], count: 3, difficulty: 'EASY' }, 'hr'),
+    ).toThrow('AI đang tạo');
+    expect(await finished(bank)).toMatchObject({
+      status: 'DONE',
+      created: 3,
+      disagreed: 0,
+      duplicates: 1,
+    });
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        source: 'AI',
+        skill: 'React',
+        aiAgrees: true,
+      });
+      expect(row.status).toBeUndefined(); // the column default is DRAFT
+      expect(row.options[row.correct]).toBe('hai');
+    }
+    // The second pass must never be told the key.
+    for (const user of seen)
+      expect(Object.keys(user).sort()).toEqual(['options', 'question']);
+  });
+
+  it('flags a question when the second pass disagrees or gives no answer', async () => {
+    const { rows, bank } = setup();
+    let n = 0;
+    model(
+      [[item('Câu hỏi thứ nhất về hook?'), item('Khi nào nên dùng memo?')]],
+      (options) => (n++ ? 'Z' : letterOf(options, 'ba')),
+    );
+    bank.generate({ skills: ['React'], count: 2, difficulty: 'EASY' }, 'hr');
+    expect((await finished(bank)).disagreed).toBe(2);
+    expect(rows[0].aiAgrees).toBe(false);
+    expect(rows[0].options[rows[0].aiAnswer]).toBe('ba');
+    expect(rows[1]).toMatchObject({ aiAgrees: false, aiAnswer: null });
+  });
+
+  it('gives up instead of looping when the model only returns rubbish', async () => {
+    const { rows, bank } = setup();
+    model([], () => 'A');
+    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    expect(await finished(bank)).toMatchObject({ status: 'DONE', created: 0 });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('reports an unreachable server and can be stopped', async () => {
+    const { bank } = setup();
+    vi.spyOn(axios, 'post').mockRejectedValue(new Error('refused'));
+    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    expect(await finished(bank)).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'AI_UNAVAILABLE',
+    });
+    vi.spyOn(axios, 'post').mockImplementation(
+      (_u, _b, config: any) =>
+        new Promise((_, no) =>
+          config.signal.addEventListener('abort', () => no(new Error('stop'))),
+        ),
+    );
+    bank.generate({ skills: ['React'], count: 6, difficulty: 'EASY' }, 'hr');
+    await vi.waitFor(() => expect(axios.post).toHaveBeenCalled());
+    bank.stop();
+    expect((await finished(bank)).status).toBe('STOPPED');
+  });
+});
+
+describe('approval and job tests', () => {
+  const config = {
+    enabled: true,
+    questionCount: 12,
+    durationMinutes: 30,
+    openAfterDays: 1,
+    closeAfterDays: 3,
+    skills: ['reactjs'],
+  };
+  it('does not bulk-approve questions whose answer is in doubt', async () => {
+    const { db, bank } = setup();
+    db.testQuestion.count.mockResolvedValue(1);
+    await expect(bank.approve(['a', 'b'], 'hr')).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(db.testQuestion.updateMany).not.toHaveBeenCalled();
+    await expect(bank.approve(['a'], 'hr')).resolves.toEqual({ approved: 1 });
+  });
+  it('turns a test on only with enough approved questions', async () => {
+    const { db, bank } = setup();
+    await expect(
+      bank.saveJobTest('job', { ...config, questionCount: 13 }, 'hr'),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      bank.saveJobTest('job', { ...config, openAfterDays: 4 }, 'hr'),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(db.jobTest.upsert).not.toHaveBeenCalled();
+    await expect(bank.saveJobTest('job', config, 'hr')).resolves.toMatchObject({
+      approved: 12,
+      test: { skills: ['React'] },
+    });
+    // It can always be saved while off.
+    await bank.saveJobTest(
+      'job',
+      { ...config, enabled: false, questionCount: 60 },
+      'hr',
+    );
+  });
+});

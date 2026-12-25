@@ -1,0 +1,106 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
+import { memoryStorage } from 'multer';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import {
+  ApproveQuestionsDto,
+  GenerateDto,
+  JobTestDto,
+  QuestionDto,
+  QuestionListDto,
+} from './dto/assessment.dto.js';
+import { QuestionBankService } from './question-bank.service.js';
+
+/** The question bank holds answer keys, so every route here is HR only. */
+@Controller('assessment')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.HR, Role.MANAGER)
+export class AssessmentController {
+  constructor(private readonly bank: QuestionBankService) {}
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get('questions')
+  list(@Query() query: QuestionListDto) {
+    return this.bank.list(query);
+  }
+  @Post('questions')
+  create(@Body() dto: QuestionDto, @CurrentUser('id') actorId: string) {
+    return this.bank.create(dto, actorId);
+  }
+  @Post('questions/approve')
+  approve(
+    @Body() dto: ApproveQuestionsDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.bank.approve(dto.ids, actorId);
+  }
+  @Post('questions/import')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1 },
+    }),
+  )
+  importFile(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('save') save: string,
+    @CurrentUser('id') actorId: string,
+  ) {
+    if (!file?.size) throw new BadRequestException('Hãy chọn tệp câu hỏi.');
+    return this.bank.importFile(file.buffer, save === 'true', actorId);
+  }
+  @Patch('questions/:id')
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: QuestionDto) {
+    return this.bank.update(id, dto);
+  }
+  @Post('questions/:id/retire')
+  retire(@Param('id', ParseUUIDPipe) id: string) {
+    return this.bank.retire(id);
+  }
+
+  @Get('generation')
+  generation() {
+    return this.bank.progress();
+  }
+  @Post('generation')
+  generate(@Body() dto: GenerateDto, @CurrentUser('id') actorId: string) {
+    return this.bank.generate(dto, actorId);
+  }
+  @Post('generation/stop')
+  stop() {
+    return this.bank.stop();
+  }
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get('jobs')
+  jobs() {
+    return this.bank.jobs();
+  }
+  @Put('jobs/:id/test')
+  saveJobTest(
+    @Param('id') id: string,
+    @Body() dto: JobTestDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.bank.saveJobTest(id, dto, actorId);
+  }
+}

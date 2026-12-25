@@ -53,6 +53,7 @@ import {
 import RecruitmentKanbanBoard from './RecruitmentKanbanBoard';
 import CandidateDetailModal from './CandidateDetailModal';
 import JobManageModal from './JobManageModal';
+import AssessmentAdmin from '@/components/assessment/AssessmentAdmin';
 import { useToastStore } from '@/store/useToastStore';
 
 export default function RecruitmentAdminClient() {
@@ -263,7 +264,8 @@ export default function RecruitmentAdminClient() {
     }
   };
 
-  const showScoringFilters = view !== 'calendar' && view !== 'mail';
+  const showScoringFilters =
+    view !== 'calendar' && view !== 'mail' && view !== 'tests';
   // Filter candidates by search query, AI score and experience
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -649,6 +651,10 @@ export default function RecruitmentAdminClient() {
             </div>
           </div>
         )}
+        {view === 'tests' ? (
+          <AssessmentAdmin />
+        ) : (
+          <>
         <div className="uc-toolbar">
           <label className="uc-search">
             <Search size={17} />
@@ -895,6 +901,8 @@ export default function RecruitmentAdminClient() {
             jobTitles={jobTitles}
             onSelectCandidate={openCandidate}
           />
+        )}
+          </>
         )}
       </main>
       {/* Split-View Candidate Detail Modal */}

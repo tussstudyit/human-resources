@@ -1,0 +1,64 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { DIFFICULTIES, type Difficulty } from '../question.js';
+
+export class QuestionDto {
+  @IsString() @MaxLength(1200) text: string;
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(6)
+  @IsString({ each: true })
+  @MaxLength(400, { each: true })
+  options: string[];
+  @IsInt() @Min(0) @Max(5) correct: number;
+  @IsString() @MaxLength(100) skill: string;
+  @IsIn(DIFFICULTIES) difficulty: Difficulty;
+}
+export class ApproveQuestionsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  ids: string[];
+}
+export class QuestionListDto {
+  @IsOptional() @IsIn(['DRAFT', 'APPROVED', 'RETIRED']) status?: string;
+  @IsOptional() @IsString() @MaxLength(100) skill?: string;
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page?: number;
+}
+export class GenerateDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  skills: string[];
+  @IsInt() @Min(1) @Max(60) count: number;
+  @IsIn([...DIFFICULTIES, 'MIXED']) difficulty: Difficulty | 'MIXED';
+}
+export class JobTestDto {
+  @IsBoolean() enabled: boolean;
+  @IsInt() @Min(5) @Max(60) questionCount: number;
+  @IsInt() @Min(5) @Max(180) durationMinutes: number;
+  @IsInt() @Min(0) @Max(30) openAfterDays: number;
+  @IsInt() @Min(0) @Max(60) closeAfterDays: number;
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  skills: string[];
+}
