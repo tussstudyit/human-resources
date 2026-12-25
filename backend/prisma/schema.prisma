@@ -292,23 +292,30 @@ model CandidateVisionCheck {
 
 // One async video interview. HR approves the questions before a candidate sees them.
 model InterviewSession {
-  id           String              @id @default(uuid())
-  candidateId  String
-  candidate    Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  evaluationId String?
-  status       String              @default("DRAFT")
-  errorCode    String?
-  deadline     DateTime?
-  createdBy    String?
-  approvedBy   String?
-  approvedAt   DateTime?
-  hrResult     String?
-  hrNote       String?             @db.Text
-  decidedBy    String?
-  decidedAt    DateTime?
-  questions    InterviewQuestion[]
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  id              String              @id @default(uuid())
+  candidateId     String
+  candidate       Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  evaluationId    String?
+  status          String              @default("DRAFT")
+  errorCode       String?
+  deadline        DateTime?
+  createdBy       String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  submittedAt     DateTime?
+  cancelledBy     String?
+  cancelledAt     DateTime?
+  // Set when a candidate cannot use a camera: IN_PERSON or TEXT.
+  alternative     String?
+  alternativeNote String?             @db.Text
+  alternativeAt   DateTime?
+  hrResult        String?
+  hrNote          String?             @db.Text
+  decidedBy       String?
+  decidedAt       DateTime?
+  questions       InterviewQuestion[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
   @@index([candidateId, createdAt])
   @@map("interview_sessions")
@@ -331,7 +338,8 @@ model InterviewQuestion {
   @@map("interview_questions")
 }
 
-// Nullable fields are filled by later stages: recording, transcription, draft scoring.
+// A row is created when a take starts. videoPath, the folder id of the clip, is set
+// once the candidate submits that take. Later stages fill transcript and scoring.
 model InterviewAnswer {
   id         String            @id @default(uuid())
   questionId String

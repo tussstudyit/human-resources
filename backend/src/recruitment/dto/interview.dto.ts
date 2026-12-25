@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsISO8601,
   IsOptional,
@@ -26,6 +27,10 @@ export class InterviewQuestionDto {
   @IsOptional() @IsInt() @Min(0) @Max(120) prepSeconds?: number;
   @IsOptional() @IsInt() @Min(30) @Max(180) maxSeconds?: number;
   @IsOptional() @IsInt() @Min(1) @Max(3) maxTakes?: number;
+}
+export class InterviewAlternativeDto {
+  @IsIn(['IN_PERSON', 'TEXT']) preference: string;
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 export class UpdateInterviewDto {
   @IsOptional()

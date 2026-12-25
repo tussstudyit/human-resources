@@ -18,8 +18,17 @@ import { JwtStrategy } from '../auth/strategies/jwt.strategy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { signAction } from './action-links.js';
 import { InterviewController } from './interview.controller.js';
+import { convertClip, removeClip } from './interview-media.js';
 import { cleanQuestions, draftQuestions } from './interview-questions.js';
 import { InterviewService } from './interview.service.js';
+import { RecruitmentService } from './recruitment.service.js';
+
+// FFmpeg is exercised by hand; these tests cover who may submit what, and when.
+vi.mock('./interview-media.js', async (original) => ({
+  ...(await original<typeof import('./interview-media.js')>()),
+  convertClip: vi.fn(),
+  removeClip: vi.fn(),
+}));
 
 const question = (n: number) => ({
   text: `Bạn đã tối ưu truy vấn số ${n} thế nào?`,
@@ -44,9 +53,9 @@ function fakeDb() {
   };
   let sessions: any[] = [];
   let sequence = 0;
-  const isOpen = (s: any) =>
-    s.status === 'DRAFT' ||
-    (s.status === 'APPROVED' && s.deadline > new Date());
+  let queue: Promise<unknown> = Promise.resolve();
+  const allQuestions = () =>
+    sessions.flatMap((s) => s.questions.map((q: any) => ({ s, q })));
   const view = (s: any) =>
     s && {
       ...s,
@@ -60,6 +69,7 @@ function fakeDb() {
     maxTakes: 2,
     ...Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined)),
     id: 'q' + ++sequence,
+    answers: [],
   });
   const byId = (id: string) => sessions.find((s) => s.id === id);
   const db: any = {
@@ -83,8 +93,11 @@ function fakeDb() {
           sessions.find(
             (s) =>
               s.candidateId === where.candidateId &&
-              isOpen(s) &&
-              (!where.status || s.status === where.status),
+              (where.status ? [where] : where.OR).some(
+                (rule: any) =>
+                  s.status === rule.status &&
+                  (!rule.deadline || s.deadline > rule.deadline.gt),
+              ),
           ),
         ) ?? null,
       findMany: async ({ where }: any) =>
@@ -95,6 +108,7 @@ function fakeDb() {
         const session = {
           status: 'DRAFT',
           deadline: null,
+          alternative: null,
           ...data,
           id: 's' + ++sequence,
           questions: data.questions.create.map(row),
@@ -112,9 +126,49 @@ function fakeDb() {
       createMany: async ({ data }: any) => {
         byId(data[0].sessionId).questions = data.map(row);
       },
+      findFirst: async ({ where }: any) => {
+        const hit = allQuestions().find(
+          ({ s, q }) =>
+            q.id === where.id && s.candidateId === where.session.candidateId,
+        );
+        return hit
+          ? {
+              ...hit.q,
+              sessionId: hit.s.id,
+              session: { ...hit.s, candidate },
+              answers: [...hit.q.answers].reverse(),
+            }
+          : null;
+      },
+      count: async ({ where }: any) =>
+        byId(where.sessionId).questions.filter(
+          (q: any) => !q.answers.some((a: any) => a.videoPath),
+        ).length,
+    },
+    interviewAnswer: {
+      create: async ({ data }: any) => {
+        const { q } = allQuestions().find((x) => x.q.id === data.questionId)!;
+        q.answers.push({ id: 'a' + ++sequence, videoPath: null, ...data });
+      },
+      update: async ({ where, data }: any) => {
+        const answer = allQuestions()
+          .flatMap((x) => x.q.answers)
+          .find((a: any) => a.id === where.id);
+        return Object.assign(answer, data);
+      },
+      findFirst: async ({ where }: any) =>
+        allQuestions()
+          .filter((x) => x.s.id === where.question.sessionId)
+          .flatMap((x) => x.q.answers)
+          .find((a: any) => a.id === where.id && a.videoPath) ?? null,
     },
     $queryRaw: vi.fn(async () => []),
-    $transaction: async (work: (tx: unknown) => unknown) => work(db),
+    // One at a time, as the candidate row lock makes them in Postgres.
+    $transaction: (work: (tx: unknown) => Promise<unknown>) => {
+      const result = queue.then(() => work(db));
+      queue = result.catch(() => undefined);
+      return result;
+    },
   };
   return db;
 }
@@ -221,16 +275,21 @@ describe('Interview questions', () => {
     const res = await asCandidate().expect(200);
     expect(res.body.interview.questions).toHaveLength(3);
     expect(Object.keys(res.body.interview).sort()).toEqual([
+      'alternative',
       'deadline',
       'id',
       'questions',
+      'status',
     ]);
     expect(Object.keys(res.body.interview.questions[0]).sort()).toEqual([
+      'canRecord',
       'id',
       'maxSeconds',
       'maxTakes',
       'position',
       'prepSeconds',
+      'submitted',
+      'takesUsed',
       'text',
     ]);
     expect(res.text).not.toContain('Nêu số liệu');
@@ -321,6 +380,231 @@ describe('Interview questions', () => {
       approve: true,
     }).expect(200);
     expect((await asCandidate()).body.interview.questions).toHaveLength(1);
+  });
+
+  describe('answers', () => {
+    const track = () => signAction('alice', 'run', 'track');
+    const base = '/recruitment/candidates/alice/interview/answers/';
+    const begin = (id: string, token = track()) =>
+      request(app.getHttpServer())
+        .post(base + id + '/takes')
+        .set('X-Tracking-Token', token);
+    const submit = (id: string, token = track()) =>
+      request(app.getHttpServer())
+        .post(base + id)
+        .set('X-Tracking-Token', token)
+        .field('metrics', '{}')
+        .attach('video', Buffer.alloc(64), 'answer.webm');
+    const cancel = (id: string, role: 'hr' | 'employee' = 'hr') =>
+      request(app.getHttpServer())
+        .post('/recruitment/interviews/' + id + '/cancel')
+        .set('Authorization', as(role));
+    const alternative = (body: object) =>
+      request(app.getHttpServer())
+        .post('/recruitment/candidates/alice/interview/alternative')
+        .set('X-Tracking-Token', track())
+        .send(body);
+    async function approved() {
+      const { body } = await create().expect(201);
+      await patch(body.id, {
+        deadline: tomorrow().toISOString(),
+        approve: true,
+      }).expect(200);
+      return body as { id: string; questions: { id: string }[] };
+    }
+    let clip = 0;
+    beforeEach(() => {
+      vi.mocked(removeClip).mockReset();
+      vi.mocked(convertClip)
+        .mockReset()
+        .mockImplementation(async () => ({
+          id: `00000000-0000-4000-8000-${String(++clip).padStart(12, '0')}`,
+          metrics: { samples: 90 } as any,
+          duration: 41.26,
+        }));
+    });
+
+    it('needs the right tracking link and an approved question', async () => {
+      const { body } = await create().expect(201);
+      const id = body.questions[0].id;
+      await begin(id, signAction('bob', 'run', 'track')).expect(401);
+      await submit(id, '').expect(401);
+      await begin(id).expect(404);
+      await submit(id).expect(404);
+      await begin('unknown').expect(404);
+      db.sessions()[0].status = 'APPROVED';
+      db.sessions()[0].deadline = tomorrow();
+      db.sessions()[0].candidateId = 'bob';
+      await begin(id).expect(404);
+      await submit(id).expect(404);
+      expect(convertClip).not.toHaveBeenCalled();
+    });
+
+    it('accepts every answer once and then closes the session', async () => {
+      const session = await approved();
+      for (const [i, { id }] of session.questions.entries()) {
+        await submit(id).expect(409);
+        await begin(id).expect(201);
+        const { body } = await submit(id).expect(201);
+        expect(body.completed).toBe(i === 2);
+        await submit(id).expect(409);
+        await begin(id).expect(409);
+      }
+      expect(convertClip).toHaveBeenCalledTimes(3);
+      expect(vi.mocked(convertClip).mock.calls[0][2]).toMatchObject({
+        max: 90,
+      });
+      expect(db.sessions()[0]).toMatchObject({ status: 'SUBMITTED' });
+      expect((await asCandidate()).body.interview.status).toBe('SUBMITTED');
+      await cancel(session.id).expect(409);
+    });
+
+    it('resumes at the first question that was not sent', async () => {
+      const session = await approved();
+      await begin(session.questions[0].id).expect(201);
+      await submit(session.questions[0].id).expect(201);
+      const { questions } = (await asCandidate()).body.interview;
+      expect(questions.map((q: any) => q.submitted)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it('counts takes on the server, with one spare for a lost recording', async () => {
+      const { questions } = await approved();
+      const id = questions[0].id;
+      await begin(id).expect(201);
+      expect((await begin(id).expect(201)).body.takesUsed).toBe(2);
+      await begin(id).expect(201);
+      await begin(id).expect(409);
+      expect((await asCandidate()).body.interview.questions[0]).toMatchObject({
+        takesUsed: 3,
+        canRecord: false,
+      });
+      await submit(id).expect(201);
+    });
+
+    it('stores one copy when the same answer is sent twice at once', async () => {
+      const { questions } = await approved();
+      const id = questions[0].id;
+      await begin(id).expect(201);
+      const release: (() => void)[] = [];
+      vi.mocked(convertClip).mockImplementation(
+        () =>
+          new Promise((done) =>
+            release.push(() =>
+              done({ id: 'clip' + ++clip, metrics: {} as any, duration: 40 }),
+            ),
+          ),
+      );
+      const both = Promise.all([submit(id), submit(id)]);
+      await vi.waitFor(() => expect(release).toHaveLength(2));
+      release.forEach((go) => go());
+      expect((await both).map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(removeClip).toHaveBeenCalledOnce();
+    });
+
+    it('refuses answers after the deadline, cancellation or rejection', async () => {
+      const session = await approved();
+      const id = session.questions[0].id;
+      await begin(id).expect(201);
+      const [row] = db.sessions();
+      row.deadline = new Date(Date.now() - 1000);
+      await submit(id).expect(409);
+      row.deadline = tomorrow();
+      db.candidateRow.parsedSkillsJson = { talentPool: { tier: 'X' } };
+      await submit(id).expect(409);
+      db.candidateRow.parsedSkillsJson = {};
+      vi.mocked(convertClip).mockImplementation(async () => {
+        row.status = 'CANCELLED';
+        return { id: 'late', metrics: {} as any, duration: 40 };
+      });
+      await submit(id).expect(409);
+      expect(removeClip).toHaveBeenCalledExactlyOnceWith('late');
+    });
+
+    it('lets HR cancel without deleting anything, then start again', async () => {
+      const session = await approved();
+      const id = session.questions[0].id;
+      await begin(id).expect(201);
+      await submit(id).expect(201);
+      await cancel(session.id, 'employee').expect(403);
+      await cancel(session.id).expect(201);
+      expect(db.sessions()[0]).toMatchObject({
+        status: 'CANCELLED',
+        cancelledBy: 'hr',
+      });
+      expect(db.sessions()[0].questions[0].answers).toHaveLength(1);
+      expect(removeClip).not.toHaveBeenCalled();
+      expect((await asCandidate()).body).toEqual({ interview: null });
+      await cancel(session.id).expect(409);
+      await create().expect(201);
+    });
+
+    it('records a request for another format', async () => {
+      await alternative({ preference: 'TEXT' }).expect(409);
+      await approved();
+      await alternative({ preference: 'EMAIL' }).expect(400);
+      await alternative({ preference: 'TEXT', note: ' Máy hỏng ' }).expect(201);
+      expect(db.sessions()[0]).toMatchObject({
+        alternative: 'TEXT',
+        alternativeNote: 'Máy hỏng',
+      });
+      expect((await asCandidate()).body.interview.alternative).toBe('TEXT');
+    });
+
+    it('removes answer videos together with the candidate', async () => {
+      const remove = vi.fn();
+      const tx = {
+        $queryRaw: vi.fn(),
+        candidate: {
+          findUnique: async () => ({
+            cvUrl: 'shared.pdf',
+            aiStatus: 'DONE',
+            evaluations: [],
+          }),
+          count: async () => 1,
+          delete: remove,
+        },
+        candidateVisionCheck: { findMany: async () => [{ id: 'intro' }] },
+        interviewAnswer: { findMany: async () => [{ videoPath: 'answer' }] },
+      };
+      const service = new RecruitmentService(
+        { $transaction: (work: any) => work(tx) } as never,
+        {} as never,
+      );
+      await service.deleteCandidate('alice');
+      expect(remove).toHaveBeenCalledOnce();
+      expect(vi.mocked(removeClip).mock.calls).toEqual([['intro'], ['answer']]);
+    });
+
+    it('serves clips to HR only and never by path', async () => {
+      const session = await approved();
+      const id = session.questions[0].id;
+      await begin(id).expect(201);
+      await submit(id).expect(201);
+      const answer = db.sessions()[0].questions[0].answers[0].id;
+      const get = (path: string) =>
+        request(app.getHttpServer()).get(
+          '/recruitment/interviews/' + session.id + '/answers/' + path,
+        );
+      await get(answer + '/video').expect(401);
+      await get(answer + '/video')
+        .set('X-Tracking-Token', track())
+        .expect(401);
+      await get(answer + '/video')
+        .set('Authorization', as('employee'))
+        .expect(403);
+      await get(answer + '/source')
+        .set('Authorization', as('hr'))
+        .expect(404);
+      await get('other/video').set('Authorization', as('hr')).expect(404);
+      const service = app.get(InterviewService);
+      expect(await service.answerFile(session.id, answer, 'video')).toMatch(
+        /uploads.interviews.00000000-0000-4000-8000-\d{12}.intro\.mp4$/,
+      );
+    });
   });
 
   it.each([

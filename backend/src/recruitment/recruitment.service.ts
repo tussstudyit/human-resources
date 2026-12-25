@@ -469,16 +469,27 @@ export class RecruitmentService {
         where: { candidateId: id },
         select: { id: true },
       });
+      const answers = await tx.interviewAnswer.findMany({
+        where: {
+          videoPath: { not: null },
+          question: { session: { candidateId: id } },
+        },
+        select: { videoPath: true },
+      });
       await tx.candidate.delete({ where: { id } });
-      return { cvUrl: candidate.cvUrl, shared: shared > 0, clips };
+      return {
+        cvUrl: candidate.cvUrl,
+        shared: shared > 0,
+        clips: [...clips.map((c) => c.id), ...answers.map((a) => a.videoPath!)],
+      };
     });
     let fileCleanupPending = false;
     for (const clip of removed.clips) {
       try {
-        await removeClip(clip.id);
+        await removeClip(clip);
       } catch {
         fileCleanupPending = true;
-        this.logger.error('Interview cleanup pending: ' + clip.id);
+        this.logger.error('Interview cleanup pending: ' + clip);
       }
     }
     if (!removed.shared) {

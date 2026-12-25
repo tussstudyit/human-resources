@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { api } from '@/lib/api';
-import type { InterviewSession } from '@/types/recruitment';
-import { button } from '../vision';
+import type { InterviewAnswer, InterviewSession } from '@/types/recruitment';
+import { button, percent } from '../vision';
+import { Media } from './InterviewReview';
 
 const MAX_QUESTIONS = 5;
 const failures: Record<string, string> = {
@@ -77,8 +78,34 @@ export default function InterviewPlan({ id }: { id: string }) {
 
   const expired = (s: InterviewSession) =>
     s.status === 'APPROVED' && !!s.deadline && Date.parse(s.deadline) <= now;
-  const open = sessions?.find((s) => s.status === 'DRAFT' || !expired(s));
-  const past = sessions?.filter((s) => s !== open) || [];
+  const open = sessions?.find(
+    (s) => s.status === 'DRAFT' || (s.status === 'APPROVED' && !expired(s)),
+  );
+  const submitted = sessions?.filter((s) => s.status === 'SUBMITTED') || [];
+  const past =
+    sessions?.filter((s) => s !== open && s.status !== 'SUBMITTED') || [];
+  async function cancel(session: InterviewSession) {
+    const answered = session.questions.some((q) => q.answers?.length);
+    if (
+      !window.confirm(
+        'Hủy buổi phỏng vấn này?\nỨng viên sẽ không trả lời tiếp được.' +
+          (answered ? ' Các video đã gửi vẫn được giữ lại.' : ''),
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
+    try {
+      const { data } = await api.post<InterviewSession>(
+        '/recruitment/interviews/' + session.id + '/cancel',
+      );
+      replace(data);
+    } catch (e) {
+      setError(reason(e, 'Không hủy được buổi phỏng vấn. Hãy thử lại.'));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section
       aria-label="Phỏng vấn video"
@@ -98,6 +125,18 @@ export default function InterviewPlan({ id }: { id: string }) {
         <Draft key={open.id} session={open} saved={replace} />
       )}
       {open && open.status !== 'DRAFT' && <Locked session={open} />}
+      {open && (
+        <button
+          className="font-semibold text-red-700 disabled:opacity-50"
+          disabled={busy}
+          onClick={() => void cancel(open)}
+        >
+          Hủy buổi phỏng vấn này
+        </button>
+      )}
+      {submitted.map((s) => (
+        <Locked key={s.id} session={s} />
+      ))}
       {sessions && !open && (
         <>
           <p>
@@ -132,12 +171,37 @@ function Locked({
   session: InterviewSession;
   expired?: boolean;
 }) {
+  const sent = session.questions.filter((q) => q.answers?.length).length;
+  const closed = expired || session.status === 'CANCELLED';
   return (
     <div className="space-y-2">
-      <p className={expired ? 'text-slate-600' : 'text-emerald-800'}>
-        {expired ? 'Đã hết hạn nộp' : 'Đã duyệt, câu hỏi đã khóa'}
-        {session.deadline && ' · Hạn nộp ' + showTime(session.deadline)}
+      <p className={closed ? 'text-slate-600' : 'text-emerald-800'}>
+        {session.status === 'CANCELLED'
+          ? 'Đã hủy'
+          : session.status === 'SUBMITTED'
+            ? 'Ứng viên đã nộp đủ'
+            : expired
+              ? 'Đã hết hạn nộp'
+              : 'Đã duyệt, câu hỏi đã khóa'}
+        {session.submittedAt
+          ? ' lúc ' + showTime(session.submittedAt)
+          : session.deadline && ' · Hạn nộp ' + showTime(session.deadline)}
+        {` · Đã gửi ${sent}/${session.questions.length} câu`}
       </p>
+      {session.alternative && (
+        <p className="rounded-lg bg-amber-50 p-3 text-amber-950">
+          Ứng viên không dùng được camera hoặc mic và muốn{' '}
+          {session.alternative === 'TEXT'
+            ? 'trả lời bằng văn bản'
+            : 'phỏng vấn trực tiếp'}
+          . Hãy liên hệ để sắp xếp; hệ thống chưa gửi thư.
+          {session.alternativeNote && (
+            <span className="mt-1 block whitespace-pre-wrap">
+              Ghi chú: {session.alternativeNote}
+            </span>
+          )}
+        </p>
+      )}
       <ol className="list-decimal space-y-3 pl-5">
         {session.questions.map((q) => (
           <li key={q.id}>
@@ -152,10 +216,50 @@ function Locked({
                 <li key={p}>{p}</li>
               ))}
             </ul>
+            {q.answers?.map((a) => (
+              <Answer
+                key={a.id}
+                answer={a}
+                path={
+                  '/recruitment/interviews/' + session.id + '/answers/' + a.id
+                }
+              />
+            ))}
           </li>
         ))}
       </ol>
     </div>
+  );
+}
+
+function Answer({ answer, path }: { answer: InterviewAnswer; path: string }) {
+  // Videos are large, so each one loads only when HR opens it.
+  const [open, setOpen] = useState(false);
+  const { metrics: m } = answer;
+  return (
+    <details
+      className="mt-2 rounded-lg border border-slate-200 p-3"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className="cursor-pointer font-medium">
+        Xem câu trả lời · {Math.round(answer.duration)} giây · lần quay{' '}
+        {answer.take}
+      </summary>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <Media path={path} />
+          <p className="text-xs text-slate-600">
+            Nhìn về camera {percent(m.forward, m.samples)} · Khung ổn định{' '}
+            {percent(m.stable, m.samples)} · Vắng mặt {m.absent}/{m.samples} mẫu
+            · Nhiều người {m.multiple}/{m.samples} mẫu
+          </p>
+          <p className="text-xs text-slate-600">
+            Chỉ số do trình duyệt ứng viên ước tính, chỉ để tham khảo và không
+            tính điểm.
+          </p>
+        </div>
+      )}
+    </details>
   );
 }
 

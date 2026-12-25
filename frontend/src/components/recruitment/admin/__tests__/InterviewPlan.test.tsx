@@ -124,3 +124,62 @@ it('allows at most five questions and offers a new session after expiry', async 
   );
   expect(screen.getByText(/Đã hết hạn nộp/)).toBeInTheDocument();
 });
+
+it('shows submitted answers, camera metrics as reference and alternative requests', async () => {
+  const answer = {
+    id: 'a1',
+    take: 2,
+    duration: 41.3,
+    updatedAt: '2026-12-25T00:00:00Z',
+    metrics: { samples: 100, forward: 80, stable: 70, absent: 1, multiple: 0 },
+  };
+  vi.mocked(api.get).mockImplementation(async (url) =>
+    url.includes('/answers/')
+      ? { data: new Blob() }
+      : {
+          data: [
+            {
+              ...draft,
+              status: 'APPROVED',
+              deadline: '2099-01-01T00:00:00Z',
+              alternative: 'TEXT',
+              alternativeNote: 'Camera hỏng',
+              questions: [
+                { ...question(1), answers: [answer] },
+                { ...question(2), answers: [] },
+              ],
+            },
+          ],
+        },
+  );
+  URL.createObjectURL = vi.fn(() => 'blob:x');
+  URL.revokeObjectURL = vi.fn();
+  render(<InterviewPlan id="c1" />);
+  expect(await screen.findByText(/Đã gửi 1\/2 câu/)).toBeInTheDocument();
+  expect(screen.getByText(/trả lời bằng văn bản/)).toBeInTheDocument();
+  expect(screen.getByText(/Camera hỏng/)).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledTimes(1);
+  const details = screen.getByText(/Xem câu trả lời/).closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(await screen.findByText(/không tính điểm/)).toBeInTheDocument();
+  expect(screen.getByText(/Nhìn về camera 80%/)).toBeInTheDocument();
+  expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toContain(
+    '/recruitment/interviews/s1/answers/a1/video',
+  );
+});
+
+it('cancels an open session after confirmation and offers a new one', async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [draft] });
+  vi.mocked(api.post).mockResolvedValue({
+    data: { ...draft, status: 'CANCELLED' },
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  render(<InterviewPlan id="c1" />);
+  fireEvent.click(await screen.findByText('Hủy buổi phỏng vấn này'));
+  expect(api.post).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByText('Hủy buổi phỏng vấn này'));
+  expect(await screen.findByText('Tạo buổi phỏng vấn')).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith('/recruitment/interviews/s1/cancel');
+});

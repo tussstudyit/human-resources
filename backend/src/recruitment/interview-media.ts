@@ -68,6 +68,24 @@ async function convert(args: string[]) {
   });
 }
 export async function prepareClip(buffer: Buffer, raw: string) {
+  const { id, metrics, duration } = await convertClip(buffer, raw, {
+    min: 30,
+    max: 60,
+    slack: 0.5,
+    message: 'Video cần đủ âm thanh và hình ảnh trong 30–60 giây.',
+  });
+  return {
+    id,
+    summaryNote: JSON.stringify({ ...metrics, duration: Math.round(duration) }),
+  };
+}
+/** Seconds. Anything past max + 2 is cut, so slack only covers recorder drift. */
+type ClipLimits = { min: number; max: number; slack: number; message: string };
+export async function convertClip(
+  buffer: Buffer,
+  raw: string,
+  limits: ClipLimits,
+) {
   const metrics = parseMetrics(raw);
   if (!buffer || buffer.length < 16) throw new BadRequestException();
   const webm = buffer.readUInt32BE(0) === 0x1a45dfa3;
@@ -92,7 +110,7 @@ export async function prepareClip(buffer: Buffer, raw: string) {
       '-map',
       '0:a:0',
       '-t',
-      '62',
+      String(limits.max + 2),
       '-vf',
       'scale=640:480:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24',
       '-pix_fmt',
@@ -132,23 +150,15 @@ export async function prepareClip(buffer: Buffer, raw: string) {
     );
     if (
       !Number.isFinite(duration) ||
-      duration < 29.75 ||
-      duration > 60.5 ||
+      duration < limits.min - 0.25 ||
+      duration > limits.max + limits.slack ||
       !streams.some(
         (s) => s.codec_type === 'audio' && Number(s.duration) >= duration - 1,
       )
     )
-      throw new BadRequestException(
-        'Video cần đủ âm thanh và hình ảnh trong 30–60 giây.',
-      );
+      throw new BadRequestException(limits.message);
     await convert(['-i', video, '-frames:v', '1', join(dir, 'portrait.jpg')]);
-    return {
-      id,
-      summaryNote: JSON.stringify({
-        ...metrics,
-        duration: Math.round(duration),
-      }),
-    };
+    return { id, metrics, duration };
   } catch (e) {
     await removeClip(id);
     if (e instanceof BadRequestException) throw e;

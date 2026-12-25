@@ -156,7 +156,7 @@ export default function InterviewReview({ id }: { id: string }) {
     </section>
   );
 }
-function Media({ path }: { path: string }) {
+export function Media({ path }: { path: string }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
