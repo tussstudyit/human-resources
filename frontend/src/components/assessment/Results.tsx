@@ -291,7 +291,7 @@ function Detail({
   );
   const sending =
     !!r.mail && ['PENDING', 'PROCESSING', 'UNKNOWN'].includes(r.mail.status);
-  const failed = r.group === 'FAILED' && !r.closed && !sending;
+  const failed = (r.group === 'FAILED' || (r.todo === 'REVIEW' && !r.passed)) && !r.closed && !sending;
   return (
     <section
       aria-label={'Kết quả của ' + r.name}
@@ -378,7 +378,7 @@ function Detail({
         Mở hồ sơ, dòng thời gian và ảnh
       </button>
       <div className="space-y-2">
-        {r.todo === 'REVIEW' && (
+        {r.todo === 'REVIEW' && r.passed && (
           <Action
             title="Chấp nhận kết quả"
             optional
@@ -409,7 +409,7 @@ function Detail({
             />
           </>
         )}
-        {(r.todo === 'REVIEW' || r.todo === 'INTERVIEW') && (
+        {((r.todo === 'REVIEW' && r.passed) || r.todo === 'INTERVIEW') && (
           <Action
             title="Xác nhận không đạt"
             note="Chưa gửi thư. Bạn gửi thư kết quả ở mục Chưa đạt."

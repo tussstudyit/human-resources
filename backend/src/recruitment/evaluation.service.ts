@@ -696,17 +696,34 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
     candidateId: string,
     action: 'INTERVIEW' | 'TALENT_POOL',
     options: Record<string, unknown> = {},
+    reviewed?: { id: string; decision: string | null },
   ) {
     const payload = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
       const candidate = await tx.candidate.findUnique({
         where: { id: candidateId },
-        include: { job: true },
+        include: {
+          job: true,
+          testAttempts: {
+            orderBy: { number: 'desc' },
+            take: 1,
+            select: { id: true, decision: true, status: true },
+          },
+        },
       });
       if (!candidate?.latestEvaluationId)
         throw new ConflictException(
           'Evaluate and approve this candidate first',
         );
+      // Recheck under the candidate lock. Legacy HR routes have no reviewed attempt.
+      const latest = candidate.testAttempts?.[0];
+      if (candidate.awaitingTest || ((latest || reviewed) && (
+        !latest || latest.status !== 'SUBMITTED' ||
+        latest.id !== reviewed?.id || latest.decision !== reviewed.decision ||
+        (action === 'INTERVIEW') === (latest.decision === 'NOT_PASSED')
+      ))) {
+        throw new ConflictException('Hãy xem kết quả mới nhất trong mục Bài thi trước khi gửi thư.');
+      }
       const run = await tx.evaluationRun.findUniqueOrThrow({
         where: { id: candidate.latestEvaluationId },
       });

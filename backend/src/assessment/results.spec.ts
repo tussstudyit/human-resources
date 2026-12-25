@@ -31,8 +31,8 @@ describe('sorting results', () => {
     [
       'too few points and warnings',
       { passed: false, level: 'CLOSE_REVIEW' },
-      'FAILED',
-      'CONFIRM',
+      'REVIEW',
+      'REVIEW',
     ],
     [
       'a confirmed fail',

@@ -216,7 +216,7 @@ export class ResultsService {
             this.evaluations.followup(candidateId, 'TALENT_POOL', {
               stage: 'TECHNICAL_TEST',
               decision: 'REJECT',
-            }),
+            }, { id: attemptId, decision: dto.decision }),
           )
         : null;
     return { decided: true, mail };
@@ -268,7 +268,7 @@ export class ResultsService {
     await this.evaluations.approveForTest(candidateId, actor);
     const mail = await this.evaluations.followup(candidateId, 'INTERVIEW', {
       ...dto,
-    });
+    }, { id: attemptId, decision: row.decision });
     return { mail };
   }
 
