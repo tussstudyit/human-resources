@@ -8,6 +8,7 @@ export type QuestionInput = {
   correct: number;
   skill: string;
   difficulty: Difficulty;
+  explanation?: string | null;
 };
 
 const tidy = (value: unknown) =>
@@ -60,6 +61,9 @@ export function checkQuestion(
     return { error: 'Cần kỹ năng, tối đa 60 ký tự.' };
   if (!DIFFICULTIES.includes(raw.difficulty as Difficulty))
     return { error: 'Độ khó phải là Dễ, Trung bình hoặc Khó.' };
+  const explanation = tidy(raw.explanation);
+  if (explanation.length > 1000)
+    return { error: 'Giải thích tối đa 1000 ký tự.' };
   return {
     question: {
       text,
@@ -67,6 +71,7 @@ export function checkQuestion(
       correct: raw.correct as number,
       skill,
       difficulty: raw.difficulty as Difficulty,
+      ...(explanation && { explanation }),
     },
   };
 }

@@ -12,7 +12,7 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { AttemptService } from '../assessment/attempt.service.js';
+import { candidateStage } from './candidate-stage.js';
 import { EvaluationService } from './evaluation.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
@@ -22,6 +22,8 @@ import { AiEvaluationDto } from './dto/ai-evaluation.dto.js';
 
 import { removePhotos } from '../assessment/photo-files.js';
 
+export { candidateStage };
+
 @Injectable()
 export class RecruitmentService {
   private readonly logger = new Logger(RecruitmentService.name);
@@ -29,7 +31,6 @@ export class RecruitmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly evaluations: EvaluationService,
-    private readonly attempts?: AttemptService,
   ) {}
 
   // 1. PUBLIC: Get all OPEN jobs
@@ -153,6 +154,7 @@ export class RecruitmentService {
     // 3. Verify job exists
     const job = await this.prisma.jobPost.findUnique({
       where: { id: dto.jobId },
+      include: { test: { select: { enabled: true } } },
     });
     if (!job) {
       throw new NotFoundException('Job post not found');
@@ -200,6 +202,8 @@ export class RecruitmentService {
           },
           jobId: job.id,
           aiStatus: 'PENDING',
+          // The invitation follows the CV scoring; see inviteScored.
+          awaitingTest: !!job.test?.enabled,
         },
       });
     } catch (dbError: any) {
@@ -217,14 +221,6 @@ export class RecruitmentService {
         throw new ConflictException('You have already applied for this job');
       }
       throw new InternalServerErrorException('Failed to submit application');
-    }
-
-    // The application counts even if the test could not be scheduled; HR can
-    // still invite the candidate from the profile.
-    try {
-      await this.attempts?.schedule(candidate.id, job.id, candidate.createdAt);
-    } catch {
-      this.logger.error(`Could not schedule a test for ${candidate.id}`);
     }
 
     // 8. Trigger non-blocking async webhook to n8n
@@ -699,23 +695,4 @@ export class RecruitmentService {
       };
     });
   }
-}
-
-export function candidateStage(c: {
-  aiStatus: string;
-  parsedSkillsJson: unknown;
-}) {
-  const data = c.parsedSkillsJson as any;
-  if (data?.rejection?.status === 'REJECTED') return 'REJECTED';
-  const meeting = data?.interviewSchedule;
-  if (
-    meeting?.status !== 'CANCELLED' &&
-    (meeting?.googleMeetUrl || meeting?.status === 'SCHEDULED')
-  )
-    return 'INTERVIEW';
-  if (data?.talentPool?.tier) return 'TALENT_POOL';
-  if (c.aiStatus === 'PENDING') return 'PENDING';
-  if (c.aiStatus === 'FAILED') return 'FAILED';
-  if (data?.evaluation?.status === 'NEEDS_REVIEW') return 'NEEDS_REVIEW';
-  return 'EVALUATED';
 }

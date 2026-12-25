@@ -70,15 +70,54 @@ export function proposeBlueprint(
   });
 }
 
-/** What the library lacks, in words HR can act on. Empty when it is enough. */
-export function shortages(rows: BlueprintRow[], stock: Map<string, Stock>) {
-  const label = { EASY: 'dễ', MEDIUM: 'trung bình', HARD: 'khó' };
-  return rows.flatMap((row) =>
-    DIFFICULTIES.flatMap((d) => {
-      const have = stock.get(skillKey(row.skill))?.[d] ?? 0;
-      return have < row[d]
-        ? [`${row.skill} thiếu ${row[d] - have} câu ${label[d]}`]
+export type Gap = { skill: string; difficulty: Difficulty; count: number };
+/** What the library lacks, per skill and difficulty. Empty when it is enough. */
+export const gapsOf = (rows: BlueprintRow[], stock: Map<string, Stock>) =>
+  rows.flatMap((row) =>
+    DIFFICULTIES.flatMap((difficulty): Gap[] => {
+      const have = stock.get(skillKey(row.skill))?.[difficulty] ?? 0;
+      return have < row[difficulty]
+        ? [{ skill: row.skill, difficulty, count: row[difficulty] - have }]
         : [];
     }),
   );
+/** The same in words that HR can act on. */
+export function shortages(rows: BlueprintRow[], stock: Map<string, Stock>) {
+  const label = { EASY: 'dễ', MEDIUM: 'trung bình', HARD: 'khó' };
+  return gapsOf(rows, stock).map(
+    (g) => `${g.skill} thiếu ${g.count} câu ${label[g.difficulty]}`,
+  );
+}
+
+/** Short wins over everything: an enabled test without questions is no test. */
+export function examState(
+  test: {
+    enabled: boolean;
+    questionCount: number;
+    skills: unknown;
+    blueprint: unknown;
+  } | null,
+  stock: Map<string, Stock>,
+) {
+  if (!test) return { state: 'NONE' as const, missing: 0, gaps: [] };
+  const gaps = test.blueprint
+    ? gapsOf(test.blueprint as BlueprintRow[], stock)
+    : [];
+  const have = totalOf(
+    [...new Set((test.skills as string[]).map(skillKey))].flatMap(
+      (s) => stock.get(s) ?? [],
+    ),
+  );
+  const missing = test.blueprint
+    ? gaps.reduce((sum, g) => sum + g.count, 0)
+    : Math.max(0, test.questionCount - have);
+  return {
+    state: missing
+      ? ('SHORT' as const)
+      : test.enabled
+        ? ('ACTIVE' as const)
+        : ('READY' as const),
+    missing,
+    gaps,
+  };
 }

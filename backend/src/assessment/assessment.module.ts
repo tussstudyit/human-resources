@@ -9,6 +9,6 @@ import { TestController } from './test.controller.js';
 @Module({
   controllers: [AssessmentController, TestController, NoticeController],
   providers: [AttemptService, NoticeService, QuestionBankService],
-  exports: [AttemptService],
+  exports: [QuestionBankService],
 })
 export class AssessmentModule {}

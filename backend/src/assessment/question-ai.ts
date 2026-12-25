@@ -168,11 +168,11 @@ function readable({ text, options }: QuestionInput) {
   );
 }
 
-/** Answers a question without seeing the key. Null when the reply is unusable. */
+/** Answers a question without seeing the key. No answer when the reply is unusable. */
 export async function solveQuestion(
   question: Pick<QuestionInput, 'text' | 'options'>,
   call: AiCall,
-): Promise<number | null> {
+): Promise<{ answer: number | null; reason: string }> {
   const letters = [...'ABCDEF'].slice(0, question.options.length);
   const data = await askJson(
     solveSystem,
@@ -194,5 +194,10 @@ export async function solveQuestion(
     call,
   );
   const answer = letters.indexOf(data?.answer);
-  return answer < 0 ? null : answer;
+  return {
+    answer: answer < 0 ? null : answer,
+    reason: String(data?.reason ?? '')
+      .trim()
+      .slice(0, 1000),
+  };
 }

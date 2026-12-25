@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { automaticRequiredSkills } from '../recruitment/automatic-rubric.js';
 import { requirementGroups } from '../recruitment/scoring.js';
 import {
+  examState,
   proposeBlueprint,
   shortages,
   totalOf,
@@ -42,7 +43,7 @@ import {
   type Difficulty,
 } from './question.js';
 import { readQuestionFile } from './question-file.js';
-import { skillKey, uniqueSkills } from './skills.js';
+import { canonicalSkill, skillKey, uniqueSkills } from './skills.js';
 
 const PAGE = 50;
 /** HR waits on the page for this, so it cannot take as long as drafting. */
@@ -100,13 +101,15 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
     return {
       items: items.map((q) => ({
         ...q,
+        skill: canonicalSkill(q.skill),
         used: usage.get(q.id)?.used ?? 0,
         correctRate: usage.get(q.id)?.rate ?? null,
+        flag: questionFlag(usage.get(q.id)),
       })),
       total,
       pages: Math.max(1, Math.ceil(total / PAGE)),
       counts: groups.map((g) => ({
-        skill: g.skill,
+        skill: canonicalSkill(g.skill),
         status: g.status,
         difficulty: g.difficulty,
         count: g._count,
@@ -176,6 +179,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         data: {
           ...question,
+          explanation: question.explanation ?? null,
           textKey: keyOf(question.text),
           status: 'DRAFT',
           approvedBy: null,
@@ -381,7 +385,10 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
           state.duplicates++;
           continue;
         }
-        const aiAnswer = await solveQuestion(question, call);
+        const { answer: aiAnswer, reason } = await solveQuestion(
+          question,
+          call,
+        );
         signal.throwIfAborted();
         // No usable second answer counts as doubt too.
         const aiAgrees = aiAnswer === question.correct;
@@ -393,6 +400,8 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
               source: 'AI',
               aiAnswer,
               aiAgrees,
+              // Shown next to the answer it argues for, which may be another one.
+              explanation: reason || null,
               createdBy: actorId,
             },
           });
@@ -440,6 +449,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
           outdated: !!test.sourceHash && test.sourceHash !== hash,
         },
         approved: test ? countFor(stock, test.skills as string[]) : 0,
+        ...examState(test, stock),
       };
     });
   }
@@ -513,6 +523,7 @@ export class QuestionBankService implements OnModuleInit, OnModuleDestroy {
       durationMinutes: dto.durationMinutes,
       openAfterDays: dto.openAfterDays,
       closeAfterDays: dto.closeAfterDays,
+      passPercent: dto.passPercent,
       skills,
       // Saving is not reading the post again: an old analysis stays old.
       ...(blueprint && {
@@ -585,6 +596,17 @@ const countFor = (stock: Map<string, Stock>, skills: string[]) =>
   totalOf(
     [...new Set(skills.map(skillKey))].flatMap((s) => stock.get(s) ?? []),
   );
+
+/** Fewer uses than this say nothing about a question. */
+export const FLAG_AFTER = 10;
+export const questionFlag = (usage?: { used: number; rate: number }) =>
+  !usage || usage.used < FLAG_AFTER
+    ? null
+    : usage.rate > 90
+      ? 'TOO_EASY'
+      : usage.rate < 20
+        ? 'CHECK_KEY'
+        : null;
 
 const words = (text: string) => new Set(keyOf(text).split(' '));
 /** Small models often return an earlier question with a word or two changed. */
