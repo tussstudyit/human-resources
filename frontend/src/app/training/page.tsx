@@ -6,6 +6,10 @@ import { Header } from '@/components/topdev/Header';
 import Footer from '@/components/topdev/Footer';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SemiAutoApprovalPanel } from '@/components/ai/SemiAutoApprovalPanel';
+import {
+  CertCameraScanner,
+  ScannedCertificationRecord,
+} from '@/components/training/CertCameraScanner';
 import { useAuthStore } from '@/store/useAuthStore';
 import { aiApi } from '@/lib/api/ai';
 import {
@@ -194,6 +198,7 @@ export default function TrainingPage() {
   const [certifications, setCertifications] = useState(initialCertifications);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [showCertCamera, setShowCertCamera] = useState(false);
 
   const [name, setName] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -288,6 +293,27 @@ export default function TrainingPage() {
     setExpirationDate('');
     setShowForm(false);
   }
+
+  const handleCertScanned = (scanned: ScannedCertificationRecord) => {
+    setCertifications((prev) => {
+      const numericId = Date.now();
+      const existsIdx = prev.findIndex((c) => c.name === scanned.name);
+      const nextItem: Certification = {
+        id: existsIdx >= 0 ? prev[existsIdx].id : numericId,
+        name: scanned.name,
+        issuer: scanned.issuer || 'Chưa rõ đơn vị cấp',
+        issueDate: scanned.issueDate ? String(scanned.issueDate).slice(0, 10) : '',
+        expirationDate: scanned.expirationDate
+          ? String(scanned.expirationDate).slice(0, 10)
+          : '',
+      };
+      if (existsIdx >= 0) {
+        return prev.map((c, idx) => (idx === existsIdx ? nextItem : c));
+      }
+      return [nextItem, ...prev];
+    });
+    setApprovalRefresh((n) => n + 1);
+  };
 
   function deleteCertification(id: number) {
     if (!window.confirm('Bạn có chắc muốn xóa chứng chỉ này?')) return;
@@ -393,6 +419,14 @@ export default function TrainingPage() {
                 </span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => setShowCertCamera((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-emerald-950 bg-emerald-300 hover:bg-emerald-200 transition-all shadow-md cursor-pointer"
+              >
+                <span>{showCertCamera ? 'Ẩn Camera Chứng chỉ' : '📷 Quét Chứng chỉ bằng Camera'}</span>
+              </button>
+
               {isEmployee && (
                 <button
                   type="button"
@@ -404,6 +438,11 @@ export default function TrainingPage() {
               )}
             </div>
           </div>
+
+          {/* Camera #4: Certificate Vision Scanner (Local Vision qwen2.5vl:3b / OCR) */}
+          {showCertCamera && (
+            <CertCameraScanner onCertificationScanned={handleCertScanned} />
+          )}
 
           {/* HR ONLY: Semi-Automatic Approval Gate */}
           {isHR && (
@@ -742,7 +781,15 @@ export default function TrainingPage() {
                                 {certStatus.label}
                               </span>
                             </td>
-                            {isEmployee && (
+                            <button
+                type="button"
+                onClick={() => setShowCertCamera((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-emerald-950 bg-emerald-300 hover:bg-emerald-200 transition-all shadow-md cursor-pointer"
+              >
+                <span>{showCertCamera ? 'Ẩn Camera Chứng chỉ' : '📷 Quét Chứng chỉ bằng Camera'}</span>
+              </button>
+
+              {isEmployee && (
                               <td className="p-3">
                                 <button
                                   type="button"
