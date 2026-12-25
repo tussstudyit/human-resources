@@ -1820,7 +1820,7 @@ CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
           headers: process.env.N8N_API_KEY
             ? { 'x-api-key': process.env.N8N_API_KEY }
             : undefined,
-          timeout: 20000,
+          timeout: Number(process.env.N8N_APPROVAL_TIMEOUT_MS || 90000),
         },
       );
       n8nResponse = res.data;
