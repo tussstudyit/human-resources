@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { CalendarDays, RefreshCw, Video, CheckCircle2 } from "lucide-react";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { API_URL } from "@/lib/api";
+import InterviewCameraStudio from "@/components/recruitment/InterviewCameraStudio";
 import Link from "next/link";
 
 const stages = {
@@ -244,9 +245,12 @@ function TrackingDetails({
             Cập nhật trạng thái
           </button>
         </section>
+        {data && !error && !["POOL","REJECTED"].includes(data.status) && (
+          <InterviewCameraStudio id={id} token={token} />
+        )}
         <p className="text-sm text-slate-600">
           Chỉ bạn nên giữ liên kết này. Người có liên kết có thể xem hồ sơ và
-          phản hồi lịch phỏng vấn.
+          phản hồi lịch phỏng vấn hoặc gửi video.
         </p>
       </div>
     </main>

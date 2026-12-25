@@ -28,6 +28,7 @@ import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import * as fs from 'fs';
+import { basename, dirname } from 'node:path';
 import { JobStatus, Role } from '@prisma/client';
 import { EvaluationService } from './evaluation.service.js';
 import {
@@ -47,6 +48,8 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { ApiKeyGuard } from './guards/api-key.guard.js';
 import { HrOrApiKeyGuard } from './guards/hr-or-api-key.guard.js';
+
+import { TrackingGuard } from './interview-media.js';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -108,6 +111,54 @@ export class RecruitmentController {
       ),
       map((data) => ({ data })),
     );
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Post('candidates/:id/vision-check')
+  @UseGuards(TrackingGuard)
+  @Throttle({ default: { limit: 4, ttl: 60000 } })
+  @UseInterceptors(
+    FileInterceptor('video', {
+      storage: memoryStorage(),
+      limits: {
+        fileSize: 16 * 1024 * 1024,
+        files: 1,
+        fields: 1,
+        fieldSize: 2048,
+      },
+    }),
+  )
+  submitIntro(
+    @Param('id') id: string,
+    @UploadedFile() video: Express.Multer.File,
+    @Body('metrics') metrics: string,
+  ) {
+    if (!video || video.size < 16)
+      throw new BadRequestException('Thiếu video.');
+    return this.recruitmentService.submitIntro(id, video.buffer, metrics);
+  }
+
+  @Get('candidates/:id/vision-checks')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  @Header('Cache-Control', 'private, no-store')
+  checks(@Param('id') id: string) {
+    return this.recruitmentService.checks(id);
+  }
+
+  @Get('candidates/:id/vision-checks/:check/:kind')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR, Role.MANAGER)
+  async media(
+    @Param('id') id: string,
+    @Param('check') check: string,
+    @Param('kind') kind: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.recruitmentService.interviewFile(id, check, kind);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(basename(file), { root: dirname(file), cacheControl: false });
   }
 
   @Header('Cache-Control', 'no-store')

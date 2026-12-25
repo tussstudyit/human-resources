@@ -157,6 +157,7 @@ export interface Candidate {
   summary?: string | null;
   aiStatus: AiStatus;
   jobId: string;
+  _count?: { visionChecks: number };
   createdAt: string;
   updatedAt: string;
 }

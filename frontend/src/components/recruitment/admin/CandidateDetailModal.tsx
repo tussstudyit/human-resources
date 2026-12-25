@@ -1,5 +1,6 @@
 'use client';
 
+import InterviewReview from './InterviewReview';
 import EvaluationPanel from './EvaluationPanel';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -502,6 +503,7 @@ export default function CandidateDetailModal({
               {application.salaryExpectation&&<p><strong>Mức lương mong muốn</strong> · {application.salaryExpectation}</p>}
               {application.coverNote&&<><strong>Thư giới thiệu</strong><p className="whitespace-pre-wrap">{application.coverNote}</p></>}
             </section>}
+            {canDelete && <InterviewReview key={candidate.id} id={candidate.id} />}
             <EvaluationPanel candidate={candidate} refreshKey={deliveryRevision} onApproved={(id) => {
               if (onCandidateUpdated) onCandidateUpdated({ ...candidate, parsedSkillsJson: {
                 ...(parsed && !Array.isArray(parsed) ? parsed : {}), evaluation: {
