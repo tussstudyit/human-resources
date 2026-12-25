@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { ReadableStream } from "node:stream/web";
 import { readProgress } from "../ScoringTimeline";
-import { InterviewCalendar, dayVN } from "../RecruitmentWorkspace";
+import { InterviewCalendar, RecruitmentWorkspace, dayVN } from "../RecruitmentWorkspace";
 import { extractContact } from "@/components/topdev/CvPreview";
 import type { Candidate } from "@/types/recruitment";
 

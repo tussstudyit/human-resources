@@ -117,3 +117,24 @@ it('blocks a conflicting reservation and requires a valid future date', async ()
     ),
   ).rejects.toThrow('Khung giờ');
 });
+
+it('requires the latest reviewed test before dispatch, including legacy requests', async () => {
+  const { c, svc } = setup('FAILED');
+  c.testAttempts = [{ id: 'new', status: 'SUBMITTED', decision: null }];
+  await expect(svc.followup('C', 'INTERVIEW', slot)).rejects.toThrow('Bài thi');
+  await expect(
+    svc.followup('C', 'TALENT_POOL', { decision: 'REJECT' }),
+  ).rejects.toThrow('Bài thi');
+  await expect(
+    svc.followup('C', 'INTERVIEW', slot, { id: 'old', decision: null }),
+  ).rejects.toThrow('Bài thi');
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
+it('sends the talent pool mail from the file once HR confirmed a fail', async () => {
+  const { c, svc } = setup('FAILED');
+  c.testAttempts = [{ id: 'new', status: 'SUBMITTED', decision: 'NOT_PASSED' }];
+  await expect(svc.followup('C', 'INTERVIEW', slot)).rejects.toThrow('Bài thi');
+  await svc.followup('C', 'TALENT_POOL', { decision: 'REJECT' });
+  expect(axios.post).toHaveBeenCalledTimes(1);
+});

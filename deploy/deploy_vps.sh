@@ -111,13 +111,15 @@ N8N_IT_PROVISIONING_WEBHOOK_URL="http://localhost:5678/webhook/it-provisioning"
 N8N_CV_WEBHOOK="http://localhost:5678/webhook/process-cv"
 N8N_SCHEDULE_WEBHOOK="http://localhost:5678/webhook/schedule-interview"
 N8N_REJECTION_WEBHOOK="http://localhost:5678/webhook/rejection-notification"
+N8N_TEST_INVITATION_WEBHOOK="http://localhost:5678/webhook/test-invitation"
+FRONTEND_URL="https://cvresources.tech"
 BACKEND_INTERNAL_URL="https://api.cvresources.tech"
 N8N_API_KEY="750845dc3e9ed5275635283ee9a5d186e94aba1dec18590dd3dd92ff14c39b71"
 EOF
 
 npm install --legacy-peer-deps
-npx prisma db push --accept-data-loss
 npm run build
+bash "$PROJECT_ROOT/deploy/migrate_db.sh"
 pm2 delete hr-backend 2>/dev/null || true
 pm2 start dist/main.js --name "hr-backend"
 

@@ -15,6 +15,7 @@ import {
   FileSearch,
   ChartNoAxesCombined,
   Columns3,
+  ListChecks,
 } from "lucide-react";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { stage } from "./stage";
@@ -26,6 +27,7 @@ export const views = [
   ["score", "Chấm CV", FileSearch],
   ["calendar", "Lịch phỏng vấn", CalendarDays],
   ["mail", "Hộp thư HR", Mail],
+  ["tests", "Bài thi", ListChecks],
   ["report", "Thống kê", ChartNoAxesCombined],
 ] as const;
 export type View = (typeof views)[number][0];

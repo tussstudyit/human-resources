@@ -68,3 +68,16 @@ it('only requests Meet after explicit HR input and asks before sending pool mail
  fireEvent.click(screen.getByRole('button',{name:'Kiểm tra lịch và gửi thư mời'}));
  await waitFor(()=>expect(scheduleCandidateInterview).toHaveBeenCalledWith('test','ONLINE',{start:'2099-01-03T02:30:00.000Z',interviewer:'hr@example.org'}));
 });
+it('saves the CV from memory under the name of the candidate, also when the preview failed',async()=>{
+ const pdf=new Blob(['%PDF-1.4 test'],{type:'application/pdf'});
+ vi.mocked(fetchCandidateCvBlob).mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue(pdf);
+ const create=vi.fn(()=>'blob:cv');vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:create,revokeObjectURL:vi.fn()}));
+ const saved:string[]=[];const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){saved.push(this.href+' '+this.download);});
+ render(<CandidateDetailModal candidate={candidate} onClose={vi.fn()}/>);
+ expect(await screen.findByText(/Chưa mở được bản xem trước/)).toBeVisible();
+ expect(screen.queryByTitle('Candidate CV Preview')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Tải CV'}));
+ await waitFor(()=>expect(saved).toEqual(['blob:cv CV_TEST_Candidate.pdf']));
+ expect(create).toHaveBeenCalledWith(pdf);
+ click.mockRestore();
+});

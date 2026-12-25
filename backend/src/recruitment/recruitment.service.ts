@@ -1,3 +1,4 @@
+import { openCv } from './cv-file.js';
 import { signAction } from './action-links.js';
 import {
   BadRequestException,
@@ -12,12 +13,17 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
+import { candidateStage } from './candidate-stage.js';
 import { EvaluationService } from './evaluation.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
 import { UpdateJobDto } from './dto/update-job.dto.js';
 import { ApplyJobDto } from './dto/apply-job.dto.js';
 import { AiEvaluationDto } from './dto/ai-evaluation.dto.js';
+
+import { removePhotos } from '../assessment/photo-files.js';
+
+export { candidateStage };
 
 @Injectable()
 export class RecruitmentService {
@@ -149,6 +155,7 @@ export class RecruitmentService {
     // 3. Verify job exists
     const job = await this.prisma.jobPost.findUnique({
       where: { id: dto.jobId },
+      include: { test: { select: { enabled: true } } },
     });
     if (!job) {
       throw new NotFoundException('Job post not found');
@@ -196,6 +203,8 @@ export class RecruitmentService {
           },
           jobId: job.id,
           aiStatus: 'PENDING',
+          // The invitation follows the CV scoring; see inviteScored.
+          awaitingTest: !!job.test?.enabled,
         },
       });
     } catch (dbError: any) {
@@ -356,23 +365,13 @@ export class RecruitmentService {
   }
 
   // 12. Retrieve candidate CV file path for streaming
-  async getCandidateCvPath(id: string) {
-    const candidate = await this.prisma.candidate.findUnique({ where: { id } });
-    if (!candidate) {
-      throw new NotFoundException('Candidate not found');
-    }
-
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'cv');
-    const filePath = path.join(uploadsDir, path.basename(candidate.cvUrl));
-
-    if (!fs.existsSync(filePath)) {
-      throw new NotFoundException('CV file not found on disk');
-    }
-
-    return {
-      filePath,
-      filename: path.basename(candidate.cvUrl),
-    };
+  async openCandidateCv(id: string) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id },
+      select: { cvUrl: true },
+    });
+    if (!candidate) throw new NotFoundException('Candidate not found');
+    return openCv(candidate.cvUrl);
   }
 
   async deleteCandidate(id: string) {
@@ -412,10 +411,48 @@ export class RecruitmentService {
       const shared = await tx.candidate.count({
         where: { cvUrl: candidate.cvUrl, id: { not: id } },
       });
+      // Recording was removed, but old profiles may still have an intro video.
+      const clips = await tx.candidateVisionCheck.findMany({
+        where: { candidateId: id },
+        select: { id: true },
+      });
+      const attempts = await tx.testAttempt.findMany({
+        where: { candidateId: id },
+        select: { id: true },
+      });
       await tx.candidate.delete({ where: { id } });
-      return { cvUrl: candidate.cvUrl, shared: shared > 0 };
+      return {
+        cvUrl: candidate.cvUrl,
+        shared: shared > 0,
+        attempts: attempts.map((a) => a.id),
+        clips: clips.map((c) => c.id),
+      };
     });
     let fileCleanupPending = false;
+    for (const attempt of removed.attempts) {
+      try {
+        await removePhotos(attempt);
+      } catch {
+        fileCleanupPending = true;
+        this.logger.error('Test photo cleanup pending: ' + attempt);
+      }
+    }
+    for (const clip of removed.clips) {
+      try {
+        await fs.promises.rm(
+          path.join(
+            process.cwd(),
+            'uploads',
+            'interviews',
+            path.basename(clip),
+          ),
+          { recursive: true, force: true },
+        );
+      } catch {
+        fileCleanupPending = true;
+        this.logger.error('Interview cleanup pending: ' + clip);
+      }
+    }
     if (!removed.shared) {
       try {
         await fs.promises.unlink(
@@ -649,23 +686,4 @@ export class RecruitmentService {
       };
     });
   }
-}
-
-export function candidateStage(c: {
-  aiStatus: string;
-  parsedSkillsJson: unknown;
-}) {
-  const data = c.parsedSkillsJson as any;
-  if (data?.rejection?.status === 'REJECTED') return 'REJECTED';
-  const meeting = data?.interviewSchedule;
-  if (
-    meeting?.status !== 'CANCELLED' &&
-    (meeting?.googleMeetUrl || meeting?.status === 'SCHEDULED')
-  )
-    return 'INTERVIEW';
-  if (data?.talentPool?.tier) return 'TALENT_POOL';
-  if (c.aiStatus === 'PENDING') return 'PENDING';
-  if (c.aiStatus === 'FAILED') return 'FAILED';
-  if (data?.evaluation?.status === 'NEEDS_REVIEW') return 'NEEDS_REVIEW';
-  return 'EVALUATED';
 }

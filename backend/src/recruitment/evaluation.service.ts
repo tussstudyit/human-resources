@@ -3,14 +3,14 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
   OnModuleInit,
   OnModuleDestroy,
   Logger,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { openCv } from './cv-file.js';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -33,6 +33,7 @@ import { automaticRequiredSkills, RUBRIC_VERSION } from './automatic-rubric.js';
 import {
   ensureNoPendingDelivery,
   ensureOpenForAction,
+  ensureTestAllows,
   reserveSlot,
   scheduleOptions,
 } from './delivery-policy.js';
@@ -215,9 +216,8 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
       const snapshot = jobSnapshot(candidate.job),
         sourceHash = hash(JSON.stringify(snapshot));
       const rubric = await this.selectRubric(tx, candidate.job);
-      const bytes = await readFile(
-        join(process.cwd(), 'uploads', 'cv', basename(candidate.cvUrl)),
-      );
+      const cv = await openCv(candidate.cvUrl);
+      const bytes = await cv.readFile().finally(() => cv.close());
       const run = await tx.evaluationRun.create({
         data: {
           candidateId,
@@ -617,21 +617,110 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * HR's decision on a test result also approves the evaluation the mails hang
+   * on, so it takes one click. A CV that could not be scored does not stand in
+   * the way: the test is then the basis, and the record says so.
+   */
+  async approveForTest(candidateId: string, actor: { id: string; role: Role }) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id: candidateId },
+      include: { job: true },
+    });
+    const run =
+      candidate?.latestEvaluationId &&
+      (await this.prisma.evaluationRun.findUnique({
+        where: { id: candidate.latestEvaluationId },
+      }));
+    if (!candidate || !run)
+      throw new ConflictException(
+        'Hồ sơ chưa có lượt chấm CV nào. Hãy chấm CV trong hồ sơ trước.',
+      );
+    if (['PENDING', 'PROCESSING'].includes(run.status))
+      throw new ConflictException(
+        'CV đang được chấm. Hãy thử lại sau ít phút.',
+      );
+    if (
+      hash(JSON.stringify(jobSnapshot(candidate.job))) !==
+      object(run.snapshot).sourceHash
+    )
+      throw new ConflictException(
+        'Tin tuyển dụng đã sửa sau khi chấm CV. Hãy chấm lại CV trong hồ sơ rồi thử lại.',
+      );
+    if (object(run.report).approvalStatus === 'APPROVED') return;
+    if (actor.role !== Role.HR)
+      throw new ForbiddenException(
+        'Cần tài khoản HR duyệt kết quả CV của ứng viên này trước.',
+      );
+    if (typeof object(run.report).matchScore === 'number') {
+      await this.approve(run.id, actor.id);
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+      const { latestEvaluationId, parsedSkillsJson } =
+        await tx.candidate.findUniqueOrThrow({ where: { id: candidateId } });
+      if (latestEvaluationId !== run.id)
+        throw new ConflictException('CV vừa được chấm lại. Hãy thử lại.');
+      await tx.evaluationRun.update({
+        where: { id: run.id },
+        data: {
+          report: asJson({ ...object(run.report), approvalStatus: 'APPROVED' }),
+        },
+      });
+      const metadata = object(parsedSkillsJson);
+      await tx.candidate.update({
+        where: { id: candidateId },
+        data: {
+          parsedSkillsJson: asJson({
+            ...metadata,
+            evaluation: {
+              ...object(metadata.evaluation),
+              approvalStatus: 'APPROVED',
+            },
+          }),
+        },
+      });
+      await tx.evaluationEvent.create({
+        data: {
+          evaluationId: run.id,
+          type: 'HR_APPROVED',
+          data: { actorId: actor.id, basis: 'TEST' },
+        },
+      });
+    });
+  }
+
   async followup(
     candidateId: string,
     action: 'INTERVIEW' | 'TALENT_POOL',
     options: Record<string, unknown> = {},
+    reviewed?: { id: string; decision: string | null },
   ) {
     const payload = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
       const candidate = await tx.candidate.findUnique({
         where: { id: candidateId },
-        include: { job: true },
+        include: {
+          job: true,
+          testAttempts: {
+            orderBy: { number: 'desc' },
+            take: 1,
+            select: { id: true, decision: true, status: true, closesAt: true },
+          },
+        },
       });
       if (!candidate?.latestEvaluationId)
         throw new ConflictException(
           'Evaluate and approve this candidate first',
         );
+      // Checked again here, under the lock of the candidate.
+      ensureTestAllows(
+        action,
+        candidate.testAttempts?.[0],
+        !!candidate.awaitingTest,
+        reviewed,
+      );
       const run = await tx.evaluationRun.findUniqueOrThrow({
         where: { id: candidate.latestEvaluationId },
       });
@@ -673,6 +762,12 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
         await reserveSlot(tx, schedule.start, schedule.end);
         options = schedule;
       }
+      // Turned down before the invitation went out: it must not follow.
+      if (candidate.awaitingTest)
+        await tx.candidate.update({
+          where: { id: candidateId },
+          data: { awaitingTest: false },
+        });
       const attemptId = randomUUID();
       // n8n limits these workflows to 180s. Allow another two minutes for callbacks.
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();

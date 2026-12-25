@@ -70,6 +70,8 @@ model JobPost {
   status         JobStatus          @default(OPEN)
   candidates     Candidate[]
   rubricVersions JobRubricVersion[]
+  test           JobTest?
+  analysis       JobAnalysis?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
@@ -93,9 +95,12 @@ model Candidate {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  // Applied while the job had a test: invited once the CV was scored, or failed to be.
+  awaitingTest       Boolean         @default(false)
   latestEvaluationId String?
   evaluations        EvaluationRun[]
   visionChecks       CandidateVisionCheck[]
+  testAttempts       TestAttempt[]
 
   @@unique([email, jobId])
   @@index([jobId])
@@ -275,6 +280,7 @@ model EmployeeSkill {
   @@map("employee_skills")
 }
 
+/// Written by the removed intro video. Kept so old rows are not lost.
 model CandidateVisionCheck {
   id           String    @id @default(uuid())
   candidateId  String
@@ -287,6 +293,236 @@ model CandidateVisionCheck {
 
   @@index([candidateId, createdAt])
   @@map("candidate_vision_checks")
+}
+
+// One async video interview. HR approves the questions before a candidate sees them.
+// A row is created when a take starts. videoPath, the folder id of the clip, is set
+// once the candidate submits that take. Later stages fill transcript and scoring.
+// Multiple-choice bank. Only APPROVED questions can be drawn into a test.
+model TestQuestion {
+  id         String    @id @default(uuid())
+  text       String    @db.Text
+  // Normalised text, so the same question cannot be added twice.
+  textKey    String    @unique
+  options    Json
+  correct    Int
+  skill      String
+  // EASY, MEDIUM or HARD.
+  difficulty String    @default("MEDIUM")
+  // DRAFT, APPROVED or RETIRED.
+  status     String    @default("DRAFT")
+  // HR, IMPORT or AI.
+  source     String    @default("HR")
+  // For AI questions: did a second pass, without the key, pick the same option?
+  aiAgrees   Boolean?
+  aiAnswer   Int?
+  // Why the answer is right. For AI questions, from the second pass.
+  explanation String? @db.Text
+  createdBy  String?
+  approvedBy String?
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, skill])
+  @@map("test_questions")
+}
+
+// Progress of one AI drafting run, kept so a restart cannot hide what happened.
+model QuestionGeneration {
+  id         String    @id @default(uuid())
+  // RUNNING, DONE, STOPPED or FAILED.
+  status     String    @default("RUNNING")
+  target     Int
+  created    Int       @default(0)
+  disagreed  Int       @default(0)
+  duplicates Int       @default(0)
+  invalid    Int       @default(0)
+  errorCode  String?
+  // Set when the drafting model is missing and the main one wrote the questions.
+  fallback   String?
+  createdBy  String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@map("question_generations")
+}
+
+model JobAnalysis {
+  id         String   @id @default(uuid())
+  jobId      String   @unique
+  job        JobPost  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sourceHash String
+  // AI, or RULES when the AI could not be used.
+  method     String
+  errorCode  String?
+  model      String?
+  level      String
+  skills     Json
+  dropped    Json
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("job_analyses")
+}
+model JobTest {
+  id              String   @id @default(uuid())
+  jobId           String   @unique
+  job             JobPost  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(false)
+  questionCount   Int      @default(20)
+  durationMinutes Int      @default(30)
+  // Whole days after applying, Vietnam time: opens at 00:00, closes at the day's end.
+  openAfterDays   Int      @default(1)
+  closeAfterDays  Int      @default(3)
+  skills          Json
+  // Questions per skill and difficulty. Null: set up before this existed.
+  blueprint       Json?
+  passPercent     Int      @default(60)
+  // The job text this was based on, to notice later edits.
+  sourceHash      String?
+  updatedBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("job_tests")
+}
+
+// One sitting of a test. Its settings and questions are copies, so later edits by HR
+// never change a test that was already promised or started.
+model TestAttempt {
+  id              String    @id @default(uuid())
+  candidateId     String
+  candidate       Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  number          Int
+  // SCHEDULED, IN_PROGRESS or SUBMITTED.
+  status          String    @default("SCHEDULED")
+  opensAt         DateTime
+  closesAt        DateTime
+  durationMinutes Int
+  questionCount   Int
+  skills          Json
+  blueprint       Json?
+  // Copied from the job, so later settings do not change a result.
+  passPercent     Int       @default(60)
+  // ACCEPTED, NOT_PASSED or INVITE_ANYWAY; who and when is in changes.
+  decision        String?
+  cameraRequired  Boolean   @default(true)
+  startedAt       DateTime?
+  expiresAt       DateTime?
+  submittedAt     DateTime?
+  // CANDIDATE or TIMEOUT.
+  submitReason    String?
+  // Shuffled questions with their keys. Never sent to a candidate as it is.
+  paper           Json?
+  score           Int?
+  // Hash of the only browser session allowed to answer.
+  sessionHash     String?
+  sessions        Int       @default(0)
+  supportNote     String?   @db.Text
+  supportAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  consentAt       DateTime?
+  // Set when the photos were deleted after the retention time.
+  photosRemovedAt DateTime?
+  // Last heartbeat of the monitoring, not of the answers.
+  lastSeenAt      DateTime?
+
+  answers TestAnswer[]
+  changes TestAttemptChange[]
+  events  TestEvent[]
+  photos  TestPhoto[]
+  notices TestNotice[]
+
+  @@unique([candidateId, number])
+  @@index([status, expiresAt])
+  @@map("test_attempts")
+}
+
+model TestAnswer {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  position  Int
+  choice    Int?
+  firstAt   DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([attemptId, position])
+  @@map("test_answers")
+}
+
+// A sign to look at, never proof of cheating.
+model TestEvent {
+  id         String      @id @default(uuid())
+  attemptId  String
+  attempt    TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // Chosen by the browser, so a batch that is sent twice counts once.
+  clientId   String
+  type       String
+  at         DateTime
+  // Null while it is still going on, or for something that has no length.
+  durationMs Int?
+
+  @@unique([attemptId, clientId])
+  @@index([attemptId, at])
+  @@map("test_events")
+}
+
+model TestPhoto {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // START, RANDOM or the type of the event that caused it.
+  reason    String
+  at        DateTime
+  bytes     Int
+
+  @@index([attemptId, at])
+  @@map("test_photos")
+}
+
+// What HR changed for one candidate, and why.
+/// One mail to a candidate about their test, sent by n8n.
+model TestNotice {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  // SCHEDULED, OPENED, CLOSING, or REMINDER when HR asked for one.
+  kind      String
+  // The opening or closing time the mail is about.
+  forAt     DateTime
+  // WAITING, REQUESTED, PROCESSING, SENT, FAILED, UNKNOWN or CANCELLED.
+  status    String      @default("WAITING")
+  detail    String      @default("")
+  // Only the request that holds it may claim and report.
+  token     String?
+  tries     Int         @default(0)
+  nextAt    DateTime    @default(now())
+  sentAt    DateTime?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([attemptId, kind, forAt])
+  @@index([status, updatedAt])
+  @@map("test_notices")
+}
+
+model TestAttemptChange {
+  id        String      @id @default(uuid())
+  attemptId String
+  attempt   TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  action    String
+  reason    String      @db.Text
+  detail    Json?
+  actorId   String
+  createdAt DateTime    @default(now())
+
+  @@index([attemptId, createdAt])
+  @@map("test_attempt_changes")
 }
 
 model KnowledgeDocument {
