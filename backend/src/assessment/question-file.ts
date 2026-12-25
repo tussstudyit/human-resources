@@ -57,8 +57,8 @@ export async function readQuestionFile(buffer: Buffer): Promise<FileRow[]> {
     const at = (column: number) => (column < 0 ? '' : (cell[column] ?? ''));
     const row = index + 1;
     const text = String(at(columns.text)).trim().slice(0, 200);
-    const options = columns.options.map((c) => String(at(c)).trim());
-    while (options.length && !options.at(-1)) options.pop();
+    const options = columns.options.map((c) => String(at(c)));
+    while (options.length && !options.at(-1)?.trim()) options.pop();
     const letter = String(at(columns.correct)).trim().toUpperCase();
     const checked = checkQuestion({
       text: at(columns.text),
@@ -88,7 +88,7 @@ export async function readQuestionFile(buffer: Buffer): Promise<FileRow[]> {
 async function cells(buffer: Buffer): Promise<unknown[][]> {
   try {
     if (buffer.subarray(0, 4).equals(Buffer.from('PK\u0003\u0004')))
-      return await readSheet(buffer);
+      return await readSheet(buffer, { trim: false });
     // Excel saves Vietnamese CSV with ; as the separator.
     const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
     const first = text.slice(0, text.search(/\r?\n|$/));
