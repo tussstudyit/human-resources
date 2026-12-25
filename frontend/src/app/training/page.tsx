@@ -360,15 +360,21 @@ export default function TrainingPage() {
       const list = Array.isArray(res.data) ? res.data : [];
       setEmployees(list);
       if (list.length > 0) {
-        const defaultUid = list[0].userId;
+        const defaultEmp = list[0];
+        const defaultUid = defaultEmp.userId;
         setSkillForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
         setCertForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
         setRoiForm((p) => (p.userId ? p : { ...p, userId: defaultUid }));
+        setReminderData((p) =>
+          !p.employeeEmail || (user?.email && p.employeeEmail === user.email)
+            ? { ...p, employeeName: defaultEmp.name, employeeEmail: defaultEmp.email }
+            : p,
+        );
       }
     } catch {
       // Ignore if unavailable
     }
-  }, [isHR]);
+  }, [isHR, user?.email]);
 
   const loadTrainingData = useCallback(async () => {
     setLoadingData(true);
@@ -828,6 +834,14 @@ export default function TrainingPage() {
                         setSkillForm((p) => ({ ...p, userId: uid }));
                         setCertForm((p) => ({ ...p, userId: uid }));
                         setRoiForm((p) => ({ ...p, userId: uid }));
+                        const matchedEmp = employees.find((emp) => emp.userId === uid);
+                        if (matchedEmp) {
+                          setReminderData((p) => ({
+                            ...p,
+                            employeeName: matchedEmp.name,
+                            employeeEmail: matchedEmp.email,
+                          }));
+                        }
                       }
                     }}
                     className="bg-transparent font-semibold text-xs text-white focus:outline-none cursor-pointer max-w-[200px] sm:max-w-[260px] truncate"

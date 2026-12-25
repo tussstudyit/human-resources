@@ -85,6 +85,26 @@ describe('OnboardingService (Real DB + Local LLM + Semi-Auto Approval)', () => {
     expect(res.summary.completed).toBe(1);
     expect(res.summary.progressPercent).toBe(50);
     expect(res.summary.isBelowThreshold).toBe(false);
+    expect(res.itProvisioningStatus.provisioned).toBe(false);
+    expect(res.itProvisioningStatus.pendingApproval).toBe(false);
+  });
+
+  it('reports pendingApproval=true in itProvisioningStatus while IT request awaits HR review', async () => {
+    const { svc, prismaMock } = makeService();
+    prismaMock.aiActionProposal.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'prop-pending',
+        module: 'ONBOARDING',
+        actionType: 'IT_PROVISIONING',
+        targetEmail: 'tan@upcareer.vn',
+        status: 'PENDING_APPROVAL',
+      });
+
+    const res = await svc.getUserTasksWithProgress('u1');
+    expect(res.itProvisioningStatus.provisioned).toBe(false);
+    expect(res.itProvisioningStatus.pendingApproval).toBe(true);
+    expect(res.itProvisioningStatus.approvedBy).toBeNull();
   });
 
   it('routes IT account completion through Semi-Auto AiActionProposal instead of bypassing HR', async () => {
