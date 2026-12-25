@@ -1,3 +1,4 @@
+import { openCv } from './cv-file.js';
 import { signAction } from './action-links.js';
 import {
   BadRequestException,
@@ -364,23 +365,13 @@ export class RecruitmentService {
   }
 
   // 12. Retrieve candidate CV file path for streaming
-  async getCandidateCvPath(id: string) {
-    const candidate = await this.prisma.candidate.findUnique({ where: { id } });
-    if (!candidate) {
-      throw new NotFoundException('Candidate not found');
-    }
-
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'cv');
-    const filePath = path.join(uploadsDir, path.basename(candidate.cvUrl));
-
-    if (!fs.existsSync(filePath)) {
-      throw new NotFoundException('CV file not found on disk');
-    }
-
-    return {
-      filePath,
-      filename: path.basename(candidate.cvUrl),
-    };
+  async openCandidateCv(id: string) {
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id },
+      select: { cvUrl: true },
+    });
+    if (!candidate) throw new NotFoundException('Candidate not found');
+    return openCv(candidate.cvUrl);
   }
 
   async deleteCandidate(id: string) {

@@ -1106,6 +1106,12 @@ describe.skipIf(!safe)('taking a test', () => {
       expect(file.headers['content-disposition']).toBeUndefined();
       await cv().expect(401);
       await cv(sign(Role.EMPLOYEE)).expect(401);
+      const { cvUrl } = await db.candidate.findUniqueOrThrow({ where: { id } });
+      for (const invalid of ['../' + cvUrl, 'folder\\' + cvUrl, '..', cvUrl + ':stream.pdf']) {
+        await db.candidate.update({ where: { id }, data: { cvUrl: invalid } });
+        await cv(hr).expect(404);
+      }
+      await db.candidate.update({ where: { id }, data: { cvUrl } });
     });
 
     it('is for HR and managers only', async () => {

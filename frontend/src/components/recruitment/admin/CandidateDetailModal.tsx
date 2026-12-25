@@ -311,7 +311,9 @@ export default function CandidateDetailModal({
       const url = URL.createObjectURL(await fetchCandidateCvBlob(candidate.id));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `CV_${candidate.name.trim().replace(/[\s\\/:*?"<>|]+/g, '_')}.pdf`;
+      const safeName = candidate.name.normalize('NFC')
+        .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '_').slice(0, 80);
+      a.download = 'CV_' + (safeName || 'ung_vien') + '.pdf';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
