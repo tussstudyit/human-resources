@@ -116,11 +116,24 @@ export class OnboardingService implements OnModuleInit {
     const latestProvisionProposal = await this.prisma.aiActionProposal.findFirst({
       where: {
         module: 'ONBOARDING',
+        actionType: { in: ['IT_PROVISIONING', 'ONBOARDING_30DAY_PLAN'] },
         targetEmail: user.email,
         status: 'APPROVED_EXECUTED',
       },
       orderBy: { reviewedAt: 'desc' },
     });
+
+    const pendingProvisionProposal = !latestProvisionProposal
+      ? await this.prisma.aiActionProposal.findFirst({
+          where: {
+            module: 'ONBOARDING',
+            actionType: { in: ['IT_PROVISIONING', 'ONBOARDING_30DAY_PLAN'] },
+            targetEmail: user.email,
+            status: 'PENDING_APPROVAL',
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      : null;
 
     return {
       user: {
@@ -135,12 +148,14 @@ export class OnboardingService implements OnModuleInit {
       itProvisioningStatus: latestProvisionProposal
         ? {
             provisioned: true,
+            pendingApproval: false,
             approvedBy: latestProvisionProposal.reviewedBy,
             approvedAt: latestProvisionProposal.reviewedAt,
             executionResult: latestProvisionProposal.executionResult,
           }
         : {
             provisioned: false,
+            pendingApproval: Boolean(pendingProvisionProposal),
             approvedBy: null,
             approvedAt: null,
             executionResult: null,

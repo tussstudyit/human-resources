@@ -157,4 +157,45 @@ describe('TrainingService (Skills, Certifications, ROI & Local LLM Roadmap)', ()
     await expect(svc.updateTrainingRoi('r1', { cost: -500 })).rejects.toThrow();
     await expect(svc.updateTrainingRoi('r1', { benefit: -1 })).rejects.toThrow();
   });
+
+  it('closes matching PENDING_APPROVAL cert proposal as REJECTED when HR rejects a certification in table', async () => {
+    const { svc, prismaMock } = makeService();
+    const hr = { id: 'hr-1', role: 'HR', email: 'hr@upcareer.vn' };
+    prismaMock.certification.findUnique = vi.fn().mockResolvedValue({
+      id: 'c-cam-1',
+      userId: 'u1',
+      name: 'AWS SAA',
+      issuer: 'AWS',
+      issueDate: new Date('2026-01-01'),
+      expirationDate: null,
+      approvalStatus: 'PENDING_APPROVAL',
+    });
+    prismaMock.certification.update = vi.fn().mockResolvedValue({
+      id: 'c-cam-1',
+      name: 'AWS SAA',
+      issuer: 'AWS',
+      issueDate: new Date('2026-01-01'),
+      expirationDate: null,
+      approvalStatus: 'REJECTED',
+    });
+    prismaMock.aiActionProposal.findMany = vi.fn().mockResolvedValue([
+      { id: 'prop-cam-1', targetName: 'Tân', payload: { certificationId: 'c-cam-1' } },
+    ]);
+    prismaMock.aiActionProposal.update = vi.fn().mockResolvedValue({
+      id: 'prop-cam-1',
+      status: 'REJECTED',
+    });
+
+    const updated = await svc.updateCertification('c-cam-1', hr, {
+      approvalStatus: 'REJECTED',
+    });
+
+    expect(updated.approvalStatus).toBe('REJECTED');
+    expect(prismaMock.aiActionProposal.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'prop-cam-1' },
+        data: expect.objectContaining({ status: 'REJECTED' }),
+      }),
+    );
+  });
 });

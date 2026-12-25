@@ -613,12 +613,13 @@ export default function TrainingPage() {
     try {
       await api.patch(`/training/certifications/${certId}`, { approvalStatus });
       await loadTrainingData();
+      setApprovalRefresh((n) => n + 1);
       setStatus({
         type: 'success',
         message:
           approvalStatus === 'APPROVED'
             ? 'Đã xác minh và phê duyệt chứng chỉ chuyên môn!'
-            : 'Đã đánh dấu từ chối chứng chỉ.',
+            : 'Đã từ chối chứng chỉ (không gửi email duyệt).',
       });
     } catch (err: any) {
       setStatus({
@@ -976,6 +977,9 @@ export default function TrainingPage() {
               title="Cổng Duyệt Lộ Trình Đào Tạo & Nhắc Hạn Chứng Chỉ"
               subtitle="Mọi lời nhắc gia hạn chứng chỉ hoặc đề xuất khóa học từ Trợ Lý UpCareer đều chờ HR rà soát và phê duyệt trước khi gửi email tới nhân sự."
               refreshTrigger={approvalRefresh}
+              onApprovedSuccess={() => {
+                void loadTrainingData();
+              }}
             />
           )}
 
@@ -1530,17 +1534,28 @@ export default function TrainingPage() {
                               </td>
                               <td className="p-2.5 text-right whitespace-nowrap space-x-2">
                                 {isHR && cert.approvalStatus === 'PENDING_APPROVAL' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleVerifyCertification(cert.id, 'APPROVED')
-                                    }
-                                    className="font-semibold text-emerald-600 hover:text-emerald-800 cursor-pointer"
-                                  >
-                                    Duyệt
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleVerifyCertification(cert.id, 'APPROVED')
+                                      }
+                                      className="font-semibold text-emerald-600 hover:text-emerald-800 cursor-pointer"
+                                    >
+                                      Duyệt
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleVerifyCertification(cert.id, 'REJECTED')
+                                      }
+                                      className="font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </>
                                 )}
-                                {isHR && (
+                                {isHR && cert.approvalStatus !== 'REJECTED' && (
                                   <button
                                     type="button"
                                     onClick={() => handleDraftCertReminder(cert.id)}

@@ -115,9 +115,11 @@ export default function OnboardingPage() {
   });
   const [itProvisioned, setItProvisioned] = useState<{
     provisioned: boolean;
+    pendingApproval?: boolean;
     approvedBy: string | null;
     approvedAt: string | null;
-  }>({ provisioned: false, approvedBy: null, approvedAt: null });
+  }>({ provisioned: false, pendingApproval: false, approvedBy: null, approvedAt: null });
+  const [employeeSearch, setEmployeeSearch] = useState('');
 
   // HR team overview from PostgreSQL
   const [teamOverview, setTeamOverview] = useState<{
@@ -287,6 +289,10 @@ export default function OnboardingPage() {
       }
       if (res.data?.summary) setSummary(res.data.summary);
       if (res.data?.proposalCreated) {
+        setItProvisioned((prev) => ({
+          ...prev,
+          pendingApproval: true,
+        }));
         setBanner({
           type: 'info',
           text: 'Đã ghi nhận hoàn thành mục Nhận tài khoản và tạo đề xuất cấp phát tài khoản IT trong Cổng Duyệt Bán Tự Động để HR xác nhận.',
@@ -606,6 +612,11 @@ export default function OnboardingPage() {
                     <span className="text-base font-bold text-slate-900 block truncate">
                       {selectedUserInfo?.fullName || 'Chưa chọn'}
                     </span>
+                    {selectedUserInfo?.email && (
+                      <span className="text-[11px] text-slate-400 block truncate">
+                        {selectedUserInfo.email}
+                      </span>
+                    )}
                     <span className="text-xs text-slate-500">
                       Hoàn thành {summary.completed}/{summary.total} việc ({summary.progressPercent}%)
                     </span>
@@ -661,18 +672,26 @@ export default function OnboardingPage() {
                   <div className="mt-2">
                     <span
                       className={`text-base font-bold ${
-                        itProvisioned.provisioned ? 'text-emerald-600' : 'text-slate-600'
+                        itProvisioned.provisioned
+                          ? 'text-emerald-600'
+                          : itProvisioned.pendingApproval
+                            ? 'text-amber-600'
+                            : 'text-slate-600'
                       }`}
                     >
                       {itProvisioned.provisioned
                         ? 'Đã được HR duyệt & cấp phát'
-                        : 'Chờ hoàn thành & HR phê duyệt'}
+                        : itProvisioned.pendingApproval
+                          ? 'Đã gửi yêu cầu · Đang chờ HR phê duyệt'
+                          : 'Chờ hoàn thành mục Nhận tài khoản'}
                     </span>
                   </div>
                   <p className="mt-2 text-xs text-slate-400">
                     {itProvisioned.provisioned
                       ? `Duyệt bởi ${itProvisioned.approvedBy}`
-                      : 'Đánh dấu xong mục "Nhận tài khoản" để gửi yêu cầu tới Cổng Duyệt HR'}
+                      : itProvisioned.pendingApproval
+                        ? 'Yêu cầu cấp Email, Slack, Jira & GitHub đã chuyển tới Cổng Duyệt HR'
+                        : 'Đánh dấu xong mục "Nhận tài khoản" để gửi yêu cầu tới Cổng Duyệt HR'}
                   </p>
                 </div>
 
@@ -919,7 +938,9 @@ export default function OnboardingPage() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
                     📋 Danh sách nhiệm vụ hội nhập{' '}
-                    {selectedUserInfo ? `— ${selectedUserInfo.fullName}` : ''}
+                    {selectedUserInfo
+                      ? `— ${selectedUserInfo.fullName} (${selectedUserInfo.email})`
+                      : ''}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Đồng bộ trực tiếp với hệ thống · Tiến độ hiện tại: {summary.progressPercent}% ({summary.completed}/{summary.total})
@@ -1168,8 +1189,24 @@ export default function OnboardingPage() {
                     </h2>
                   </div>
 
+                  <input
+                    type="text"
+                    value={employeeSearch}
+                    onChange={(e) => setEmployeeSearch(e.target.value)}
+                    placeholder="Tìm nhanh theo tên hoặc email..."
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  />
+
                   <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                    {teamOverview.employees.map((emp) => {
+                    {teamOverview.employees
+                      .filter((emp) => {
+                        const q = employeeSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return `${emp.fullName} ${emp.email} ${emp.department}`
+                          .toLowerCase()
+                          .includes(q);
+                      })
+                      .map((emp) => {
                       const active = emp.userId === selectedUserId;
                       return (
                         <div

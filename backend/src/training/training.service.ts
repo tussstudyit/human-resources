@@ -404,7 +404,7 @@ export class TrainingService {
       throw new BadRequestException('Ngày hết hạn không được trước ngày cấp');
     }
 
-    return this.prisma.certification.update({
+    const updated = await this.prisma.certification.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
@@ -419,6 +419,70 @@ export class TrainingService {
           : {}),
       },
     });
+
+    // Đồng bộ đề xuất CERT_VERIFICATION_APPROVAL đang chờ duyệt khi nhân sự chỉnh sửa hoặc HR duyệt/từ chối trực tiếp
+    if (typeof this.prisma.aiActionProposal?.findMany === 'function') {
+      const pendingProposals = await this.prisma.aiActionProposal
+        .findMany({
+          where: {
+            module: 'TRAINING',
+            actionType: 'CERT_VERIFICATION_APPROVAL',
+            status: 'PENDING_APPROVAL',
+          },
+          select: { id: true, targetName: true, payload: true },
+          take: 100,
+        })
+        .catch(() => []);
+
+      for (const prop of pendingProposals) {
+        const payload =
+          prop.payload && typeof prop.payload === 'object'
+            ? (prop.payload as Record<string, any>)
+            : null;
+        if (payload?.certificationId !== id) continue;
+
+        if (isHr && (dto.approvalStatus === 'REJECTED' || dto.approvalStatus === 'APPROVED')) {
+          await this.prisma.aiActionProposal
+            .update({
+              where: { id: prop.id },
+              data: {
+                status:
+                  dto.approvalStatus === 'REJECTED' ? 'REJECTED' : 'APPROVED_EXECUTED',
+                reviewedBy: (actor as any)?.email || actor.id,
+                reviewedAt: new Date(),
+                reviewNote:
+                  dto.approvalStatus === 'REJECTED'
+                    ? 'HR từ chối chứng chỉ trong bảng hồ sơ (không gửi email duyệt)'
+                    : 'HR đã xác minh trực tiếp chứng chỉ trong bảng hồ sơ',
+              },
+            })
+            .catch(() => {});
+        } else if (dto.name !== undefined || dto.issuer !== undefined || dto.expirationDate !== undefined) {
+          const nextName = updated.name;
+          const nextIssuer = updated.issuer;
+          const nextDue = updated.expirationDate
+            ? updated.expirationDate.toISOString().slice(0, 10)
+            : updated.issueDate.toISOString().slice(0, 10);
+          await this.prisma.aiActionProposal
+            .update({
+              where: { id: prop.id },
+              data: {
+                title: `Duyệt chứng chỉ quét Camera: ${nextName}`,
+                draftSubject: `[UpCareer] Xác nhận duyệt chứng chỉ chuyên môn: ${nextName}`,
+                draftBody: `Xin chào ${prop.targetName || 'Anh/Chị'},\n\nPhòng Nhân sự UpCareer đã đối chiếu ảnh chụp chứng chỉ "${nextName}"${nextIssuer ? ` (${nextIssuer})` : ''} và xác nhận cập nhật vào hồ sơ đào tạo của bạn.\n\nTrân trọng,\nPhòng Nhân sự UpCareer`,
+                payload: {
+                  ...payload,
+                  courseName: nextName,
+                  dueDate: nextDue,
+                },
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    return updated;
   }
 
   async deleteCertification(id: string, actor: { id: string; role: string }) {
