@@ -7,6 +7,7 @@ import {
   deleteCandidate,
   fetchCandidateCvBlob,
   getEvaluationHistory,
+  reEvaluateCandidate,
   rejectCandidate,
   scheduleCandidateInterview,
 } from '@/lib/api/recruitment';
@@ -415,4 +416,26 @@ it('saves the CV under the name of the candidate, also when the preview failed',
   await waitFor(() => expect(saved).toEqual(['blob:cv CV_TEST_Candidate.pdf']));
   expect(create).toHaveBeenCalledWith(pdf);
   click.mockRestore();
+});
+
+it('shows a visible Chấm lại CV button on the toolbar even while PENDING', async () => {
+  vi.mocked(reEvaluateCandidate).mockResolvedValue({
+    message: 'Đã tiếp nhận yêu cầu đánh giá.',
+  });
+  const onUpdated = vi.fn();
+  render(
+    <CandidateDetailModal
+      candidate={{ ...candidate, aiStatus: 'PENDING' }}
+      onClose={vi.fn()}
+      onCandidateUpdated={onUpdated}
+    />,
+  );
+  await step('Đang chấm CV');
+  const rescoreBtn = screen.getByRole('button', { name: 'Chấm lại CV' });
+  expect(rescoreBtn).toBeEnabled();
+  fireEvent.click(rescoreBtn);
+  await waitFor(() => expect(reEvaluateCandidate).toHaveBeenCalledWith('test'));
+  expect(onUpdated).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'test', aiStatus: 'PENDING' }),
+  );
 });

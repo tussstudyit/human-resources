@@ -936,6 +936,7 @@ export default function RecruitmentAdminClient() {
             candidates={visible}
             jobTitles={jobTitles}
             onSelectCandidate={openCandidate}
+            onCandidateUpdated={handleCandidateUpdated}
           />
         )}
           </>

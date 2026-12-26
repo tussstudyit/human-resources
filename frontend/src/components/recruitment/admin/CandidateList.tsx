@@ -9,13 +9,16 @@ import {
   Inbox,
   Mail,
   Phone,
+  RotateCw,
   Video,
 } from "lucide-react";
 import type { Candidate, EvaluationHistory } from "@/types/recruitment";
 import {
   getEvaluationHistory,
   fetchCandidateCvBlob,
+  reEvaluateCandidate,
 } from "@/lib/api/recruitment";
+import { useToastStore } from "@/store/useToastStore";
 import { ScoringTimeline } from "./ScoringTimeline";
 import { labels, reasons } from "./assessmentCopy";
 import { profile, stage, stages } from "./stage";
@@ -24,6 +27,7 @@ type ListProps = {
   candidates: Candidate[];
   jobTitles: Record<string, string>;
   onSelectCandidate: (row: Candidate) => void;
+  onCandidateUpdated?: (updated: Candidate) => void;
 };
 function Avatar({ row }: { row: Candidate }) {
   const name = (row.name || "").trim().split(/\s+/);
@@ -250,18 +254,58 @@ function Detail({
   title,
   onOpen,
   onBack,
+  onCandidateUpdated,
   compact,
 }: {
   row: Candidate;
   title: string;
   onOpen: () => void;
   onBack: () => void;
+  onCandidateUpdated?: (updated: Candidate) => void;
   compact: boolean;
 }) {
+  const { showToast } = useToastStore();
+  const [rescoring, setRescoring] = useState(false);
   const [tab, setTab] = useState<"report" | "cv" | "history">(
     row.aiStatus === "PENDING" ? "history" : "report",
   );
   const back = useRef<HTMLButtonElement>(null);
+  const data = profile(row);
+  const closed = !!(data?.rejection?.status === "REJECTED" || data?.talentPool?.tier);
+
+  async function handleRescore() {
+    setRescoring(true);
+    try {
+      const result = await reEvaluateCandidate(row.id);
+      showToast({
+        type: "success",
+        title: "Đã gửi yêu cầu chấm lại",
+        message: result.message,
+      });
+      onCandidateUpdated?.({
+        ...row,
+        aiStatus: "PENDING",
+        matchScore: null,
+        parsedSkillsJson: {
+          ...data,
+          evaluation: {
+            id: "",
+            status: "PENDING",
+            approvalStatus: "PENDING_HR",
+          },
+        },
+      });
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Chưa chấm lại được",
+        message:
+          err instanceof Error ? err.message : "Vui lòng thử lại sau.",
+      });
+    } finally {
+      setRescoring(false);
+    }
+  }
   useEffect(() => {
     if (compact && back.current?.offsetWidth) {
       back.current.focus({ preventScroll: true });
@@ -324,11 +368,28 @@ function Detail({
       ) : (
         <Report row={row} />
       )}
-      <button className="uc-btn uc-primary w-full" onClick={onOpen}>
-        <FileSearch size={17} />
-        Mở hồ sơ đầy đủ
-        <ArrowUpRight size={16} />
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button className="uc-btn uc-primary flex-1" onClick={onOpen}>
+          <FileSearch size={17} />
+          Mở hồ sơ đầy đủ
+          <ArrowUpRight size={16} />
+        </button>
+        {onCandidateUpdated && !closed && (
+          <button
+            className="uc-btn shrink-0"
+            disabled={rescoring}
+            title="Chạy lại AI chấm điểm CV này"
+            onClick={() => void handleRescore()}
+          >
+            <RotateCw
+              size={15}
+              aria-hidden
+              className={rescoring ? "animate-spin" : undefined}
+            />
+            {rescoring ? "Đang gửi…" : "Chấm lại CV"}
+          </button>
+        )}
+      </div>
     </article>
   );
 }
@@ -337,6 +398,7 @@ export default function CandidateList({
   candidates,
   jobTitles,
   onSelectCandidate,
+  onCandidateUpdated,
 }: ListProps) {
   const [chosen, setChosen] = useState("");
   const [compact, setCompact] = useState(false);
@@ -391,6 +453,7 @@ export default function CandidateList({
         title={jobTitles[selected.jobId]}
         compact={detail}
         onOpen={() => onSelectCandidate(selected)}
+        onCandidateUpdated={onCandidateUpdated}
         onBack={() => {
           setCompact(false);
           requestAnimationFrame(() => selectedRef.current?.focus());

@@ -91,7 +91,10 @@ function copy(
         'Buổi phỏng vấn đã qua. Lưu kho nhân tài nằm trong menu Thao tác khác.',
       ];
     case 'scoring':
-      return ['Đang chấm CV', 'Bạn có thể đọc CV trong lúc chờ.'];
+      return [
+        'Đang chấm CV',
+        'Bạn có thể đọc CV trong lúc chờ, hoặc bấm Chấm lại CV ở góc trên nếu đợi quá lâu.',
+      ];
     case 'awaitingTest':
       return [
         'Chưa mời thi',

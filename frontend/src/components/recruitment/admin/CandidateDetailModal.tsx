@@ -7,6 +7,7 @@ import {
   Ellipsis,
   Mail,
   Phone,
+  RotateCw,
   X,
 } from 'lucide-react';
 import AttemptReview from '@/components/assessment/AttemptReview';
@@ -355,6 +356,8 @@ function Profile({
   const pending = aiStatus === 'PENDING';
   const working =
     !!busy || pending || state === 'sending' || (canAct && !loaded);
+  const canRescore =
+    canAct && !busy && state !== 'sending' && state !== 'closed';
   const keepBlock = loaded
     ? turnDownBlock(state, candidate, test)
     : 'Đang tải tình trạng hồ sơ.';
@@ -443,6 +446,21 @@ function Profile({
                   </button>
                 </>
               )}
+              {canAct && (
+                <button
+                  className="uc-btn"
+                  disabled={!canRescore}
+                  title="Chạy lại AI chấm điểm CV này"
+                  onClick={() => void rescore()}
+                >
+                  <RotateCw
+                    size={15}
+                    aria-hidden
+                    className={busy === 'score' ? 'animate-spin' : undefined}
+                  />
+                  {busy === 'score' ? 'Đang gửi…' : 'Chấm lại CV'}
+                </button>
+              )}
               <button
                 className="uc-btn"
                 aria-label="Thao tác khác"
@@ -468,9 +486,6 @@ function Profile({
                   )}
                   {canAct && (
                     <>
-                      <button disabled={working} onClick={() => void rescore()}>
-                        Chấm lại CV
-                      </button>
                       <button disabled={working || !!keepBlock} onClick={keep}>
                         Lưu kho nhân tài và gửi thư
                         {keepBlock && <small>{keepBlock}</small>}
