@@ -140,13 +140,15 @@ const accepted=!$json.error&&includesRecipient($json.accepted);
 const refused=includesRecipient($json.rejected)||/refused|rejected|EAUTH|EENVELOPE|ECONNREFUSED/i.test(JSON.stringify($json.error||''));
 const status=accepted?'SENT':refused&&!packet.metadata.googleCalendarEventId?'FAILED':'UNKNOWN';
 return [{json:{ctx:packet.ctx,status,metadata:packet.metadata}}];`);
- code('Prepare Delivery Failure',`const ctx=$('Claim Approved Delivery').first().json;const code=$json.errorCode;
+ code('Prepare Delivery Failure',number===6?`const ctx=$('Claim Approved Delivery').first().json;
+return [{json:{ctx,status:'FAILED',metadata:{errorCode:$json.errorCode||'PROVIDER_OR_PROCESSING_FAILED'}}}];`:`const ctx=$('Claim Approved Delivery').first().json;const code=$json.errorCode;
 const metadata={errorCode:code||'PROVIDER_OR_PROCESSING_FAILED',googleCalendarEventId:$json.eventId||null,time:ctx.options.start};
 if(!code&&ctx.options.interviewType==='ONLINE'){
   try {metadata.googleCalendarEventId=$('Validate Calendar Result').first().json.eventId||metadata.googleCalendarEventId;} catch {}
 }
 return [{json:{ctx,status:code||!ctx.options.start?'FAILED':'UNKNOWN',metadata}}];`);
- api('Record Actual Delivery',"/recruitment/evaluations/{{ $json.ctx.evaluationId }}/delivery",`={{ {action:${JSON.stringify(action)},status:$json.status,attemptId:$json.ctx.attemptId,metadata:$json.metadata} }}`,{retryOnFail:true,maxTries:3,waitBetweenTries:2000});
+ // Keep pre-send failures inside their group. Only the SMTP branch continues.
+ for(const target of ['Record Actual Delivery','Record Preparation Failure']) api(target,"/recruitment/evaluations/{{ $json.ctx.evaluationId }}/delivery",`={{ {action:${JSON.stringify(action)},status:$json.status,attemptId:$json.ctx.attemptId,metadata:$json.metadata} }}`,{retryOnFail:true,maxTries:3,waitBetweenTries:2000});
  response('Reject Unauthorized or Unavailable',503,'={{ {error:"DELIVERY_CLAIM_REJECTED_OR_UNAVAILABLE"} }}');
  for(const [a,b] of [['Receive Approved Action','Validate Request'],['Validate Request','Request Valid?'],['Request Valid?','Claim Approved Delivery'],['Claim Approved Delivery','Delivery Claimed?'],['Delivery Claimed?','Accept Delivery']])edge(a,b);
  edge('Request Valid?','Reject Request',1);edge('Claim Approved Delivery','Reject Unauthorized or Unavailable',1);edge('Delivery Claimed?','Already Handled',1);
@@ -155,9 +157,10 @@ return [{json:{ctx,status:code||!ctx.options.start?'FAILED':'UNKNOWN',metadata}}
   edge('Check Calendar Availability','Check Busy Intervals');edge('Check Busy Intervals','Slot Available?');
   edge('Slot Available?','Create Google Calendar and Meet');edge('Slot Available?','Prepare Delivery Failure',1);edge('Online Interview?',build,1);edge('Create Google Calendar and Meet','Validate Calendar Result');edge('Validate Calendar Result','Calendar Confirmed?');edge('Calendar Confirmed?',build);edge('Calendar Confirmed?','Prepare Delivery Failure',1);edge(build,'Prepare Delivery Failure',1);
  } else {edge('Accept Delivery',build);edge(build,'Prepare Delivery Failure',1);}
- edge(build,'Send Candidate Email');edge('Send Candidate Email','Inspect SMTP Outcome');edge('Inspect SMTP Outcome','Record Actual Delivery');edge('Prepare Delivery Failure','Record Actual Delivery');
+ edge(build,'Send Candidate Email');edge('Send Candidate Email','Inspect SMTP Outcome');edge('Inspect SMTP Outcome','Record Actual Delivery');edge('Prepare Delivery Failure','Record Preparation Failure');
  const wf={id:old.id,name:`[HR] WF_0${number} - Approved ${action} & Verified Delivery`,active:false,nodes,connections,
   settings:{executionOrder:'v1',saveDataErrorExecution:'none',saveDataSuccessExecution:'none',saveManualExecutions:false,saveExecutionProgress:false,executionTimeout:180}};
+ require('./followup_layout.cjs').layout(wf,number);
  for(const folder of ['n8n/workflows','workflows'])fs.writeFileSync(path.join(root,folder,file),JSON.stringify(wf,null,2)+'\n');
  console.log(`Generated WF_0${number}: ${nodes.length} nodes`);
 }
