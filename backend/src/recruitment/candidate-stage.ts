@@ -2,6 +2,13 @@
 export const recruitmentClosed = (data: any) =>
   data?.rejection?.status === 'REJECTED' || !!data?.talentPool?.tier;
 
+/** Turned down by the system, because the test was not taken in time. */
+export const TEST_NOT_TAKEN = 'TEST_NOT_TAKEN';
+export const closedForTest = (data: any, attemptId = data?.rejection?.attemptId) =>
+  data?.rejection?.status === 'REJECTED' &&
+  data.rejection.scenario === TEST_NOT_TAKEN &&
+  data.rejection.attemptId === attemptId;
+
 export function candidateStage(c: {
   aiStatus: string;
   parsedSkillsJson: unknown;

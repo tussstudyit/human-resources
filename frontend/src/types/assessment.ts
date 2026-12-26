@@ -132,6 +132,8 @@ export interface ExamResult {
   notice: Pick<TestNotice, 'kind' | 'status' | 'detail' | 'sentAt'> | null;
   decision: Decision | null;
   closed: 'REJECTED' | 'TALENT_POOL' | null;
+  /** Closed by the system because the test was not taken in time. */
+  autoClosed?: boolean;
   interviewAt: string | null;
   mail: { kind: 'INTERVIEW' | 'RESULT'; status: string } | null;
   group: ResultGroup;
@@ -187,7 +189,7 @@ export interface MonitoringEvent {
 /** A mail to the candidate about this test. */
 export interface TestNotice {
   id: string;
-  kind: 'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER';
+  kind: 'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER' | 'EXPIRED';
   status:
     | 'WAITING'
     | 'REQUESTED'
@@ -208,6 +210,9 @@ export interface AttemptChange {
     | 'WAIVE_CAMERA'
     | 'INVITE'
     | 'RETAKE'
+    | 'AUTO_CLOSE_ON'
+    | 'AUTO_CLOSED'
+    | 'PAPER_NOT_READY'
     | Decision;
   reason: string;
   detail: { minutes?: number; from?: string; to?: string } | null;

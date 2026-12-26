@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { candidateStage } from '../recruitment/candidate-stage.js';
+import { candidateStage, closedForTest } from '../recruitment/candidate-stage.js';
 import { EvaluationService } from '../recruitment/evaluation.service.js';
 import type { DecisionDto, InterviewDto } from './dto/assessment.dto.js';
 import { assess } from './monitoring.js';
@@ -123,6 +123,8 @@ export class ResultsService {
       notice: attempt?.notices.at(0) ?? null,
       decision,
       closed: ['REJECTED', 'TALENT_POOL'].includes(stage) ? stage : null,
+      /** Turned down by the system for not taking the test in time. */
+      autoClosed: closedForTest(data),
       interviewAt:
         stage === 'INTERVIEW' ? (data?.interviewSchedule?.time ?? null) : null,
       mail: mail

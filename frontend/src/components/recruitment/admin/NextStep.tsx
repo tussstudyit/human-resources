@@ -61,6 +61,11 @@ function copy(
   const data = profile(candidate);
   switch (state) {
     case 'closed':
+      if (data?.rejection?.scenario === 'TEST_NOT_TAKEN')
+        return [
+          'Tự loại do quá hạn làm bài',
+          'Ứng viên không vào thi trước khi bài đóng. Nếu có lý do chính đáng, bạn có thể gia hạn để mở lại hồ sơ.',
+        ];
       return [
         data?.rejection ? 'Đã từ chối ứng viên' : 'Đã lưu kho nhân tài',
         'Hồ sơ đã đóng, không gửi thêm thư.',
@@ -243,6 +248,7 @@ export default function NextStep({
           changed={changed}
         />
       )}
+      {state === 'closed' && test?.autoClosed && <TestActions result={test} changed={changed} />}
       {state === 'awaitingTest' && (
         <Action
           main

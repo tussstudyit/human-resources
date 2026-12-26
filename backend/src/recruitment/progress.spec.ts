@@ -148,6 +148,7 @@ describe('Recruitment progress and tracking', () => {
       title: 'Engineer',
       createdAt: row.createdAt,
       status: 'INTERVIEW',
+      testNotTaken: false,
       interview: { time: meeting.time, rsvpToken: expect.any(String) },
     });
     expect(await service.applicationStatus('candidate')).toMatchObject({

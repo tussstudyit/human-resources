@@ -143,9 +143,11 @@ export default function TestActions({
           }}
         />
       )}
-      {(r.state === 'OPEN' || r.state === 'MISSED') && (
+      {(r.state === 'OPEN' || r.state === 'MISSED') &&
+        (!r.closed || r.autoClosed) && (
         <Action
-          title="Gia hạn"
+          title={r.autoClosed ? 'Gia hạn và mở lại hồ sơ' : 'Gia hạn'}
+          note={r.autoClosed ? reopenNote(r) : undefined}
           extra="closesAt"
           send={change('EXTEND')}
           done={changed}
@@ -161,6 +163,12 @@ export default function TestActions({
       )}
     </div>
   );
+}
+
+function reopenNote(r: ExamResult) {
+  return r.notice?.kind === 'EXPIRED' && r.notice.status === 'SENT'
+    ? 'Ứng viên đã nhận thư báo đóng hồ sơ. Mở lại xong, hãy bấm Gửi thư nhắc để báo hạn mới.'
+    : 'Thư báo đóng hồ sơ sẽ không gửi nữa nếu chưa đi. Mở lại xong, hãy bấm Gửi thư nhắc để báo hạn mới.';
 }
 
 function Remind({

@@ -311,8 +311,8 @@ it('proposes a test from the post, with quotes, and saves it', async () => {
       enabled: false,
       questionCount: 21,
       durationMinutes: 30,
-      openAfterDays: 1,
-      closeAfterDays: 3,
+      openAfterDays: 0,
+      closeAfterDays: 7,
       passPercent: 60,
       skills: ['React'],
       blueprint: [
@@ -540,6 +540,47 @@ it('shows in the row that the newest test mail failed and leads to the resend', 
     (await row('Hỏng')).getAllByText('Mở hồ sơ để gửi lại')[0],
   );
   expect(open).toHaveBeenCalledExactlyOnceWith('Hỏng');
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('tells an automatic turn-down apart and opens it again with a reason', async () => {
+  const late = (id: string, extra: Partial<ExamResult>) =>
+    result(id, {
+      state: 'MISSED',
+      score: null,
+      monitoring: null,
+      group: 'UNFINISHED',
+      todo: null,
+      ...extra,
+    });
+  rows = [
+    late('Tự loại', {
+      closed: 'REJECTED',
+      autoClosed: true,
+      notice: { kind: 'EXPIRED', status: 'FAILED', detail: '', sentAt: null },
+    }),
+    late('HR loại', { closed: 'REJECTED' }),
+    late('Cần xem', {}),
+  ];
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  show('/ket-qua');
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Ứng viên HR loại' }),
+  );
+  expect(screen.queryByRole('button', { name: /Gia hạn/ })).toBeNull();
+  expect(screen.getAllByText('Quá hạn chưa thi, cần HR xem')).toHaveLength(2);
+  expect(screen.getAllByText('Mở hồ sơ để gửi lại')).toHaveLength(2);
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Ứng viên Tự loại' }),
+  );
+  const detail = within(
+    screen.getByRole('region', { name: 'Kết quả của Ứng viên Tự loại' }),
+  );
+  expect(detail.getByText('Tự loại do quá hạn làm bài')).toBeVisible();
+  await userEvent.click(
+    detail.getByRole('button', { name: 'Gia hạn và mở lại hồ sơ' }),
+  );
+  expect(detail.getByText(/Gửi thư nhắc/)).toBeVisible();
   expect(post).not.toHaveBeenCalled();
 });
 

@@ -11,12 +11,21 @@ import axios from 'axios';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { signAction } from '../recruitment/action-links.js';
-import { recruitmentClosed } from '../recruitment/candidate-stage.js';
+import {
+  closedForTest,
+  recruitmentClosed,
+} from '../recruitment/candidate-stage.js';
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const BATCH = 20;
-export type NoticeKind = 'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER';
+export type NoticeKind =
+  'SCHEDULED' | 'OPENED' | 'CLOSING' | 'REMINDER' | 'EXPIRED';
+/** Tests close at midnight; nobody should read that at night. 8 to 21 h. */
+export const isDaytime = (now: Date) => {
+  const hour = (now.getUTCHours() + 7) % 24;
+  return hour >= 8 && hour < 21;
+};
 /** HR can remind someone again after this long. */
 const REMIND_AGAIN = 12 * 60 * MINUTE;
 
@@ -112,6 +121,13 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
         orderBy: { createdAt: 'asc' },
       });
       let sent = 0;
+      if (isDaytime(now))
+        for (const { id, tries } of await this.prisma.testNotice.findMany({
+          where: { kind: 'EXPIRED', status: 'WAITING', nextAt: { lte: now } },
+          orderBy: { createdAt: 'asc' },
+          take: BATCH,
+        }))
+          if (await this.request(id, tries, now)) sent++;
       for (const attempt of attempts)
         for (const { kind, forAt } of [
           ...dueNotices(attempt, now),
@@ -187,6 +203,11 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ) {
     if (notice.kind === 'REMINDER') return canRemind(notice.attempt, now);
+    if (notice.kind === 'EXPIRED')
+      return closedForTest(
+        notice.attempt.candidate.parsedSkillsJson,
+        notice.attempt.id,
+      );
     return dueNotices(notice.attempt, now).some(
       (d) =>
         d.kind === notice.kind && d.forAt.getTime() === notice.forAt.getTime(),
@@ -261,6 +282,16 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
     });
     if (!count) return { claimed: false };
     const { attempt } = notice;
+    const { changes, notices } = await this.prisma.testAttempt.findUniqueOrThrow(
+      {
+        where: { id: attempt.id },
+        select: {
+          changes: { select: { action: true } },
+          notices: { select: { id: true, status: true } },
+        },
+      },
+    );
+    const did = (action: string) => changes.some((c) => c.action === action);
     const { candidate } = attempt;
     return {
       claimed: true,
@@ -273,6 +304,13 @@ export class NoticeService implements OnModuleInit, OnModuleDestroy {
           : attempt.closesAt.getTime() - Date.now() < DAY
             ? 'CLOSING'
             : 'OPENED',
+      /** Nothing was sent before, so this mail also says thanks for applying. */
+      firstMail:
+        did('AUTO_CLOSE_ON') &&
+        !notices.some((n) => n.id !== id && n.status !== 'CANCELLED'),
+      /** Says that the application is closed when the test is not taken. */
+      autoClose:
+        did('AUTO_CLOSE_ON') && !did('EXTEND') && !attempt.supportAt,
       candidateName: candidate.name,
       candidateEmail: candidate.email,
       jobTitle: candidate.job.title,

@@ -13,7 +13,7 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { candidateStage } from './candidate-stage.js';
+import { candidateStage, closedForTest } from './candidate-stage.js';
 import { EvaluationService } from './evaluation.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
@@ -280,6 +280,7 @@ export class RecruitmentService {
       title: row.job.title,
       createdAt: row.createdAt,
       status,
+      testNotTaken: closedForTest(data),
       interview: active
         ? {
             time: meeting.time,

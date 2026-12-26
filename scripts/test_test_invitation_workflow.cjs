@@ -220,3 +220,36 @@ test('mails to candidates carry no n8n line and keep the calendar file', () => {
     );
   }
 });
+
+test('the first mail thanks and warns, and only when the backend says so', async () => {
+  const html = async (extra) =>
+    (await run({ claim: { ...context, ...extra } })).mail[0];
+  const first = await html({ firstMail: true, autoClose: true });
+  assert.match(first.subject, /Cảm ơn Anh\/Chị đã ứng tuyển/);
+  assert.match(first.html, /tự động đóng/);
+  assert.match(first.html, /trước <strong>23:59 ngày 28\/12\/2026/);
+  assert.ok(first.html.includes(context.trackingUrl));
+  // An older backend sends neither field.
+  const plain = await html({});
+  assert.doesNotMatch(plain.html, /tự động đóng|Cảm ơn/);
+  const closing = await html({ kind: 'CLOSING', autoClose: true });
+  assert.match(closing.html, /tự động đóng/);
+});
+
+test('the closing notice has the reason and no way into the test', async () => {
+  const { mail, http } = await run({
+    claim: { ...context, kind: 'EXPIRED', autoClose: true },
+  });
+  assert.equal(mail.length, 1);
+  assert.equal(http[1].body.status, 'SENT');
+  assert.match(mail[0].subject, /Hồ sơ ứng tuyển đã đóng/);
+  assert.match(mail[0].html, /đóng lúc <strong>23:59 ngày 28\/12\/2026/);
+  assert.match(mail[0].html, /trả lời thư này/);
+  assert.doesNotMatch(mail[0].html, /<a |Vào trang thi|sẽ tự động đóng/);
+});
+
+test('a kind it does not know ends as failed with nothing sent', async () => {
+  const { mail, http } = await run({ claim: { ...context, kind: 'NEW' } });
+  assert.equal(mail.length, 0);
+  assert.equal(http[1].body.status, 'FAILED');
+});

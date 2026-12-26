@@ -31,7 +31,7 @@ import EvaluationPanel from './EvaluationPanel';
 import NextStep from './NextStep';
 import { CvExtras, CvTab, HistoryTab, OverviewTab } from './ProfileTabs';
 import { situation, turnDownBlock, type Situation } from './profileState';
-import { profile, stage, stages } from './stage';
+import { profile, stageLabel } from './stage';
 
 interface Props {
   jobTitle?: string;
@@ -59,7 +59,7 @@ const todos = {
   CONFIRM: ['Dưới điểm đạt', 'red'],
 } as const;
 function label(row: Candidate, test?: ExamResult) {
-  return test?.todo ? todos[test.todo] : stages[stage(row)];
+  return test?.todo ? todos[test.todo] : stageLabel(row);
 }
 
 function Steps({

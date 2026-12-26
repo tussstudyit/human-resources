@@ -286,7 +286,10 @@ describe.skipIf(!safe)('taking a test', () => {
     expect(body.attempts[0]).toMatchObject({
       score: 4,
       submitReason: 'CANDIDATE',
-      changes: [{ action: 'OPEN_NOW', actor: 'HR thử nghiệm' }],
+      changes: [
+        { action: 'OPEN_NOW', actor: 'HR thử nghiệm' },
+        { action: 'AUTO_CLOSE_ON', actor: 'Hệ thống' },
+      ],
     });
     expect(body.attempts[0].sessionHash).toBeUndefined();
     // The CV score is untouched.
@@ -444,7 +447,7 @@ describe.skipIf(!safe)('taking a test', () => {
     ]);
     expect(
       body.attempts[1].changes.map((c: { action: string }) => c.action),
-    ).toEqual(['ADD_TIME', 'EXTEND']);
+    ).toEqual(['ADD_TIME', 'EXTEND', 'AUTO_CLOSE_ON']);
   });
 
   it('keeps the turn when the bank is too small to draw a paper', async () => {
@@ -1648,6 +1651,339 @@ describe.skipIf(!safe)('taking a test', () => {
       expect(received).toHaveLength(2);
       await report('SENT');
       expect(await listed()).toMatchObject({ status: 'SENT', detail: '' });
+    });
+
+    describe('closing tests nobody took', () => {
+      const DAY = 1440 * MINUTE;
+      // 08:30 and 02:00 in Vietnam, on a day after everything below.
+      const day = Math.floor(Date.now() / DAY) * DAY + 3 * DAY;
+      const morning = new Date(day + 1.5 * 60 * MINUTE);
+      const night = new Date(day + 19 * 60 * MINUTE);
+      const report = async (status: string) => {
+        const { noticeId, token } = received.at(-1)!;
+        const { body } = await workflow(noticeId + '/claim', { token }).expect(
+          200,
+        );
+        if (body.claimed)
+          await workflow(noticeId + '/result', { token, status }).expect(200);
+        return body;
+      };
+      /** Invited and told five days ago, closed an hour ago. */
+      async function late() {
+        await db.jobTest.update({
+          where: { jobId },
+          data: { openAfterDays: 0, closeAfterDays: 7 },
+        });
+        const person = await apply();
+        await notices.sweep();
+        const claim = await report('SENT');
+        const id = person.attempt.id;
+        const opensAt = new Date(Date.now() - 7 * DAY);
+        await db.testAttempt.update({
+          where: { id },
+          data: {
+            opensAt,
+            closesAt: new Date(Date.now() - 60 * MINUTE),
+          },
+        });
+        await db.testNotice.updateMany({
+          where: { attemptId: id },
+          data: { sentAt: new Date(Date.now() - 5 * DAY), forAt: opensAt },
+        });
+        received = [];
+        return { ...person, attemptId: id, claim };
+      }
+      const rejection = async (id: string) =>
+        (
+          (await db.candidate.findUniqueOrThrow({ where: { id } }))
+            .parsedSkillsJson as any
+        )?.rejection;
+      const extend = (attemptId: string) =>
+        http()
+          .post(`/assessment/attempts/${attemptId}/changes`)
+          .set('Authorization', hr)
+          .send({
+            action: 'EXTEND',
+            reason: 'Ứng viên bị ốm',
+            closesAt: new Date(Date.now() + 5 * DAY).toISOString(),
+          });
+      const listed = async (id: string) =>
+        (
+          await http()
+            .get('/assessment/results')
+            .set('Authorization', hr)
+            .expect(200)
+        ).body.find((r: { candidateId: string }) => r.candidateId === id);
+
+      it('thanks and invites in one mail, then closes once and says so in the morning', async () => {
+        const { id, attemptId, claim, token, call } = await late();
+        expect(claim).toMatchObject({
+          kind: 'OPENED',
+          firstMail: true,
+          autoClose: true,
+        });
+        await Promise.all([attempts.closeUntaken(), attempts.closeUntaken()]);
+        await attempts.closeUntaken();
+        expect(await rejection(id)).toMatchObject({
+          status: 'REJECTED',
+          scenario: 'TEST_NOT_TAKEN',
+          attemptId,
+        });
+        expect(await listed(id)).toMatchObject({
+          closed: 'REJECTED',
+          autoClosed: true,
+        });
+        const { body } = await http()
+          .get(`/assessment/candidates/${id}/attempts`)
+          .set('Authorization', hr);
+        expect(
+          body.attempts[0].changes.map((c: any) => [c.action, c.actor]),
+        ).toEqual([
+          ['AUTO_CLOSED', 'Hệ thống'],
+          ['AUTO_CLOSE_ON', 'Hệ thống'],
+        ]);
+        const { body: status } = await http()
+          .post(`/recruitment/applications/${id}/status`)
+          .send({ token })
+          .expect(201);
+        expect(status).toMatchObject({ testNotTaken: true });
+        await call('post', '/start', { consent: true }).expect(403);
+        await notices.sweep(night);
+        expect(received).toHaveLength(0);
+        await notices.sweep(morning);
+        expect(received).toHaveLength(1);
+        expect(await report('SENT')).toMatchObject({ kind: 'EXPIRED' });
+        await notices.sweep(morning);
+        expect(received).toHaveLength(1);
+        expect((await list(attemptId)).map((n) => [n.kind, n.status])).toEqual([
+          ['OPENED', 'SENT'],
+          ['EXPIRED', 'SENT'],
+        ]);
+      });
+
+      it('shows a failed closing mail and sends it again only when HR asks', async () => {
+        const { id } = await late();
+        await attempts.closeUntaken();
+        await notices.sweep(morning);
+        await report('FAILED');
+        await notices.sweep(morning);
+        expect(received).toHaveLength(1);
+        expect((await listed(id)).notice).toMatchObject({
+          kind: 'EXPIRED',
+          status: 'FAILED',
+        });
+        await http()
+          .post(`/assessment/notices/${received[0].noticeId}/resend`)
+          .set('Authorization', hr)
+          .expect(201);
+        await notices.sweep(morning);
+        expect(received).toHaveLength(2);
+      });
+
+      it('leaves everyone else to HR', async () => {
+        const cases: [
+          string,
+          (p: Awaited<ReturnType<typeof late>>) => Promise<unknown>,
+        ][] = [
+          [
+            'invited before the rule',
+            ({ attemptId }) =>
+              db.testAttemptChange.deleteMany({ where: { attemptId } }),
+          ],
+          [
+            'no mail confirmed',
+            ({ attemptId }) =>
+              db.testNotice.updateMany({
+                where: { attemptId },
+                data: { status: 'UNKNOWN' },
+              }),
+          ],
+          [
+            'told in the last hours',
+            ({ attemptId }) =>
+              db.testNotice.updateMany({
+                where: { attemptId },
+                data: { sentAt: new Date(Date.now() - 120 * MINUTE) },
+              }),
+          ],
+          [
+            'asked for help',
+            ({ call }) =>
+              call('post', '/support', { note: 'Máy không có camera' }).expect(
+                (r) => expect(r.status).toBeLessThan(300),
+              ),
+          ],
+          [
+            'extended by HR and late again',
+            async ({ attemptId }) => {
+              await extend(attemptId).expect(201);
+              await db.testAttempt.update({
+                where: { id: attemptId },
+                data: { closesAt: new Date(Date.now() - MINUTE) },
+              });
+            },
+          ],
+          [
+            'already started',
+            ({ attemptId }) =>
+              db.testAttempt.update({
+                where: { id: attemptId },
+                data: {
+                  status: 'IN_PROGRESS',
+                  startedAt: new Date(),
+                  expiresAt: new Date(Date.now() + 9 * MINUTE),
+                },
+              }),
+          ],
+          [
+            'has an interview',
+            ({ id }) =>
+              db.candidate.update({
+                where: { id },
+                data: {
+                  parsedSkillsJson: {
+                    interviewSchedule: { status: 'SCHEDULED' },
+                  },
+                },
+              }),
+          ],
+          [
+            'has a mail on its way',
+            async ({ id }) => {
+              const run = await db.evaluationRun.create({
+                data: { candidateId: id, snapshot: {} },
+              });
+              await db.evaluationEvent.create({
+                data: {
+                  evaluationId: run.id,
+                  type: 'DELIVERY_REQUESTED',
+                  data: { action: 'TALENT_POOL', status: 'UNKNOWN' },
+                },
+              });
+            },
+          ],
+          [
+            'kept for later by HR',
+            ({ id }) =>
+              db.candidate.update({
+                where: { id },
+                data: { parsedSkillsJson: { talentPool: { tier: 'A' } } },
+              }),
+          ],
+          [
+            'still has time',
+            ({ attemptId }) =>
+              db.testAttempt.update({
+                where: { id: attemptId },
+                data: { closesAt: new Date(Date.now() + MINUTE) },
+              }),
+          ],
+        ];
+        const people = [];
+        for (const [name, prepare] of cases) {
+          const person = await late();
+          await prepare(person);
+          people.push([name, person.id] as const);
+        }
+        // Someone clear-cut in the same run is still closed.
+        const clear = await late();
+        await attempts.closeUntaken();
+        for (const [name, id] of people)
+          expect([name, await rejection(id)]).toEqual([name, undefined]);
+        expect(await rejection(clear.id)).toBeTruthy();
+        expect(await db.testNotice.count({ where: { kind: 'EXPIRED' } })).toBe(
+          1,
+        );
+      }, 30_000);
+
+      it('never closes for a test HR gave or a paper that was not ready', async () => {
+        const blocked = await late();
+        await db.testAttempt.update({
+          where: { id: blocked.attemptId },
+          data: { closesAt: new Date(Date.now() + 60 * MINUTE) },
+        });
+        await db.testQuestion.updateMany({
+          where: { skill: 'E2E' },
+          data: { status: 'DRAFT' },
+        });
+        for (let i = 0; i < 2; i++)
+          await blocked.call('post', '/start', { consent: true }).expect(409);
+        await db.testAttempt.update({
+          where: { id: blocked.attemptId },
+          data: { closesAt: new Date(Date.now() - MINUTE) },
+        });
+        const short = await late();
+        await attempts.closeUntaken();
+        expect(await rejection(short.id)).toBeUndefined();
+        await db.testQuestion.updateMany({
+          where: { skill: 'E2E' },
+          data: { status: 'APPROVED' },
+        });
+        await attempts.closeUntaken();
+        expect(await rejection(blocked.id)).toBeUndefined();
+        expect(await rejection(short.id)).toBeTruthy();
+        expect(
+          await db.testAttemptChange.count({
+            where: { attemptId: blocked.attemptId, action: 'PAPER_NOT_READY' },
+          }),
+        ).toBe(1);
+      });
+
+      it('either starts or closes when both happen at once', async () => {
+        for (let i = 0; i < 5; i++) {
+          const { id, attemptId, call } = await late();
+          // Still open for start(), already over for the sweep.
+          await db.testAttempt.update({
+            where: { id: attemptId },
+            data: { closesAt: new Date(Date.now() + 60 * MINUTE) },
+          });
+          await db.testNotice.updateMany({
+            where: { attemptId },
+            data: { sentAt: new Date(Date.now() - 5 * DAY) },
+          });
+          const [start] = await Promise.all([
+            call('post', '/start', { consent: true }),
+            attempts.closeUntaken(new Date(Date.now() + 120 * MINUTE)),
+          ]);
+          const { status } = await db.testAttempt.findUniqueOrThrow({
+            where: { id: attemptId },
+          });
+          const closed = !!(await rejection(id));
+          expect([start.status, status, closed]).toEqual(
+            closed
+              ? [403, 'SCHEDULED', true]
+              : [200, 'IN_PROGRESS', false],
+          );
+        }
+      });
+
+      it('opens again when HR gives more time, and drops the waiting mail', async () => {
+        const { id, attemptId, call } = await late();
+        await attempts.closeUntaken();
+        // A refused extension leaves the profile closed.
+        await http()
+          .post(`/assessment/attempts/${attemptId}/changes`)
+          .set('Authorization', hr)
+          .send({ action: 'EXTEND', reason: 'Thử lại', closesAt: '2020-01-01' })
+          .expect(400);
+        expect(await rejection(id)).toBeTruthy();
+        await extend(attemptId).expect(201);
+        expect(await rejection(id)).toBeUndefined();
+        await notices.sweep(morning);
+        expect(received).toHaveLength(0);
+        expect((await list(attemptId)).at(-1)).toMatchObject({
+          kind: 'EXPIRED',
+          status: 'CANCELLED',
+        });
+        await call('post', '/start', { consent: true }).expect(200);
+        // What HR decided stays decided.
+        const other = await late();
+        await db.candidate.update({
+          where: { id: other.id },
+          data: { parsedSkillsJson: { rejection: { status: 'REJECTED' } } },
+        });
+        await extend(other.attemptId).expect(409);
+      });
     });
 
     it('sends nothing to a rejected candidate, even after the request', async () => {

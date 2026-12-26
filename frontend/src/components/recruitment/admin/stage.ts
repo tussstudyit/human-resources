@@ -34,3 +34,10 @@ export function stage(row: Candidate): keyof typeof stages {
     return "review";
   return "evaluated";
 }
+
+/** The name and colour of a stage, telling apart who turned someone down. */
+export function stageLabel(row: Candidate): readonly [string, string] {
+  return profile(row)?.rejection?.scenario === "TEST_NOT_TAKEN"
+    ? ["Tự loại do quá hạn làm bài", "gray"]
+    : stages[stage(row)];
+}

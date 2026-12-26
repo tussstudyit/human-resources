@@ -19,6 +19,9 @@ const names: Record<AttemptChange['action'], string> = {
   ACCEPTED: 'Chấp nhận kết quả',
   NOT_PASSED: 'Xác nhận không đạt',
   INVITE_ANYWAY: 'Vẫn mời phỏng vấn',
+  AUTO_CLOSE_ON: 'Mời thi tự động',
+  AUTO_CLOSED: 'Tự loại do quá hạn làm bài',
+  PAPER_NOT_READY: 'Đề chưa sẵn sàng',
 };
 
 /** Test results of one candidate, inside their profile. */
@@ -249,6 +252,7 @@ const mails: Record<TestNotice['kind'], string> = {
   OPENED: 'Bài thi đã mở',
   CLOSING: 'Nhắc trước khi đóng 24 giờ',
   REMINDER: 'HR nhắc làm bài',
+  EXPIRED: 'Báo hồ sơ đã đóng',
 };
 export function mailState({
   status,
@@ -301,7 +305,12 @@ function Notices({
       <ul className="space-y-1">
         {notices.map((n) => (
           <li key={n.id}>
-            {mails[n.kind]}: {mailState(n)}.{' '}
+            {mails[n.kind]}: {mailState(n)}
+            {n.kind === 'EXPIRED' &&
+              n.status === 'WAITING' &&
+              !n.detail &&
+              ' (chỉ gửi từ 8 đến 21 giờ)'}
+            .{' '}
             {(n.status === 'FAILED' || n.status === 'UNKNOWN') && (
               <button
                 className="font-semibold text-rose-700 underline"

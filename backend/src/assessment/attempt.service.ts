@@ -30,13 +30,20 @@ import {
   type PaperQuestion,
 } from './paper.js';
 import { skillKey } from './skills.js';
-import { recruitmentClosed } from '../recruitment/candidate-stage.js';
+import {
+  closedForTest,
+  recruitmentClosed,
+  TEST_NOT_TAKEN,
+} from '../recruitment/candidate-stage.js';
 import { ensureNoPendingDelivery } from '../recruitment/delivery-policy.js';
 import { photoFile, removePhotos, savePhoto } from './photo-files.js';
 
 type Tx = Prisma.TransactionClient;
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const MINUTE = 60_000;
+const DAY = 1440 * MINUTE;
+/** Who made a change that no person made. */
+export const SYSTEM = 'SYSTEM';
 /** Photos are kept this long after a test, then deleted. */
 export const PHOTO_DAYS = 30;
 
@@ -45,6 +52,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('TestAttempts');
   private timer?: NodeJS.Timeout;
   private cleaner?: NodeJS.Timeout;
+  private closer?: NodeJS.Timeout;
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
@@ -58,6 +66,12 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       );
     }, 15_000);
     this.timer.unref();
+    this.closer = setInterval(() => {
+      this.closeUntaken().catch(() =>
+        this.logger.error('Could not close tests that were not taken'),
+      );
+    }, MINUTE);
+    this.closer.unref();
     const clean = () =>
       this.removeOldPhotos().catch(() =>
         this.logger.error('Could not remove old test photos'),
@@ -69,6 +83,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     clearInterval(this.timer);
     clearInterval(this.cleaner);
+    clearInterval(this.closer);
   }
 
   async removeOldPhotos(now = new Date()) {
@@ -170,9 +185,143 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         skills: test.skills as Prisma.InputJsonValue,
         blueprint: test.blueprint ?? undefined,
         passPercent: test.passPercent,
+        // Only who was told so in the mail is turned down later.
+        changes: {
+          create: {
+            action: 'AUTO_CLOSE_ON',
+            reason: 'Quá hạn mà chưa vào thi thì hồ sơ tự đóng',
+            actorId: SYSTEM,
+          },
+        },
       },
     });
     return true;
+  }
+
+  /**
+   * Turns down who was invited automatically and let the time pass. Everything
+   * that is not clear-cut stays for HR. Repeating this is safe.
+   */
+  async closeUntaken(now = new Date()) {
+    const late = await this.prisma.testAttempt.findMany({
+      where: {
+        status: 'SCHEDULED',
+        closesAt: { lt: now, gt: new Date(now.getTime() - 30 * DAY) },
+        supportAt: null,
+        changes: { some: { action: 'AUTO_CLOSE_ON' } },
+        notices: { some: { status: 'SENT' } },
+        NOT: { changes: { some: { action: 'AUTO_CLOSED' } } },
+      },
+      select: { id: true, candidateId: true },
+      orderBy: { closesAt: 'asc' },
+    });
+    for (const { id, candidateId } of late)
+      try {
+        await this.prisma.$transaction((tx) =>
+          this.closeOne(tx, id, candidateId, now),
+        );
+      } catch {
+        this.logger.error(`Could not close the untaken test ${id}`);
+      }
+  }
+  private async closeOne(tx: Tx, id: string, candidateId: string, now: Date) {
+    // The candidate first, then the test, as start() does.
+    await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM test_attempts WHERE id=${id} FOR UPDATE`;
+    const { candidate, changes, notices, ...attempt } =
+      await tx.testAttempt.findUniqueOrThrow({
+        where: { id },
+        include: {
+          changes: { select: { action: true } },
+          notices: { select: { status: true, sentAt: true } },
+          candidate: { select: { parsedSkillsJson: true } },
+        },
+      });
+    const data = candidate.parsedSkillsJson as any;
+    const did = (...actions: string[]) =>
+      changes.some((c) => actions.includes(c.action));
+    if (
+      attempt.status !== 'SCHEDULED' ||
+      attempt.closesAt >= now ||
+      attempt.supportAt ||
+      !did('AUTO_CLOSE_ON') ||
+      did('EXTEND', 'AUTO_CLOSED', 'PAPER_NOT_READY') ||
+      // Told at least a day before the end, not in the last minute.
+      !notices.some(
+        (n) =>
+          n.status === 'SENT' &&
+          n.sentAt &&
+          n.sentAt.getTime() <= attempt.closesAt.getTime() - DAY,
+      ) ||
+      recruitmentClosed(data) ||
+      data?.interviewSchedule ||
+      (await tx.testAttempt.count({
+        where: { candidateId, number: { gt: attempt.number } },
+      })) ||
+      (await this.deliveryPending(tx, candidateId)) ||
+      !(await this.draw(tx, attempt))
+    )
+      return false;
+    await tx.candidate.update({
+      where: { id: candidateId },
+      data: {
+        parsedSkillsJson: {
+          // Very old rows hold only a list of skills.
+          ...(Array.isArray(data) ? { skills: data } : data),
+          rejection: {
+            status: 'REJECTED',
+            rejectedAt: now.toISOString(),
+            emailSent: false,
+            scenario: TEST_NOT_TAKEN,
+            attemptId: id,
+          },
+        },
+      },
+    });
+    await tx.testAttemptChange.create({
+      data: {
+        attemptId: id,
+        action: 'AUTO_CLOSED',
+        reason: 'Không vào thi trước khi bài thi đóng',
+        actorId: SYSTEM,
+      },
+    });
+    // The one mail about it. NoticeService sends it in the morning.
+    await tx.testNotice.create({
+      data: { attemptId: id, kind: 'EXPIRED', forAt: attempt.closesAt },
+    });
+    return true;
+  }
+  private deliveryPending(tx: Tx, candidateId: string) {
+    return ensureNoPendingDelivery(tx, candidateId).then(
+      () => false,
+      (error) => {
+        if (error instanceof ConflictException) return true;
+        throw error;
+      },
+    );
+  }
+  /** Null when the approved questions do not fill this test. */
+  private async draw(tx: Tx, attempt: TestAttempt) {
+    const wanted = new Set((attempt.skills as string[]).map(skillKey));
+    const names = await tx.testQuestion.findMany({
+      where: { status: 'APPROVED' },
+      distinct: ['skill'],
+      select: { skill: true },
+    });
+    const bank = await tx.testQuestion.findMany({
+      where: {
+        status: 'APPROVED',
+        skill: {
+          in: names
+            .map((n) => n.skill)
+            .filter((name) => wanted.has(skillKey(name))),
+        },
+      },
+    });
+    return attempt.blueprint
+      ? drawByBlueprint(bank, attempt.blueprint as BlueprintRow[])
+      : drawPaper(bank, attempt.questionCount);
   }
 
   // ---------------------------------------------------------------- candidate
@@ -203,30 +352,24 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           throw new ForbiddenException(
             'Bài thi đã đóng. Hãy liên hệ bộ phận tuyển dụng nếu bạn cần hỗ trợ.',
           );
-        const wanted = new Set((attempt.skills as string[]).map(skillKey));
-        const names = await tx.testQuestion.findMany({
-          where: { status: 'APPROVED' },
-          distinct: ['skill'],
-          select: { skill: true },
-        });
-        const bank = await tx.testQuestion.findMany({
-          where: {
-            status: 'APPROVED',
-            skill: {
-              in: names
-                .map((n) => n.skill)
-                .filter((name) => wanted.has(skillKey(name))),
-            },
-          },
-        });
-        const paper = attempt.blueprint
-          ? drawByBlueprint(bank, attempt.blueprint as BlueprintRow[])
-          : drawPaper(bank, attempt.questionCount);
+        const paper = await this.draw(tx, attempt);
         if (!paper) {
           this.logger.error(`Not enough approved questions for test ${id}`);
-          throw new ConflictException(
-            'Đề thi chưa sẵn sàng. Lượt thi của bạn vẫn được giữ, hãy thử lại sau hoặc liên hệ bộ phận tuyển dụng.',
-          );
+          // Our fault, so this person is never turned down for being late.
+          if (
+            !(await tx.testAttemptChange.count({
+              where: { attemptId: id, action: 'PAPER_NOT_READY' },
+            }))
+          )
+            await tx.testAttemptChange.create({
+              data: {
+                attemptId: id,
+                action: 'PAPER_NOT_READY',
+                reason: 'Ứng viên vào thi khi đề chưa đủ câu đã duyệt',
+                actorId: SYSTEM,
+              },
+            });
+          return 'NOT_READY';
         }
         attempt = await tx.testAttempt.update({
           where: { id },
@@ -279,6 +422,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     });
     // Let locked() commit an automatic submission before reporting a conflict.
     if (!result) throw new ConflictException('Bài thi này đã nộp.');
+    if (result === 'NOT_READY')
+      throw new ConflictException(
+        'Đề thi chưa sẵn sàng. Lượt thi của bạn vẫn được giữ, hãy thử lại sau hoặc liên hệ bộ phận tuyển dụng.',
+      );
     return result;
   }
 
@@ -465,7 +612,10 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
           : null,
         changes: changes.map(({ actorId, ...change }) => ({
           ...change,
-          actor: names.get(actorId) ?? 'Tài khoản đã xóa',
+          actor:
+            actorId === SYSTEM
+              ? 'Hệ thống'
+              : (names.get(actorId) ?? 'Tài khoản đã xóa'),
         })),
       })),
     };
@@ -531,6 +681,9 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
     });
     if (!found) throw new NotFoundException('Không tìm thấy bài thi.');
     const result = await this.prisma.$transaction(async (tx) => {
+      // More time takes back what the system did, never a decision of HR. An
+      // error below undoes this as well.
+      if (dto.action === 'EXTEND') await this.reopen(tx, found.candidateId, id);
       await this.ensureNotTurnedDown(tx, found.candidateId);
       const attempt = await this.locked(tx, id);
       if (attempt.status === 'SUBMITTED') return null;
@@ -630,7 +783,27 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
         message: 'Bài thi đang mở ở một cửa sổ khác.',
       });
   }
-  /** Locks the attempt and submits it first if its time is already over. */
+  private async reopen(tx: Tx, candidateId: string, attemptId: string) {
+    await tx.$queryRaw`SELECT id FROM candidates WHERE id=${candidateId} FOR UPDATE`;
+    const { parsedSkillsJson } = await tx.candidate.findUniqueOrThrow({
+      where: { id: candidateId },
+      select: { parsedSkillsJson: true },
+    });
+    if (!closedForTest(parsedSkillsJson, attemptId)) return;
+    const { rejection: _, ...rest } = parsedSkillsJson as Prisma.JsonObject;
+    await tx.candidate.update({
+      where: { id: candidateId },
+      data: { parsedSkillsJson: rest as Prisma.InputJsonObject },
+    });
+    await tx.testNotice.updateMany({
+      where: {
+        attemptId,
+        kind: 'EXPIRED',
+        status: { in: ['WAITING', 'REQUESTED', 'FAILED'] },
+      },
+      data: { status: 'CANCELLED' },
+    });
+  }
   /**
    * No new chance once the outcome is decided or its mail is on the way. Locks
    * the candidate, always before the test, as sending that mail does.
@@ -648,6 +821,7 @@ export class AttemptService implements OnModuleInit, OnModuleDestroy {
       );
     await ensureNoPendingDelivery(tx, candidateId);
   }
+  /** Locks the attempt and submits it first if its time is already over. */
   private async locked(tx: Tx, id: string): Promise<TestAttempt> {
     await tx.$queryRaw`SELECT id FROM test_attempts WHERE id=${id} FOR UPDATE`;
     const attempt = await tx.testAttempt.findUnique({ where: { id } });

@@ -18,6 +18,7 @@ type RecordData = {
   title: string;
   createdAt: string;
   status: keyof typeof stages;
+  testNotTaken?: boolean;
   interview: null | {
     time: string;
     meetUrl?: string;
@@ -166,6 +167,13 @@ function TrackingDetails({
                   <p className="mt-1">
                     Giữ riêng liên kết này để kiểm tra phản hồi từ bộ phận tuyển
                     dụng.
+                  </p>
+                )}
+                {data.testNotTaken && (
+                  <p className="mt-1">
+                    Đã hết hạn làm bài thi trắc nghiệm mà chúng tôi chưa nhận
+                    được bài làm, nên hồ sơ này đã đóng. Nếu bạn gặp sự cố kỹ
+                    thuật, hãy trả lời thư mời thi để được hỗ trợ.
                   </p>
                 )}
                 {data.status === "REJECTED" && (

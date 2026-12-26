@@ -52,8 +52,8 @@ export default function JobExam({
   const [settings, setSettings] = useState<Settings>({
     enabled: job.test?.enabled ?? false,
     durationMinutes: job.test?.durationMinutes ?? 30,
-    openAfterDays: job.test?.openAfterDays ?? 1,
-    closeAfterDays: job.test?.closeAfterDays ?? 3,
+    openAfterDays: job.test?.openAfterDays ?? 0,
+    closeAfterDays: job.test?.closeAfterDays ?? 7,
     passPercent: job.test?.passPercent ?? 60,
   });
   const [level, setLevel] = useState<JobLevel>(job.analysis?.level ?? 'MIDDLE');
@@ -422,7 +422,8 @@ export default function JobExam({
         </div>
         <p className="text-slate-600">
           Ngày tính từ lúc mời, sau khi chấm CV xong, theo giờ Việt Nam. Đổi
-          điểm đạt không ảnh hưởng người đã được mời.
+          điểm đạt không ảnh hưởng người đã được mời. Ai được mời tự động mà
+          không vào thi trước khi bài đóng sẽ bị loại và nhận thư báo.
         </p>
         <label className="flex items-center gap-2 font-medium">
           <input

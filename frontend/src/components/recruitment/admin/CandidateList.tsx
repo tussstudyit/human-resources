@@ -21,7 +21,7 @@ import {
 import { useToastStore } from "@/store/useToastStore";
 import { ScoringTimeline } from "./ScoringTimeline";
 import { labels, reasons } from "./assessmentCopy";
-import { profile, stage, stages } from "./stage";
+import { profile, stage, stageLabel } from "./stage";
 
 type ListProps = {
   candidates: Candidate[];
@@ -423,7 +423,7 @@ export default function CandidateList({
         </div>
         {candidates.map((row) => {
           const active = selected.id === row.id;
-          const [label, color] = stages[stage(row)];
+          const [label, color] = stageLabel(row);
           return (
             <button
               className="uc-person"

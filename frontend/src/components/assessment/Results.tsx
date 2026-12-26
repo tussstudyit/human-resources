@@ -29,7 +29,7 @@ const states: Record<ExamResult['state'], string> = {
   AWAITING_CV: 'Chờ chấm CV xong để mời',
   WAITING: 'Đã mời, chưa tới ngày mở',
   OPEN: 'Đang mở, chưa vào thi',
-  MISSED: 'Quá hạn, không vào thi',
+  MISSED: 'Quá hạn chưa thi, cần HR xem',
   IN_PROGRESS: 'Đang làm bài',
   SUBMITTED: 'Đã nộp',
 };
@@ -46,6 +46,7 @@ const decisions: Record<Decision, string> = {
 
 /** What happens to this person now, in one line. */
 function standing(r: ExamResult) {
+  if (r.autoClosed) return 'Tự loại do quá hạn làm bài';
   if (r.closed === 'REJECTED') return 'Đã gửi thư kết quả';
   if (r.closed) return 'Đã lưu kho nhân tài';
   if (r.interviewAt) return 'Phỏng vấn lúc ' + showTime(r.interviewAt);
@@ -60,7 +61,7 @@ function standing(r: ExamResult) {
 }
 /** The newest mail about a test nobody took yet, when it may not have arrived. */
 const mailProblem = (r: ExamResult) =>
-  !r.closed &&
+  (!r.closed || (r.autoClosed && r.notice?.kind === 'EXPIRED')) &&
   ['WAITING', 'OPEN', 'MISSED'].includes(r.state) &&
   (r.notice?.status === 'FAILED' || r.notice?.status === 'UNKNOWN')
     ? r.notice
@@ -85,7 +86,7 @@ function MailProblem({
         onClick={open}
       >
         {/* After the deadline a mail is only sent once HR gives more time. */}
-        {r.state === 'MISSED' ? 'Mở hồ sơ' : 'Mở hồ sơ để gửi lại'}
+        {r.state === 'MISSED' && !r.autoClosed ? 'Mở hồ sơ' : 'Mở hồ sơ để gửi lại'}
       </button>
     </div>
   );
