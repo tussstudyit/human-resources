@@ -154,6 +154,8 @@ export class AiService implements OnModuleInit {
       baseUrl: this.ollamaBaseUrl,
       model: this.llmModel,
       temperature: 0.2,
+      numPredict: Number(process.env.OLLAMA_CHAT_NUM_PREDICT || 320),
+      numCtx: Number(process.env.OLLAMA_CHAT_NUM_CTX || 3072),
     });
     this.jsonModel = new ChatOllama({
       baseUrl: this.ollamaBaseUrl,
