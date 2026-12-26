@@ -34,7 +34,7 @@ interface AuthState {
     fullName: string;
     role?: Role;
     departmentId?: string;
-  }) => Promise<void>;
+  }) => Promise<{ pendingApproval: boolean; message: string }>;
   logout: () => void;
   initAuth: () => Promise<void>;
   clearError: () => void;
@@ -145,7 +145,27 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await api.post('/auth/register', data);
-      const { user, accessToken } = res.data;
+      const { user, accessToken, pendingApproval, message } = res.data;
+      if (pendingApproval || !accessToken) {
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+        }
+        set({
+          user: null,
+          token: null,
+          isAuthenticated: false,
+          isInitialized: true,
+          isLoading: false,
+          error: null,
+        });
+        return {
+          pendingApproval: true,
+          message:
+            message ||
+            'Đăng ký thành công! Tài khoản đang chờ Bộ phận HR phê duyệt.',
+        };
+      }
       localStorage.setItem('token', accessToken);
       localStorage.setItem('user', JSON.stringify(user));
       set({
@@ -156,6 +176,10 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoading: false,
         error: null,
       });
+      return {
+        pendingApproval: false,
+        message: message || 'Đăng ký tài khoản thành công',
+      };
     } catch (err: unknown) {
       let message = 'Đăng ký không thành công';
       if (axios.isAxiosError(err)) {

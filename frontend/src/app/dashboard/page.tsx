@@ -76,9 +76,90 @@ export default function DashboardPage() {
   const [aiStatusLoading, setAiStatusLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'ACTIVE'>('ALL');
+  const [userActionBusyId, setUserActionBusyId] = useState<string | null>(null);
+  const [userActionNotice, setUserActionNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [activeBottomView, setActiveBottomView] = useState<'ALL' | 'EMPLOYEES' | 'DEPARTMENTS'>('ALL');
   const [employeePage, setEmployeePage] = useState(1);
   const EMPLOYEES_PER_PAGE = 8;
+
+  const refreshEmployees = useCallback(async () => {
+    try {
+      const res = await api.get('/auth/users');
+      setEmployees(res.data);
+    } catch (error) {
+      console.error('Lỗi tải users:', error);
+    }
+  }, []);
+
+  const handleApproveUser = async (emp: Employee) => {
+    setUserActionBusyId(emp.id);
+    setUserActionNotice(null);
+    try {
+      const res = await api.patch(`/auth/users/${emp.id}/approve`);
+      setUserActionNotice({
+        type: 'success',
+        text: res.data?.message || `Đã phê duyệt tài khoản ${emp.fullName}`,
+      });
+      await refreshEmployees();
+    } catch (err: any) {
+      setUserActionNotice({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể phê duyệt tài khoản.',
+      });
+    } finally {
+      setUserActionBusyId(null);
+    }
+  };
+
+  const handleRejectPendingUser = async (emp: Employee) => {
+    if (!window.confirm(`Từ chối và xóa yêu cầu đăng ký của ${emp.fullName} (${emp.email})?`)) {
+      return;
+    }
+    setUserActionBusyId(emp.id);
+    setUserActionNotice(null);
+    try {
+      const res = await api.delete(`/auth/users/${emp.id}/reject`);
+      setUserActionNotice({
+        type: 'success',
+        text: res.data?.message || `Đã từ chối tài khoản ${emp.fullName}`,
+      });
+      await refreshEmployees();
+    } catch (err: any) {
+      setUserActionNotice({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể từ chối tài khoản.',
+      });
+    } finally {
+      setUserActionBusyId(null);
+    }
+  };
+
+  const handleDeactivateUser = async (emp: Employee) => {
+    if (!window.confirm(`Tạm khóa tài khoản ${emp.fullName} (${emp.email})?`)) {
+      return;
+    }
+    setUserActionBusyId(emp.id);
+    setUserActionNotice(null);
+    try {
+      const res = await api.patch(`/auth/users/${emp.id}/deactivate`);
+      setUserActionNotice({
+        type: 'success',
+        text: res.data?.message || `Đã tạm khóa tài khoản ${emp.fullName}`,
+      });
+      await refreshEmployees();
+    } catch (err: any) {
+      setUserActionNotice({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể khóa tài khoản.',
+      });
+    } finally {
+      setUserActionBusyId(null);
+    }
+  };
 
   const refreshAiStatus = useCallback(async () => {
     setAiStatusLoading(true);
@@ -93,7 +174,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     setEmployeePage(1);
-  }, [searchTerm, selectedDeptFilter]);
+  }, [searchTerm, selectedDeptFilter, statusFilter]);
 
   useEffect(() => {
     initAuth();
@@ -125,6 +206,11 @@ export default function DashboardPage() {
     }
   }, [isAuthenticated, refreshAiStatus]);
 
+  const pendingEmployeesCount = useMemo(
+    () => employees.filter((e) => !e.isActive).length,
+    [employees],
+  );
+
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
       const matchesSearch =
@@ -132,9 +218,12 @@ export default function DashboardPage() {
         emp.email.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesDept =
         selectedDeptFilter === 'ALL' || emp.department?.id === selectedDeptFilter;
-      return matchesSearch && matchesDept;
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'PENDING' ? !emp.isActive : emp.isActive);
+      return matchesSearch && matchesDept && matchesStatus;
     });
-  }, [employees, searchTerm, selectedDeptFilter]);
+  }, [employees, searchTerm, selectedDeptFilter, statusFilter]);
 
   const totalEmployeePages = Math.max(1, Math.ceil(filteredEmployees.length / EMPLOYEES_PER_PAGE));
   const paginatedEmployees = useMemo(() => {
@@ -350,9 +439,9 @@ export default function DashboardPage() {
                     <Users className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <h3 className="text-2xl font-semibold text-[#171717] tracking-tight">{employees.length}</h3>
-                  <span className="inline-flex items-center text-[11px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
+                  <h3 className="text-2xl leading-none font-semibold text-[#171717] tracking-tight">{employees.length}</h3>
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap text-[11px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                     <TrendingUp className="h-3 w-3 mr-1" aria-hidden="true" />
                     +8.5%
                   </span>
@@ -387,9 +476,9 @@ export default function DashboardPage() {
                     <Building2 className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <h3 className="text-2xl font-semibold text-[#171717] tracking-tight">{departments.length}</h3>
-                  <span className="text-[11px] font-mono text-[#4d4d4d] bg-[#f2f2f2] px-1.5 py-0.5 rounded border border-[#ebebeb]">
+                <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
+                  <h3 className="text-2xl leading-none font-semibold text-[#171717] tracking-tight">{departments.length}</h3>
+                  <span className="shrink-0 whitespace-nowrap text-[11px] font-mono text-[#4d4d4d] bg-[#f2f2f2] px-1.5 py-0.5 rounded border border-[#ebebeb]">
                     Đang hoạt động
                   </span>
                 </div>
@@ -423,9 +512,9 @@ export default function DashboardPage() {
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <h3 className="text-2xl font-semibold text-[#171717] tracking-tight">5 Agents</h3>
-                  <span className="inline-flex items-center text-[10px] font-mono font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
+                  <h3 className="text-2xl leading-none font-semibold text-[#171717] tracking-tight">5 Agents</h3>
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap text-[10px] font-mono font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 mr-1 animate-pulse"></span>
                     ONLINE (ACTIVE)
                   </span>
@@ -460,11 +549,14 @@ export default function DashboardPage() {
                     <Building2 className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <h3 className="text-base font-semibold text-[#171717] truncate">
+                <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
+                  <h3
+                    className="min-w-0 flex-1 truncate text-base leading-5 font-semibold text-[#171717]"
+                    title={user.department?.name || 'Chưa phân bổ'}
+                  >
                     {user.department?.name || 'Chưa phân bổ'}
                   </h3>
-                  <span className="text-[10px] font-mono text-[#4d4d4d] bg-[#f2f2f2] px-1.5 py-0.5 rounded border border-[#ebebeb]">
+                  <span className="shrink-0 whitespace-nowrap text-[10px] font-mono text-[#4d4d4d] bg-[#f2f2f2] px-1.5 py-0.5 rounded border border-[#ebebeb]">
                     {totalCandidates} Hồ sơ
                   </span>
                 </div>
@@ -1083,40 +1175,75 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Department Quick Filter Pills */}
-                {departments.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                    <span className="text-[10px] font-mono text-[#8f8f8f] mr-1 flex items-center gap-1">
-                      <Filter className="h-3 w-3" aria-hidden="true" />
-                      BỘ LỌC:
-                    </span>
-                    <button
-                      onClick={() => setSelectedDeptFilter('ALL')}
-                      className={`px-2.5 py-1 rounded-[6px] text-xs font-mono transition-colors cursor-pointer ${
-                        selectedDeptFilter === 'ALL'
-                          ? 'bg-[#171717] text-white font-medium'
+                {/* Department & Approval Status Quick Filter Pills */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  <span className="text-[10px] font-mono text-[#8f8f8f] mr-1 flex items-center gap-1">
+                    <Filter className="h-3 w-3" aria-hidden="true" />
+                    BỘ LỌC:
+                  </span>
+                  <button
+                    onClick={() => {
+                      setStatusFilter('ALL');
+                      setSelectedDeptFilter('ALL');
+                    }}
+                    className={`px-2.5 py-1 rounded-[6px] text-xs font-mono transition-colors cursor-pointer ${
+                      statusFilter === 'ALL' && selectedDeptFilter === 'ALL'
+                        ? 'bg-[#171717] text-white font-medium'
+                        : 'bg-[#fafafa] text-[#4d4d4d] border border-[#ebebeb] hover:bg-[#f2f2f2]'
+                    }`}
+                  >
+                    Tất cả ({employees.length})
+                  </button>
+                  <button
+                    onClick={() =>
+                      setStatusFilter((prev) => (prev === 'PENDING' ? 'ALL' : 'PENDING'))
+                    }
+                    className={`px-2.5 py-1 rounded-[6px] text-xs font-mono transition-colors cursor-pointer ${
+                      statusFilter === 'PENDING'
+                        ? 'bg-amber-600 text-white font-medium shadow-xs'
+                        : pendingEmployeesCount > 0
+                          ? 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 font-semibold'
                           : 'bg-[#fafafa] text-[#4d4d4d] border border-[#ebebeb] hover:bg-[#f2f2f2]'
-                      }`}
+                    }`}
+                  >
+                    Chờ HR duyệt ({pendingEmployeesCount})
+                  </button>
+                  {departments.map((dept) => {
+                    const isSelected = selectedDeptFilter === dept.id;
+                    const count = employees.filter((e) => e.department?.id === dept.id).length;
+                    return (
+                      <button
+                        key={dept.id}
+                        onClick={() => setSelectedDeptFilter(isSelected ? 'ALL' : dept.id)}
+                        className={`px-2.5 py-1 rounded-[6px] text-xs font-mono transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-red-600 text-white font-medium shadow-xs'
+                            : 'bg-[#fafafa] text-[#4d4d4d] border border-[#ebebeb] hover:bg-[#f2f2f2]'
+                        }`}
+                      >
+                        {dept.name} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {userActionNotice && (
+                  <div
+                    className={`rounded-lg px-3 py-2 text-xs font-medium border flex items-center justify-between ${
+                      userActionNotice.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    <span>{userActionNotice.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setUserActionNotice(null)}
+                      className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+                      aria-label="Đóng thông báo"
                     >
-                      Tất cả ({employees.length})
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                    {departments.map((dept) => {
-                      const isSelected = selectedDeptFilter === dept.id;
-                      const count = employees.filter((e) => e.department?.id === dept.id).length;
-                      return (
-                        <button
-                          key={dept.id}
-                          onClick={() => setSelectedDeptFilter(isSelected ? 'ALL' : dept.id)}
-                          className={`px-2.5 py-1 rounded-[6px] text-xs font-mono transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-red-600 text-white font-medium shadow-xs'
-                              : 'bg-[#fafafa] text-[#4d4d4d] border border-[#ebebeb] hover:bg-[#f2f2f2]'
-                          }`}
-                        >
-                          {dept.name} ({count})
-                        </button>
-                      );
-                    })}
                   </div>
                 )}
               </div>
@@ -1130,11 +1257,17 @@ export default function DashboardPage() {
                       <th className="px-5 py-2.5">Vai trò</th>
                       <th className="px-5 py-2.5">Phòng ban</th>
                       <th className="px-5 py-2.5 text-center">Trạng thái</th>
+                      <th className="px-5 py-2.5 text-right">Duyệt / Quản lý</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ebebeb]">
                     {paginatedEmployees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-[#fafafa] transition-colors">
+                      <tr
+                        key={emp.id}
+                        className={`hover:bg-[#fafafa] transition-colors ${
+                          !emp.isActive ? 'bg-amber-50/40' : ''
+                        }`}
+                      >
                         <td className="px-5 py-3 font-medium text-[#171717]">
                           <div className="flex items-center space-x-2">
                             <div className="h-6 w-6 rounded-[4px] bg-[#171717] text-white flex items-center justify-center font-bold text-[10px] uppercase">
@@ -1157,15 +1290,54 @@ export default function DashboardPage() {
                           {emp.department?.name || <span className="text-[#8f8f8f] font-mono">Chưa phân bổ</span>}
                         </td>
                         <td className="px-5 py-3 text-center">
-                          <span className="font-mono text-[10px] text-[#166534] bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 rounded-[4px]">
-                            ACTIVE
-                          </span>
+                          {emp.isActive ? (
+                            <span className="font-mono text-[10px] text-[#166534] bg-[#f0fdf4] border border-[#bbf7d0] px-2 py-0.5 rounded-[4px]">
+                              ACTIVE
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[10px] text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-[4px] font-semibold">
+                              CHỜ HR DUYỆT
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          {emp.role === 'HR' ? (
+                            <span className="font-mono text-[10px] text-[#8f8f8f]">Quản trị</span>
+                          ) : !emp.isActive ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={userActionBusyId === emp.id}
+                                onClick={() => void handleApproveUser(emp)}
+                                className="px-2.5 py-1 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                Duyệt
+                              </button>
+                              <button
+                                type="button"
+                                disabled={userActionBusyId === emp.id}
+                                onClick={() => void handleRejectPendingUser(emp)}
+                                className="px-2 py-1 rounded-[5px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                Từ chối
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={userActionBusyId === emp.id}
+                              onClick={() => void handleDeactivateUser(emp)}
+                              className="px-2 py-1 rounded-[5px] border border-[#ebebeb] bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-[#4d4d4d] text-[11px] font-medium disabled:opacity-50 cursor-pointer"
+                            >
+                              Tạm khóa
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
                     {filteredEmployees.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-5 py-10 text-center">
+                        <td colSpan={6} className="px-5 py-10 text-center">
                           <div className="max-w-xs mx-auto space-y-2">
                             <div className="h-9 w-9 mx-auto rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
                               <Search className="h-4 w-4" aria-hidden="true" />

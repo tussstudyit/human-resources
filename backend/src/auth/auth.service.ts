@@ -1,4 +1,12 @@
-import { ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import axios from 'axios';
@@ -28,13 +36,15 @@ export class AuthService {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(dto.password, salt);
 
-    // 3. Tạo User trong cơ sở dữ liệu
+    // 3. Tạo tài khoản Nhân viên ở trạng thái CHỜ HR DUYỆT (isActive = false)
+    // Tránh trường hợp ứng viên / khách bên ngoài tự đăng ký rồi xem tài liệu nội bộ công ty.
     const user = await this.prisma.user.create({
       data: {
         email: dto.email.toLowerCase(),
         password: hashedPassword,
         fullName: dto.fullName,
         role: 'EMPLOYEE',
+        isActive: false,
         departmentId: dto.departmentId || null,
       },
       include: {
@@ -42,19 +52,18 @@ export class AuthService {
       },
     });
 
-    // 4. Bắn Webhook sang n8n để kích hoạt workflow gửi Welcome Email
+    // 4. Bắn Webhook sang n8n (nếu có cấu hình)
     this.sendWelcomeWebhookToN8n(user).catch((err) => {
       this.logger.warn(`Không thể gửi Webhook tới n8n: ${err.message}`);
     });
 
-    // 5. Cấp phát JWT token
-    const token = await this.generateToken(user.id, user.email, user.role);
-
     const { password, ...userWithoutPassword } = user;
     return {
-      message: 'Đăng ký tài khoản thành công',
+      message:
+        'Đăng ký thành công! Tài khoản của bạn đang chờ Bộ phận HR phê duyệt trước khi đăng nhập vào hệ thống nội bộ.',
+      pendingApproval: true,
       user: userWithoutPassword,
-      accessToken: token,
+      accessToken: null,
     };
   }
 
@@ -69,14 +78,16 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
-    if (!user.isActive) {
-      throw new UnauthorizedException('Tài khoản của bạn đã bị vô hiệu hóa');
-    }
-
     // 2. Kiểm tra mật khẩu
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
     if (!isPasswordValid) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException(
+        'Tài khoản của bạn đang chờ Bộ phận HR phê duyệt hoặc đã bị tạm khóa. Vui lòng liên hệ Phòng Nhân sự.',
+      );
     }
 
     // 3. Cấp phát JWT token
@@ -105,9 +116,74 @@ export class AuthService {
   async getAllUsers() {
     const users = await this.prisma.user.findMany({
       include: { department: true },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ isActive: 'asc' }, { createdAt: 'desc' }],
     });
     return users.map(({ password, ...u }) => u);
+  }
+
+  async approveUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { department: true },
+    });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản nhân sự');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { isActive: true },
+      include: { department: true },
+    });
+    const { password, ...safeUser } = updated;
+    return {
+      message: `Đã phê duyệt tài khoản ${updated.fullName} (${updated.email})`,
+      user: safeUser,
+    };
+  }
+
+  async deactivateUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản nhân sự');
+    }
+    if (user.role === 'HR') {
+      throw new ForbiddenException('Không thể khóa tài khoản Quản trị HR công ty');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { isActive: false },
+      include: { department: true },
+    });
+    const { password, ...safeUser } = updated;
+    return {
+      message: `Đã tạm khóa tài khoản ${updated.fullName} (${updated.email})`,
+      user: safeUser,
+    };
+  }
+
+  async rejectPendingUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản nhân sự');
+    }
+    if (user.role === 'HR') {
+      throw new ForbiddenException('Không thể xóa tài khoản Quản trị HR công ty');
+    }
+    if (user.isActive) {
+      throw new BadRequestException(
+        'Tài khoản đã được kích hoạt. Hãy dùng chức năng tạm khóa thay vì từ chối đăng ký.',
+      );
+    }
+    await this.prisma.user.delete({ where: { id: userId } });
+    return {
+      deleted: true,
+      id: userId,
+      message: `Đã từ chối và xóa yêu cầu đăng ký của ${user.fullName} (${user.email})`,
+    };
   }
 
   private async generateToken(userId: string, email: string, role: string): Promise<string> {

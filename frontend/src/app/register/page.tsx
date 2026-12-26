@@ -12,6 +12,7 @@ import {
   Building,
   ArrowRight,
   AlertCircle,
+  CheckCircle2,
   Shield,
   Eye,
   EyeOff,
@@ -34,6 +35,7 @@ export default function RegisterPage() {
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState<Department[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -50,16 +52,21 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearError();
+    setPendingNotice(null);
     setIsSubmitting(true);
     try {
-      await register({
+      const res = await register({
         email,
         password,
         fullName,
         role: 'EMPLOYEE',
         departmentId: departmentId || undefined,
       });
-      router.push('/');
+      if (res?.pendingApproval) {
+        setPendingNotice(res.message);
+      } else {
+        router.push('/');
+      }
     } catch {
       // Handled by store
     } finally {
@@ -110,10 +117,39 @@ export default function RegisterPage() {
               Đăng ký tài khoản Nhân viên
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Tài khoản Quản trị HR được công ty cấp nội bộ (dùng chung email công ty), không đăng ký công khai tại đây.
+              Sau khi đăng ký, tài khoản cần <strong>Bộ phận HR phê duyệt</strong> trước khi đăng nhập vào không gian nội bộ (ứng viên nộp CV không cần đăng ký tài khoản).
             </p>
           </div>
         </div>
+
+        {/* Pending HR Approval Success State */}
+        {pendingNotice && (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3 text-xs text-emerald-900">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold text-sm text-emerald-950">
+                  Đã gửi yêu cầu đăng ký — Chờ HR phê duyệt
+                </p>
+                <p className="leading-relaxed text-emerald-800">{pendingNotice}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Link
+                href="/"
+                className="inline-flex items-center px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition"
+              >
+                Về trang chủ
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center px-3.5 py-2 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-semibold transition"
+              >
+                Tới trang đăng nhập
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Error Alert */}
         {error && (

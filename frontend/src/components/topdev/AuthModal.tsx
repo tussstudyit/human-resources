@@ -18,6 +18,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { login, register } = useAuthStore();
@@ -28,20 +29,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     e.preventDefault();
     setLoading(true);
     setErrorMessage(null);
+    setPendingMessage(null);
 
     try {
       if (tab === 'login') {
         await login(email, password);
+        setLoading(false);
+        setSuccess(true);
+        setTimeout(() => {
+          onLoginSuccess(email);
+          onClose();
+          setSuccess(false);
+        }, 700);
       } else {
-        await register({ email, password, fullName });
+        const res = await register({ email, password, fullName });
+        setLoading(false);
+        if (res?.pendingApproval) {
+          setPendingMessage(res.message);
+        } else {
+          setSuccess(true);
+          setTimeout(() => {
+            onLoginSuccess(email);
+            onClose();
+            setSuccess(false);
+          }, 700);
+        }
       }
-      setLoading(false);
-      setSuccess(true);
-      setTimeout(() => {
-        onLoginSuccess(email);
-        onClose();
-        setSuccess(false);
-      }, 700);
     } catch (err: any) {
       setLoading(false);
       const msg = err?.response?.data?.message || err?.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.';
@@ -95,7 +108,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
 
         {/* Form Body */}
         <div className="p-6">
-          {success ? (
+          {pendingMessage ? (
+            <div className="py-5 text-center space-y-3">
+              <CheckCircle2 className="w-12 h-12 text-amber-500 mx-auto" />
+              <h4 className="text-base font-bold text-slate-900">
+                Đã gửi yêu cầu — Chờ HR phê duyệt
+              </h4>
+              <p className="text-xs text-slate-600 leading-relaxed">{pendingMessage}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingMessage(null);
+                  onClose();
+                }}
+                className="mt-2 inline-flex items-center px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+              >
+                Đóng cửa sổ
+              </button>
+            </div>
+          ) : success ? (
             <div className="py-6 text-center space-y-2">
               <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
               <h4 className="text-base font-bold text-slate-900">

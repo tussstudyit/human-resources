@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -32,6 +32,27 @@ export class AuthController {
   @Get('users')
   async getUsers() {
     return this.authService.getAllUsers();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR)
+  @Patch('users/:id/approve')
+  async approveUser(@Param('id') id: string) {
+    return this.authService.approveUser(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR)
+  @Patch('users/:id/deactivate')
+  async deactivateUser(@Param('id') id: string) {
+    return this.authService.deactivateUser(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR)
+  @Delete('users/:id/reject')
+  async rejectPendingUser(@Param('id') id: string) {
+    return this.authService.rejectPendingUser(id);
   }
 
   // Route kiểm tra phân quyền RBAC: Chỉ HR mới được truy cập
