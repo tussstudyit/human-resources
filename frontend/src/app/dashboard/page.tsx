@@ -161,6 +161,34 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDeleteUser = async (emp: Employee) => {
+    if (emp.role === 'HR') return;
+    if (
+      !window.confirm(
+        `Xóa vĩnh viễn tài khoản ${emp.fullName} (${emp.email})? Hành động này không thể hoàn tác.`,
+      )
+    ) {
+      return;
+    }
+    setUserActionBusyId(emp.id);
+    setUserActionNotice(null);
+    try {
+      const res = await api.delete(`/auth/users/${emp.id}`);
+      setUserActionNotice({
+        type: 'success',
+        text: res.data?.message || `Đã xóa tài khoản ${emp.fullName}`,
+      });
+      await refreshEmployees();
+    } catch (err: any) {
+      setUserActionNotice({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể xóa tài khoản.',
+      });
+    } finally {
+      setUserActionBusyId(null);
+    }
+  };
+
   const refreshAiStatus = useCallback(async () => {
     setAiStatusLoading(true);
     try {
@@ -1302,7 +1330,10 @@ export default function DashboardPage() {
                         </td>
                         <td className="px-5 py-3 text-right">
                           {emp.role === 'HR' ? (
-                            <span className="font-mono text-[10px] text-[#8f8f8f]">Quản trị</span>
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#8f8f8f]">
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              Quản trị (Bảo vệ)
+                            </span>
                           ) : !emp.isActive ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
@@ -1323,14 +1354,24 @@ export default function DashboardPage() {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={userActionBusyId === emp.id}
-                              onClick={() => void handleDeactivateUser(emp)}
-                              className="px-2 py-1 rounded-[5px] border border-[#ebebeb] bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-[#4d4d4d] text-[11px] font-medium disabled:opacity-50 cursor-pointer"
-                            >
-                              Tạm khóa
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={userActionBusyId === emp.id}
+                                onClick={() => void handleDeactivateUser(emp)}
+                                className="px-2 py-1 rounded-[5px] border border-[#ebebeb] bg-white hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200 text-[#4d4d4d] text-[11px] font-medium disabled:opacity-50 cursor-pointer"
+                              >
+                                Tạm khóa
+                              </button>
+                              <button
+                                type="button"
+                                disabled={userActionBusyId === emp.id}
+                                onClick={() => void handleDeleteUser(emp)}
+                                className="px-2 py-1 rounded-[5px] border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[11px] font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                Xóa
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>

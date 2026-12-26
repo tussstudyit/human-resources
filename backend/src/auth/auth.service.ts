@@ -233,7 +233,7 @@ export class AuthService {
     }
     if (user.isActive) {
       throw new BadRequestException(
-        'Tài khoản đã được kích hoạt. Hãy dùng chức năng tạm khóa thay vì từ chối đăng ký.',
+        'Tài khoản đã được kích hoạt. Hãy dùng chức năng tạm khóa hoặc xóa tài khoản.',
       );
     }
     await this.prisma.user.delete({ where: { id: userId } });
@@ -241,6 +241,27 @@ export class AuthService {
       deleted: true,
       id: userId,
       message: `Đã từ chối và xóa yêu cầu đăng ký của ${user.fullName} (${user.email})`,
+    };
+  }
+
+  async deleteUser(userId: string, actorUserId?: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản nhân sự');
+    }
+    if (user.role === 'HR') {
+      throw new ForbiddenException('Không được phép xóa tài khoản Quản trị HR');
+    }
+    if (actorUserId && user.id === actorUserId) {
+      throw new ForbiddenException('Không thể tự xóa tài khoản đang đăng nhập');
+    }
+    await this.prisma.user.delete({ where: { id: userId } });
+    return {
+      deleted: true,
+      id: userId,
+      message: `Đã xóa vĩnh viễn tài khoản ${user.fullName} (${user.email})`,
     };
   }
 

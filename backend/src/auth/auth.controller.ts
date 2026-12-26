@@ -58,6 +58,16 @@ export class AuthController {
     return this.authService.rejectPendingUser(id);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.HR)
+  @Delete('users/:id')
+  async deleteUser(
+    @Param('id') id: string,
+    @CurrentUser('id') actorUserId: string,
+  ) {
+    return this.authService.deleteUser(id, actorUserId);
+  }
+
   // Route kiểm tra phân quyền RBAC: Chỉ HR mới được truy cập
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR)

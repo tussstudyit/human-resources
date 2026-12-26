@@ -62,4 +62,40 @@ describe('Public registration role boundary & HR approval gate', () => {
     expect(rejected.deleted).toBe(true);
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u-pending' } });
   });
+
+  it('allows HR to delete non-HR employee accounts but strictly forbids deleting HR accounts', async () => {
+    const hrAccount = {
+      id: 'u-hr',
+      email: 'upcareercvresources@gmail.com',
+      fullName: 'Quản Trị HR UpCareer',
+      role: 'HR',
+      isActive: true,
+    };
+    const empAccount = {
+      id: 'u-emp',
+      email: 'emp@example.com',
+      fullName: 'Nhân Viên A',
+      role: 'EMPLOYEE',
+      isActive: true,
+    };
+    const prisma = {
+      user: {
+        findUnique: vi.fn(async ({ where }: any) =>
+          where.id === 'u-hr' ? hrAccount : where.id === 'u-emp' ? empAccount : null,
+        ),
+        delete: vi.fn(async () => empAccount),
+      },
+    };
+    const jwt = { signAsync: vi.fn() };
+    const service = new AuthService(prisma as any, jwt as any);
+
+    await expect(service.deleteUser('u-hr', 'u-other-hr')).rejects.toThrow(
+      /Không được phép xóa tài khoản Quản trị HR/i,
+    );
+    expect(prisma.user.delete).not.toHaveBeenCalled();
+
+    const deleted = await service.deleteUser('u-emp', 'u-hr');
+    expect(deleted.deleted).toBe(true);
+    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u-emp' } });
+  });
 });
