@@ -24,6 +24,19 @@ export type StageState = {
   capture: () => Promise<Blob | null>;
 };
 const noPhoto = async () => null;
+/** The shared texts offer a photo from the device, which a test cannot take. */
+function cameraProblem(error: unknown) {
+  const name = error instanceof Error ? error.name : '';
+  if (
+    /^(NotAllowed|PermissionDenied|Security|NotReadable|TrackStart)Error$/.test(
+      name,
+    )
+  )
+    return getCameraErrorMessage(error);
+  return /^(Devices)?NotFoundError$/.test(name)
+    ? 'Không tìm thấy camera. Hãy kết nối camera rồi thử lại.'
+    : 'Không mở được camera. Hãy kiểm tra thiết bị rồi thử lại.';
+}
 export default function CameraStage({
   close,
   interval = 85,
@@ -52,6 +65,7 @@ export default function CameraStage({
   useEffect(() => {
     const player = video.current!;
     let stopped = false,
+      playing = false,
       model: FaceLandmarker | undefined,
       media: MediaStream | undefined,
       timer = 0;
@@ -74,6 +88,7 @@ export default function CameraStage({
       player.setAttribute('playsinline', 'true');
       player.setAttribute('webkit-playsinline', 'true');
       await player.play();
+      playing = true;
       blockTelemetry();
       const { FilesetResolver, FaceLandmarker } =
         await import('@mediapipe/tasks-vision');
@@ -93,7 +108,8 @@ export default function CameraStage({
       setCapture(() => async () => {
         if (!player.videoWidth || player.readyState < 2) return null;
         const shot = await captureRectangularFrame(player, {
-          aspectRatio: 4 / 3,
+          // The whole picture, because the warnings are about all of it.
+          aspectRatio: player.videoWidth / player.videoHeight,
           maxWidth: 320,
           quality: 0.6,
         });
@@ -103,6 +119,10 @@ export default function CameraStage({
       canvas.width = 48;
       canvas.height = 36;
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+      // Chrome may cut a wide camera to the size we ask for. MediaPipe misses
+      // that cut when it reads the video itself, and finds the face elsewhere.
+      const picture = document.createElement('canvas');
+      const paint = picture.getContext('2d')!;
       let prev = -1;
       let seen = 0;
       timer = window.setInterval(() => {
@@ -112,8 +132,14 @@ export default function CameraStage({
           return;
         prev = player.currentTime;
         try {
-          const result = model.detectForVideo(player, performance.now());
-          ctx.drawImage(player, 0, 0, 48, 36);
+          const { videoWidth: width, videoHeight: height } = player;
+          if (picture.width !== width || picture.height !== height) {
+            picture.width = width;
+            picture.height = height;
+          }
+          paint.drawImage(player, 0, 0, width, height);
+          const result = model.detectForVideo(picture, performance.now());
+          ctx.drawImage(picture, 0, 0, 48, 36);
           const pixels = ctx.getImageData(0, 0, 48, 36).data;
           let sum = 0;
           for (let i = 0; i < pixels.length; i += 4)
@@ -131,9 +157,9 @@ export default function CameraStage({
           setSample(s);
           setBoxes(result.faceLandmarks.map(outline));
           setView((old) =>
-            old.width === player.videoWidth && old.height === player.videoHeight
+            old.width === width && old.height === height
               ? old
-              : { width: player.videoWidth, height: player.videoHeight },
+              : { width, height },
           );
           setStage((old) => advance(old, s));
         } catch {
@@ -142,7 +168,12 @@ export default function CameraStage({
       }, 85);
     }
     start().catch((e) => {
-      if (!stopped) exit.current(getCameraErrorMessage(e));
+      if (!stopped)
+        exit.current(
+          playing
+            ? 'Chưa tải được phần nhận diện khuôn mặt. Hãy kiểm tra mạng rồi thử lại.'
+            : cameraProblem(e),
+        );
     });
     return () => {
       stopped = true;
