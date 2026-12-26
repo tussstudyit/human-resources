@@ -195,3 +195,28 @@ test('never calls an unclear outcome sent', async () => {
   assert.equal(broken.mail.length, 0);
   assert.equal(broken.http[1].body.status, 'FAILED');
 });
+
+test('mails to candidates carry no n8n line and keep the calendar file', () => {
+  const files = [
+    'n8n/workflows/WF_13_test_invitation.json',
+    ...['n8n/workflows/', 'workflows/'].flatMap((folder) => [
+      folder + 'WF_05_interview_scheduler.json',
+      folder + 'WF_06_rejection_notification.json',
+    ]),
+  ];
+  for (const file of files) {
+    const { nodes } = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', file), 'utf8'),
+    );
+    const mails = nodes.filter((n) => n.type.endsWith('.emailSend'));
+    assert.equal(mails.length, 1, file);
+    assert.deepEqual(
+      mails[0].parameters.options,
+      {
+        ...(file.includes('WF_05') && { attachments: 'calendar' }),
+        appendAttribution: false,
+      },
+      file,
+    );
+  }
+});

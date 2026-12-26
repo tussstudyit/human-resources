@@ -1611,6 +1611,45 @@ describe.skipIf(!safe)('taking a test', () => {
       expect(received).toHaveLength(2);
     });
 
+    it('shows a failed mail in the results until it was sent again', async () => {
+      const { id } = await apply();
+      const listed = async () =>
+        (
+          await http()
+            .get('/assessment/results')
+            .set('Authorization', hr)
+            .expect(200)
+        ).body.find((r: { candidateId: string }) => r.candidateId === id)
+          .notice;
+      const report = async (status: string) => {
+        const { noticeId, token } = received.at(-1)!;
+        await workflow(noticeId + '/claim', { token }).expect(200);
+        await workflow(noticeId + '/result', { token, status }).expect(200);
+        return noticeId;
+      };
+      await notices.sweep();
+      const noticeId = await report('FAILED');
+      const failed = await listed();
+      expect(failed).toMatchObject({ status: 'FAILED' });
+      expect(Object.keys(failed).sort()).toEqual([
+        'detail',
+        'kind',
+        'sentAt',
+        'status',
+      ]);
+      await notices.sweep();
+      expect(received).toHaveLength(1);
+      await http()
+        .post(`/assessment/notices/${noticeId}/resend`)
+        .set('Authorization', hr)
+        .expect(201);
+      expect((await listed()).status).toBe('WAITING');
+      await notices.sweep();
+      expect(received).toHaveLength(2);
+      await report('SENT');
+      expect(await listed()).toMatchObject({ status: 'SENT', detail: '' });
+    });
+
     it('sends nothing to a rejected candidate, even after the request', async () => {
       const { id, attempt } = await apply();
       await notices.sweep();

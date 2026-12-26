@@ -57,6 +57,38 @@ function standing(r: ExamResult) {
   if (r.decision) return decisions[r.decision];
   return states[r.state];
 }
+/** The newest mail about a test nobody took yet, when it may not have arrived. */
+const mailProblem = (r: ExamResult) =>
+  !r.closed &&
+  ['WAITING', 'OPEN', 'MISSED'].includes(r.state) &&
+  (r.notice?.status === 'FAILED' || r.notice?.status === 'UNKNOWN')
+    ? r.notice
+    : null;
+
+/** Says so in the row. Sending again stays in the profile, next to the mail. */
+function MailProblem({
+  result: r,
+  open,
+}: {
+  result: ExamResult;
+  open: () => void;
+}) {
+  const notice = mailProblem(r);
+  if (!notice) return null;
+  return (
+    <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-950">
+      Thư gần nhất: {mailState(notice)}.{' '}
+      <button
+        className="font-semibold text-rose-700 underline"
+        aria-label={'Mở hồ sơ của ' + r.name + ' để xem thư'}
+        onClick={open}
+      >
+        {/* After the deadline a mail is only sent once HR gives more time. */}
+        {r.state === 'MISSED' ? 'Mở hồ sơ' : 'Mở hồ sơ để gửi lại'}
+      </button>
+    </div>
+  );
+}
 const points = (r: ExamResult) =>
   r.score === null
     ? '—'
@@ -215,7 +247,13 @@ export default function Results({
                         {r.name}
                       </button>
                       <span className="block text-slate-600">{r.jobTitle}</span>
-                      <span className="block sm:hidden">{standing(r)}</span>
+                      <div className="sm:hidden">
+                        {standing(r)}
+                        <MailProblem
+                          result={r}
+                          open={() => openCandidate(r.candidateId)}
+                        />
+                      </div>
                     </td>
                     <td className="hidden p-3 tabular-nums md:table-cell">
                       {r.cvScore ?? 'Chưa có'}
@@ -226,7 +264,13 @@ export default function Results({
                     <td className="hidden p-3 md:table-cell">
                       {r.monitoring ? warnings[r.monitoring.level] : '—'}
                     </td>
-                    <td className="hidden p-3 sm:table-cell">{standing(r)}</td>
+                    <td className="hidden p-3 sm:table-cell">
+                      {standing(r)}
+                      <MailProblem
+                        result={r}
+                        open={() => openCandidate(r.candidateId)}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>

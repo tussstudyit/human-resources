@@ -132,7 +132,7 @@ const html='<div style="font-family:-apple-system,BlinkMacSystemFont,\\\'Segoe U
 return [{json:{ctx,subject:'[UpCareer] Thông báo kết quả ứng tuyển | '+ctx.jobTitle,html,metadata:{scenario,...(isRejection?{status:'REJECTED'}:{tier:'RETAINED_TALENT_POOL',reEngagementDate})}}}];`,{onError:'continueErrorOutput'});
  }
  const build=number===5?'Build Invitation and ICS':'Build Talent Pool Feedback';
- add('Send Candidate Email','emailSend',{fromEmail:mail.parameters.fromEmail,toEmail:'={{ $json.ctx.candidateEmail }}',subject:'={{ $json.subject }}',emailFormat:'html',html:'={{ $json.html }}',options:number===5?{attachments:'calendar'}:{}},
+ add('Send Candidate Email','emailSend',{fromEmail:mail.parameters.fromEmail,toEmail:'={{ $json.ctx.candidateEmail }}',subject:'={{ $json.subject }}',emailFormat:'html',html:'={{ $json.html }}',options:{...(number===5&&{attachments:'calendar'}),appendAttribution:false}},
   {credentials:mail.credentials,onError:'continueRegularOutput'});
  code('Inspect SMTP Outcome',`const packet=$('${build}').first().json;const email=packet.ctx.candidateEmail;
 const includesRecipient=list=>Array.isArray(list)&&list.some(e=>String(e).toLowerCase()===email?.toLowerCase());

@@ -424,7 +424,8 @@
         "emailFormat": "html",
         "html": "={{ $json.html }}",
         "options": {
-          "attachments": "calendar"
+          "attachments": "calendar",
+          "appendAttribution": false
         }
       },
       "credentials": {

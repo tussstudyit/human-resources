@@ -479,6 +479,70 @@ it('filters results by the work in the address and sends one interview request',
   expect(open).toHaveBeenCalledWith('A');
 });
 
+it('shows in the row that the newest test mail failed and leads to the resend', async () => {
+  const waiting = (
+    id: string,
+    status: string | null,
+    extra: Partial<ExamResult> = {},
+  ) =>
+    result(id, {
+      state: 'OPEN',
+      score: null,
+      monitoring: null,
+      group: 'UNFINISHED',
+      todo: null,
+      notice: status
+        ? ({
+            kind: 'OPENED',
+            status,
+            detail: '',
+            sentAt: status === 'SENT' ? '2026-12-20T00:00:00Z' : null,
+          } as ExamResult['notice'])
+        : null,
+      ...extra,
+    });
+  rows = [
+    waiting('Hỏng', 'FAILED'),
+    waiting('Chưa rõ', 'UNKNOWN'),
+    waiting('Trễ', 'FAILED', { state: 'MISSED' }),
+    waiting('Đã gửi', 'SENT'),
+    waiting('Đang gửi lại', 'WAITING'),
+    waiting('Chưa có thư', null),
+    waiting('Đã thi', 'FAILED', { state: 'SUBMITTED' }),
+    waiting('Đã đóng', 'FAILED', { closed: 'REJECTED' }),
+  ];
+  const post = vi.spyOn(api, 'post');
+  open.mockClear();
+  show('/ket-qua');
+  const row = async (id: string) =>
+    within(
+      (await screen.findByRole('button', { name: 'Ứng viên ' + id })).closest(
+        'tr',
+      )!,
+    );
+  // jsdom applies no breakpoints, so the narrow and the wide text both count.
+  expect((await row('Hỏng')).getAllByText(/gửi không thành công/)).toHaveLength(
+    2,
+  );
+  expect(
+    (await row('Chưa rõ')).getAllByText(/chưa rõ đã tới hay chưa/),
+  ).toHaveLength(2);
+  expect((await row('Trễ')).getAllByText('Mở hồ sơ')).toHaveLength(2);
+  for (const id of [
+    'Đã gửi',
+    'Đang gửi lại',
+    'Chưa có thư',
+    'Đã thi',
+    'Đã đóng',
+  ])
+    expect((await row(id)).queryByText(/Thư gần nhất/)).toBeNull();
+  await userEvent.click(
+    (await row('Hỏng')).getAllByText('Mở hồ sơ để gửi lại')[0],
+  );
+  expect(open).toHaveBeenCalledExactlyOnceWith('Hỏng');
+  expect(post).not.toHaveBeenCalled();
+});
+
 it('offers no invitation before warnings are accepted, and mails a fail only on request', async () => {
   rows = [
     result('B', {
