@@ -121,7 +121,7 @@ export class AuthService {
     return users.map(({ password, ...u }) => u);
   }
 
-  async approveUser(userId: string) {
+  async approveUser(userId: string, approvedByEmail?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { department: true },
@@ -134,11 +134,69 @@ export class AuthService {
       data: { isActive: true },
       include: { department: true },
     });
+
+    const emailNotified = await this.sendAccountActivationWebhookToN8n(
+      updated,
+      approvedByEmail || 'upcareercvresources@gmail.com',
+    );
+
     const { password, ...safeUser } = updated;
     return {
-      message: `Đã phê duyệt tài khoản ${updated.fullName} (${updated.email})`,
+      message: emailNotified
+        ? `Đã phê duyệt tài khoản ${updated.fullName} và gửi email thông báo kích hoạt tới ${updated.email}`
+        : `Đã phê duyệt tài khoản ${updated.fullName} (${updated.email})`,
+      emailNotified,
       user: safeUser,
     };
+  }
+
+  private async sendAccountActivationWebhookToN8n(
+    user: {
+      id: string;
+      email: string;
+      fullName: string;
+      department?: { name: string } | null;
+    },
+    approvedBy: string,
+  ): Promise<boolean> {
+    if (process.env.VITEST && process.env.ALLOW_LIVE_N8N_IN_TEST !== 'true') {
+      return false;
+    }
+    const baseUrl = (process.env.N8N_URL || 'http://127.0.0.1:5679').replace(/\/$/, '');
+    const webhookUrl =
+      process.env.N8N_ACCOUNT_ACTIVATION_WEBHOOK_URL ||
+      `${baseUrl}/webhook/account-activation-notification`;
+    const portalUrl = (process.env.FRONTEND_URL || 'https://cvresources.tech').replace(/\/$/, '');
+
+    const payload = {
+      event: 'ACCOUNT_ACTIVATED',
+      userId: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      department: user.department?.name || 'Phòng ban nội bộ UpCareer',
+      approvedBy,
+      approvedAt: new Date().toISOString(),
+      portalUrl,
+      loginUrl: `${portalUrl}/login`,
+    };
+
+    try {
+      await axios.post(webhookUrl, payload, {
+        headers: process.env.N8N_API_KEY
+          ? { 'x-api-key': process.env.N8N_API_KEY }
+          : undefined,
+        timeout: 15000,
+      });
+      this.logger.log(
+        `Đã gọi WF_14 gửi email thông báo kích hoạt tài khoản tới ${user.email}`,
+      );
+      return true;
+    } catch (error: any) {
+      this.logger.warn(
+        `Không thể gọi WF_14 gửi email kích hoạt cho ${user.email}: ${error?.message || error}`,
+      );
+      return false;
+    }
   }
 
   async deactivateUser(userId: string) {

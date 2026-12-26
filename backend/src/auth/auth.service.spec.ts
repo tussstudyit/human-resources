@@ -54,8 +54,9 @@ describe('Public registration role boundary & HR approval gate', () => {
       service.login({ email: 'newemp@example.com', password: 'pass123456' }),
     ).rejects.toThrow(/chờ Bộ phận HR phê duyệt/i);
 
-    const approved = await service.approveUser('u-pending');
+    const approved = await service.approveUser('u-pending', 'upcareercvresources@gmail.com');
     expect(approved.user.isActive).toBe(true);
+    expect(typeof approved.emailNotified).toBe('boolean');
 
     const rejected = await service.rejectPendingUser('u-pending');
     expect(rejected.deleted).toBe(true);

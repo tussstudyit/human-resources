@@ -37,8 +37,11 @@ export class AuthController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.HR)
   @Patch('users/:id/approve')
-  async approveUser(@Param('id') id: string) {
-    return this.authService.approveUser(id);
+  async approveUser(
+    @Param('id') id: string,
+    @CurrentUser('email') approverEmail: string,
+  ) {
+    return this.authService.approveUser(id, approverEmail);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

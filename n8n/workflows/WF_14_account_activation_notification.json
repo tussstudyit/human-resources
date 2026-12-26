@@ -1,0 +1,184 @@
+{
+  "id": "WF14acctactive01",
+  "name": "[HR] WF_14 - Employee Account Activation Notification",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "account-activation-notification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf14-webhook",
+      "name": "1. Webhook: HR Approved Employee Account",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -420,
+        240
+      ],
+      "webhookId": "account-activation-notification-wh"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first()?.json || {};\nconst body = raw.body || raw;\nconst email = String(body.email || body.employeeEmail || '').trim().toLowerCase();\nconst fullName = String(body.fullName || body.employeeName || 'Nhân sự UpCareer').trim();\nconst department = String(body.department || 'Phòng ban nội bộ UpCareer').trim();\nconst approvedBy = String(body.approvedBy || 'Bộ phận Quản trị HR UpCareer').trim();\nconst approvedAtRaw = body.approvedAt || new Date().toISOString();\nconst loginUrl = String(body.loginUrl || 'https://cvresources.tech/login').trim();\nconst portalUrl = String(body.portalUrl || 'https://cvresources.tech').trim();\n\nif (!email || !email.includes('@')) {\n  return [{\n    json: {\n      valid: false,\n      error: 'Email nhân viên không hợp lệ',\n      email: ''\n    }\n  }];\n}\n\nconst esc = (s) => String(s || '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;');\n\nconst approvedDateStr = (() => {\n  try {\n    return new Date(approvedAtRaw).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });\n  } catch {\n    return approvedAtRaw;\n  }\n})();\n\nconst subject = `[UpCareer] Tài khoản nhân viên của bạn đã được kích hoạt`;\nconst html = `<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body style=\"margin:0;padding:24px;background-color:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#1e293b;\">\n  <div style=\"max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,0.06);\">\n    <div style=\"background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);padding:22px 28px;color:#ffffff;\">\n      <div style=\"font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#a5b4fc;font-weight:700;\">UPCAREER HR PLATFORM · THÔNG BÁO KÍCH HOẠT TÀI KHOẢN</div>\n      <h1 style=\"margin:6px 0 0 0;font-size:20px;line-height:1.35;color:#ffffff;\">Chào mừng bạn gia nhập Hệ thống Nội bộ UpCareer!</h1>\n    </div>\n    <div style=\"padding:26px 28px;font-size:14px;line-height:1.65;\">\n      <p style=\"margin:0 0 14px 0;\">Xin chào <strong>${esc(fullName)}</strong>,</p>\n      <p style=\"margin:0 0 18px 0;color:#334155;\">\n        Bộ phận Quản trị Nhân sự (HR) đã phê duyệt và <strong>kích hoạt thành công</strong> tài khoản Nhân viên nội bộ của bạn trên hệ thống <strong>UpCareer</strong>.\n      </p>\n      <div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px 18px;margin-bottom:22px;\">\n        <div style=\"font-size:12px;font-weight:700;text-transform:uppercase;color:#475569;letter-spacing:0.5px;margin-bottom:10px;\">Thông tin tài khoản đã kích hoạt</div>\n        <table style=\"width:100%;border-collapse:collapse;font-size:13px;\">\n          <tr><td style=\"padding:5px 0;color:#64748b;width:140px;\">Họ và tên:</td><td style=\"padding:5px 0;font-weight:700;color:#0f172a;\">${esc(fullName)}</td></tr>\n          <tr><td style=\"padding:5px 0;color:#64748b;\">Email đăng nhập:</td><td style=\"padding:5px 0;font-weight:700;color:#0f172a;\">${esc(email)}</td></tr>\n          <tr><td style=\"padding:5px 0;color:#64748b;\">Phòng ban:</td><td style=\"padding:5px 0;color:#0f172a;\">${esc(department)}</td></tr>\n          <tr><td style=\"padding:5px 0;color:#64748b;\">Trạng thái:</td><td style=\"padding:5px 0;font-weight:700;color:#059669;\">Đang hoạt động (ACTIVE)</td></tr>\n          <tr><td style=\"padding:5px 0;color:#64748b;\">Thời gian duyệt:</td><td style=\"padding:5px 0;color:#334155;\">${esc(approvedDateStr)}</td></tr>\n        </table>\n      </div>\n      <div style=\"text-align:center;margin:24px 0;\">\n        <a href=\"${esc(loginUrl)}\" style=\"display:inline-block;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 28px;border-radius:8px;\">Đăng nhập Hệ thống Nội bộ →</a>\n      </div>\n      <div style=\"background:#eff6ff;border-left:4px solid #4f46e5;padding:12px 16px;border-radius:4px 8px 8px 4px;margin-bottom:20px;font-size:13px;color:#1e3a8a;\">\n        <strong>Bạn có thể bắt đầu sử dụng ngay:</strong>\n        <ul style=\"margin:6px 0 0 0;padding-left:18px;\">\n          <li>Tra cứu Sổ tay Quy chế &amp; FAQ Nội bộ cùng Trợ Lý UpCareer (<a href=\"${esc(portalUrl)}/knowledge-base\" style=\"color:#4338ca;\">/knowledge-base</a>)</li>\n          <li>Theo dõi Lộ trình Hội nhập &amp; Đào tạo (<a href=\"${esc(portalUrl)}/onboarding\" style=\"color:#4338ca;\">/onboarding</a>, <a href=\"${esc(portalUrl)}/training\" style=\"color:#4338ca;\">/training</a>)</li>\n          <li>Tham gia Khảo sát Nhịp đập &amp; Gắn kết nhân sự (<a href=\"${esc(portalUrl)}/engagement\" style=\"color:#4338ca;\">/engagement</a>)</li>\n        </ul>\n      </div>\n      <p style=\"margin:0 0 4px 0;color:#334155;\">Trân trọng,</p>\n      <p style=\"margin:0;font-weight:700;color:#0f172a;\">Phòng Quản trị Nhân sự UpCareer</p>\n      <p style=\"margin:2px 0 0 0;font-size:12px;color:#64748b;\">470 Trần Đại Nghĩa, Đà Nẵng · upcareercvresources@gmail.com</p>\n    </div>\n    <div style=\"background:#f1f5f9;padding:14px 24px;text-align:center;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;\">\n      Email được gửi tự động từ hệ thống UpCareer HR (${esc(approvedBy)}). Nếu bạn không yêu cầu đăng ký tài khoản này, vui lòng liên hệ upcareercvresources@gmail.com.\n    </div>\n  </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    valid: true,\n    email,\n    fullName,\n    department,\n    approvedBy,\n    approvedAt: approvedAtRaw,\n    subject,\n    html\n  }\n}];"
+      },
+      "id": "wf14-build-email",
+      "name": "2. Build Account Activation Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid-email-check",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf14-if-valid",
+      "name": "3. Valid Employee Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "UpCareer HR <upcareercvresources@gmail.com>",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "wf14-send-email",
+      "name": "4. Send Account Activation Email (Company Gmail)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        380,
+        160
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "1IbPjsQU3GME0jy0",
+          "name": "SMTP account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, workflow: 'WF_14_ACCOUNT_ACTIVATION_NOTIFICATION', sentTo: $('2. Build Account Activation Email').first().json.email, from: 'UpCareer HR <upcareercvresources@gmail.com>', sentAt: new Date().toISOString() } }}",
+        "options": {}
+      },
+      "id": "wf14-respond-ok",
+      "name": "5. Respond Activation Email Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, workflow: 'WF_14_ACCOUNT_ACTIVATION_NOTIFICATION', error: $json.error || 'Invalid employee email' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "wf14-respond-err",
+      "name": "5b. Respond Invalid Email",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "1. Webhook: HR Approved Employee Account": {
+      "main": [
+        [
+          {
+            "node": "2. Build Account Activation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Build Account Activation Email": {
+      "main": [
+        [
+          {
+            "node": "3. Valid Employee Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Valid Employee Email?": {
+      "main": [
+        [
+          {
+            "node": "4. Send Account Activation Email (Company Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5b. Respond Invalid Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Send Account Activation Email (Company Gmail)": {
+      "main": [
+        [
+          {
+            "node": "5. Respond Activation Email Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
