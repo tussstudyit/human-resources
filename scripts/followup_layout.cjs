@@ -38,21 +38,40 @@ function layout(wf, number) {
     node.position = [x, y];
     return node.id;
   }
-  place('Receive Approved Action', 0, 0);
+  place('Receive Approved Action', 0, 160);
   wf.nodeGroups = [];
+  const COL_STEP = 260;
+  const ROW_STEP = 220;
+  let stageX = 320;
   function stage(key, title, question, description, rows) {
     const index = wf.nodeGroups.length;
     const id = 'wf0' + number + '-' + key;
-    const x = 272 + index * 512;
-    const nodeIds = rows.flatMap(([row, offset, ...keys]) =>
-      keys.map((k, i) => place(k, x + (offset + i) * 224, 128 + row * 256)));
+    const startX = stageX;
+    let maxCol = 0;
+    let maxRow = 0;
+    const nodeIds = rows.flatMap(([row, offset, ...keys]) => {
+      if (row > maxRow) maxRow = row;
+      return keys.map((k, i) => {
+        if (offset + i > maxCol) maxCol = offset + i;
+        return place(k, startX + (offset + i) * COL_STEP, 160 + row * ROW_STEP);
+      });
+    });
+    const stageWidth = (maxCol + 1) * COL_STEP;
     wf.nodeGroups.push({ id, name: (index + 1) + ' · ' + title, description, nodeIds });
     wf.nodes.push({
-      id: id + '-guide', name: question, type: 'n8n-nodes-base.stickyNote',
-      typeVersion: 1, position: [x - 48, -224],
-      parameters: { color: key === 'result' ? 3 : [4,5,6][index], width: 400, height: 176,
-        content: '## ' + question + '\n\n### ' + description },
+      id: id + '-guide',
+      name: question,
+      type: 'n8n-nodes-base.stickyNote',
+      typeVersion: 1,
+      position: [startX - 50, 35],
+      parameters: {
+        color: key === 'result' ? 3 : [4, 5, 6][index],
+        width: Math.max(460, stageWidth + 60),
+        height: Math.max(280, (maxRow + 1) * ROW_STEP + 185),
+        content: '## ' + (index + 1) + ' · ' + title + ' — ' + question + '\n' + description,
+      },
     });
+    stageX = startX + stageWidth + 180;
   }
   const validation = [
     [0, 0, 'Validate Request', 'Request Valid?'],

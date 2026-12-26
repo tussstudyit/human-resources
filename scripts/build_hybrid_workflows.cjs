@@ -149,18 +149,24 @@ for (const [step,source,target] of [
  if(step==='VERIFY') params.jsCode=params.jsCode.replaceAll('$json', "$('Normalize Skill Aliases').first().json");
  edge(name,target);
 }
-// Each row follows execution order. Place alternative paths below the main path.
+// Place each stage in its own clean horizontal swimlane (top-to-bottom)
+// with generous node spacing so zero nodes overlap on the n8n canvas.
 const nodeGroups = [];
 const byName = new Map(nodes.map(node => [node.name, node]));
-byName.get('Receive Evaluation').position = [0, 0];
-let groupX = 272;
+byName.get('Receive Evaluation').position = [0, 160];
+const COL_STEP = 260;
+const ROW_STEP = 220;
+const STAGE_X = 320;
+let stageY = 160;
 function stage(id, name, description, rows, failure) {
   const nodeIds = [];
+  let maxRow = 0;
   for (const [row, offset, names] of rows) {
+    if (row > maxRow) maxRow = row;
     names.forEach((label, index) => {
       const node = byName.get(label);
       if (!node || node.position) throw Error('Invalid WF_04 layout entry: ' + label);
-      node.position = [groupX + (offset + index) * 224, 128 + row * 256];
+      node.position = [STAGE_X + (offset + index) * COL_STEP, stageY + row * ROW_STEP];
       nodeIds.push(node.id);
       if (!failure) return;
       if (node.type.endsWith('.code')) node.onError = 'continueErrorOutput';
@@ -171,7 +177,7 @@ function stage(id, name, description, rows, failure) {
     });
   }
   nodeGroups.push({id, name, description, nodeIds});
-  groupX += 512;
+  stageY += (maxRow + 1) * ROW_STEP + 260;
 }
 stage('wf04-intake', '1 · Xác nhận lượt chấm', 'Kiểm tra yêu cầu và tránh chấm trùng một hồ sơ.', [
   [0, 0, ['Validate Envelope', 'Input Valid?', 'Claim Evaluation', 'Canonical Context', 'Run Claimed?', 'Accept Evaluation']],
@@ -287,11 +293,25 @@ const guides = [
 ];
 nodeGroups.forEach((group, index) => {
   const [color, title, text] = guides[index];
-  const first = nodes.find(node => node.id === group.nodeIds[0]);
+  const groupNodes = group.nodeIds.map(nid => nodes.find(node => node.id === nid)).filter(Boolean);
+  const xs = groupNodes.map(n => n.position[0]);
+  const ys = groupNodes.map(n => n.position[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
   nodes.push({
-    id: group.id + '-guide', name: title, type: 'n8n-nodes-base.stickyNote', typeVersion: 1,
-    position: [first.position[0] - 48, -224],
-    parameters: {color, width: 400, height: 176, content: '## ' + title + '\n\n### ' + text},
+    id: group.id + '-guide',
+    name: title,
+    type: 'n8n-nodes-base.stickyNote',
+    typeVersion: 1,
+    position: [minX - 60, minY - 125],
+    parameters: {
+      color,
+      width: Math.max(520, (maxX - minX) + 340),
+      height: Math.max(260, (maxY - minY) + 275),
+      content: '## ' + group.name + ' — ' + title + '\n' + text,
+    },
   });
 });
 const workflow={id:old.id,name:'[HR] WF_04 · Chấm CV theo tiêu chí tuyển dụng',active:false,nodes,connections:localizedConnections,nodeGroups,
