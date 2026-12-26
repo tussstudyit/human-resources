@@ -448,7 +448,7 @@ function Profile({
               )}
               {canAct && (
                 <button
-                  className="uc-btn"
+                  className="uc-btn uc-btn-label"
                   disabled={!canRescore}
                   title="Chạy lại AI chấm điểm CV này"
                   onClick={() => void rescore()}

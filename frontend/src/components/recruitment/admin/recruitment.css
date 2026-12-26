@@ -944,6 +944,11 @@
   width: 42px;
   padding: 0;
 }
+.uc-file-tools > .uc-btn.uc-btn-label {
+  width: auto;
+  padding: 0 14px;
+  white-space: nowrap;
+}
 .uc-file-menu {
   position: absolute;
   top: calc(100% + 6px);
