@@ -442,7 +442,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.request) }}",
         "options": {
-          "timeout": 90000
+          "timeout": 240000
         }
       },
       "retryOnFail": true,
@@ -528,7 +528,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Chuẩn bị dữ liệu CV').first().json.request) }}",
         "options": {
-          "timeout": 90000
+          "timeout": 240000
         }
       },
       "retryOnFail": true,
@@ -648,7 +648,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Chuẩn bị lần sửa duy nhất').first().json.request) }}",
         "options": {
-          "timeout": 90000
+          "timeout": 240000
         }
       },
       "retryOnFail": true,
@@ -818,7 +818,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Chuẩn bị tiêu chí hỏi thêm').first().json.request) }}",
         "options": {
-          "timeout": 90000
+          "timeout": 240000
         }
       },
       "retryOnFail": true,

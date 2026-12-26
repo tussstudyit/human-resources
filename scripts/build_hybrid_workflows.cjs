@@ -25,7 +25,7 @@ function api(name,url,body,extra={}){add(name,'httpRequest',{method:'POST',url:'
   sendBody:true,specifyBody:'json',jsonBody:body,options:{timeout:15000}},extra);}
 function ai(name,requestSource){add(name,'httpRequest',{method:'POST',url:ollamaUrl,
   sendBody:true,specifyBody:'json',
-  jsonBody:`={{ JSON.stringify(${requestSource}) }}`,options:{timeout:90000}},
+  jsonBody:`={{ JSON.stringify(${requestSource}) }}`,options:{timeout:240000}},
   {retryOnFail:true,maxTries:2,waitBetweenTries:3000,onError:'continueRegularOutput'});}
 const ctx="const ctx=$('Canonical Context').first().json.ctx;\n";
 const packet=(value)=>`return [{json:{ctx:$json.ctx||$('Canonical Context').first().json.ctx,...${value}}}];`;
