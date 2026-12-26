@@ -138,3 +138,17 @@ it('sends the talent pool mail from the file once HR confirmed a fail', async ()
   await svc.followup('C', 'TALENT_POOL', { decision: 'REJECT' });
   expect(axios.post).toHaveBeenCalledTimes(1);
 });
+
+it('answers after an interview without another decision on the test', async () => {
+  const { c, svc } = setup('FAILED');
+  c.testAttempts = [{ id: 'new', status: 'SUBMITTED', decision: 'ACCEPTED' }];
+  const interviewSchedule = { status: 'SCHEDULED', time: slot.start };
+  c.parsedSkillsJson = { interviewSchedule };
+  await expect(
+    svc.followup('C', 'TALENT_POOL', { decision: 'REJECT' }),
+  ).rejects.toThrow('lịch phỏng vấn');
+  expect(axios.post).not.toHaveBeenCalled();
+  interviewSchedule.time = '2020-01-01T02:00:00Z';
+  await svc.followup('C', 'TALENT_POOL', { decision: 'REJECT' });
+  expect(axios.post).toHaveBeenCalledOnce();
+});

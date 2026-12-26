@@ -19,9 +19,12 @@ try{
   });
   await page.goto('http://localhost:3000/recruitment');
   await page.getByText(candidate.name,{exact:true}).click();
+  await page.getByRole('button',{name:'Mở hồ sơ đầy đủ'}).click();
+  await page.getByRole('heading',{name:'Duyệt kết quả CV'}).waitFor();
+  if(await page.getByRole('button',{name:/Từ chối và gửi thư|gửi thư mời/}).count())throw Error('Unapproved candidate can be scheduled');
+  await page.getByRole('button',{name:'Đánh giá CV'}).click();
   await page.getByRole('heading',{name:'Đánh giá có bằng chứng'}).waitFor();
   await page.getByText('Duyệt kết quả sau khi xem bằng chứng').waitFor();
-  if(await page.getByRole('button',{name:'Lên lịch Meet'}).isEnabled())throw Error('Unapproved candidate can be scheduled');
   await page.keyboard.press('Shift+Tab');
   if(!await page.getByRole('dialog').evaluate(el=>el.contains(document.activeElement)))throw Error('Focus escaped dialog');
   await page.locator('summary').filter({hasText:'Kỹ năng phù hợp JD'}).click();

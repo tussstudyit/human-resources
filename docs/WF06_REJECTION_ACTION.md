@@ -3,11 +3,11 @@
 ## Cách dùng
 
 1. Mở chi tiết hồ sơ trong trang Tuyển dụng.
-2. Xem điểm và bằng chứng. Nếu chưa duyệt kết quả, HR bấm **Duyệt kết quả sau khi xem bằng chứng**.
-3. Bấm **Từ chối / Gửi phản hồi** và kiểm tra email người nhận trong hộp xác nhận.
+2. Xem điểm và bằng chứng. Nếu chưa duyệt, HR bấm **Duyệt kết quả CV** trong ô Việc cần làm.
+3. Bấm **Từ chối và gửi thư** trong ô Việc cần làm và kiểm tra email người nhận trong hộp xác nhận.
 4. WF_06 gửi thư phản hồi. Sau khi SMTP xác nhận, hồ sơ chuyển sang cột **Đã từ chối**.
 
-**Lưu Talent Pool** là lựa chọn riêng. Từ chối không tự đưa hồ sơ vào Talent Pool và thư từ chối không hứa liên hệ cơ hội tương lai. Điểm thấp không tự kích hoạt hành động này.
+**Lưu kho nhân tài và gửi thư** là lựa chọn riêng, nằm trong menu Thao tác khác. Từ chối không tự đưa hồ sơ vào Talent Pool và thư từ chối không hứa liên hệ cơ hội tương lai. Điểm thấp không tự kích hoạt hành động này.
 
 ## Luồng kỹ thuật
 

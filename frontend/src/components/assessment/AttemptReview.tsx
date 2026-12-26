@@ -24,8 +24,13 @@ const names: Record<AttemptChange['action'], string> = {
 /** Test results of one candidate, inside their profile. */
 export default function AttemptReview({
   candidateId,
+  version = 0,
+  onChanged,
 }: {
   candidateId: string;
+  /** Goes up when something outside changed the test. */
+  version?: number;
+  onChanged?: () => void;
 }) {
   const [data, setData] = useState<AttemptList>();
   const [error, setError] = useState('');
@@ -46,8 +51,12 @@ export default function AttemptReview({
           setError(reason(e, 'Không tải được bài thi.'));
       });
     return () => ctrl.abort();
-  }, [candidateId, revision]);
+  }, [candidateId, revision, version]);
   const refresh = () => setRevision((n) => n + 1);
+  const changed = () => {
+    refresh();
+    onChanged?.();
+  };
   const last = data?.attempts[0];
   return (
     <section
@@ -78,7 +87,7 @@ export default function AttemptReview({
           key={attempt.id}
           attempt={attempt}
           latest={!i}
-          changed={refresh}
+          changed={changed}
         />
       ))}
       {data?.testEnabled && (!last || last.status === 'SUBMITTED') && (
@@ -87,7 +96,7 @@ export default function AttemptReview({
           send={(body) =>
             api.post(`/assessment/candidates/${candidateId}/attempts`, body)
           }
-          done={refresh}
+          done={changed}
         />
       )}
     </section>
@@ -454,6 +463,7 @@ export function Action({
   extra,
   note,
   optional = false,
+  main = false,
   send,
   done,
 }: {
@@ -463,6 +473,8 @@ export function Action({
   note?: string;
   /** The reason may stay empty. */
   optional?: boolean;
+  /** The one button to press first. */
+  main?: boolean;
   send: (body: object) => Promise<unknown>;
   done: () => void;
 }) {
@@ -473,7 +485,7 @@ export function Action({
   const [error, setError] = useState('');
   if (!open)
     return (
-      <button className={secondary + ' mr-2'} onClick={() => setOpen(true)}>
+      <button className={(main ? primary : secondary) + ' mr-2'} onClick={() => setOpen(true)}>
         {title}
       </button>
     );

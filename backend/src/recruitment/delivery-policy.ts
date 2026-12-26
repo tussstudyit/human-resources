@@ -26,6 +26,15 @@ export function scheduleOptions(input: Record<string, unknown>) {
   };
 }
 
+export function hasMeeting(data: any) {
+  const meeting = data?.interviewSchedule;
+  return (
+    !!meeting &&
+    !['CANCELLED', 'COMPLETED'].includes(meeting.status) &&
+    !!(meeting.googleMeetUrl || meeting.status === 'SCHEDULED')
+  );
+}
+
 export function ensureOpenForAction(data: any, action: string) {
   if (recruitmentClosed(data))
     throw new ConflictException(
@@ -33,9 +42,7 @@ export function ensureOpenForAction(data: any, action: string) {
     );
   const meeting = data?.interviewSchedule;
   if (
-    meeting &&
-    !['CANCELLED', 'COMPLETED'].includes(meeting.status) &&
-    (meeting.googleMeetUrl || meeting.status === 'SCHEDULED') &&
+    hasMeeting(data) &&
     (action === 'INTERVIEW' ||
       !(Date.parse(meeting.time) + 3600000 <= Date.now()))
   )

@@ -104,6 +104,7 @@ export default function RecruitmentAdminClient() {
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(
     null,
   );
+  const [queueIds, setQueueIds] = useState<string[]>([]);
   const [isJobModalOpen, setIsJobModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobPost | null>(null);
 
@@ -446,6 +447,8 @@ export default function RecruitmentAdminClient() {
     setSearchQuery('');
   };
   const openCandidate = (row: Candidate, slot?: string) => {
+    // Kept as it was: someone who leaves the filter stays in the queue.
+    setQueueIds(visible.map((c) => c.id));
     setPlannedSlot(slot);
     setSelectedCandidate(row);
   };
@@ -938,7 +941,7 @@ export default function RecruitmentAdminClient() {
           </>
         )}
       </main>
-      {/* Split-View Candidate Detail Modal */}
+      {/* Candidate profile */}
       <CandidateDetailModal
         key={selectedCandidate?.id}
         initialSlot={plannedSlot}
@@ -946,6 +949,15 @@ export default function RecruitmentAdminClient() {
           selectedCandidate ? jobTitles[selectedCandidate.jobId] : undefined
         }
         candidate={selectedCandidate}
+        queue={
+          selectedCandidate && queueIds.includes(selectedCandidate.id)
+            ? queueIds.flatMap((id) => candidates.find((c) => c.id === id) ?? [])
+            : undefined
+        }
+        onSelect={(row) => {
+          setPlannedSlot(undefined);
+          setSelectedCandidate(row);
+        }}
         onClose={() => setSelectedCandidate(null)}
         onCandidateUpdated={handleCandidateUpdated}
         onCandidateDeleted={(id) => {

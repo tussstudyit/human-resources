@@ -34,6 +34,7 @@ import {
   ensureNoPendingDelivery,
   ensureOpenForAction,
   ensureTestAllows,
+  hasMeeting,
   reserveSlot,
   scheduleOptions,
 } from './delivery-policy.js';
@@ -715,12 +716,15 @@ export class EvaluationService implements OnModuleInit, OnModuleDestroy {
           'Evaluate and approve this candidate first',
         );
       // Checked again here, under the lock of the candidate.
-      ensureTestAllows(
-        action,
-        candidate.testAttempts?.[0],
-        !!candidate.awaitingTest,
-        reviewed,
-      );
+      // After an interview the answer no longer hangs on the test;
+      // ensureOpenForAction still waits for the meeting to end.
+      if (action === 'INTERVIEW' || !hasMeeting(candidate.parsedSkillsJson))
+        ensureTestAllows(
+          action,
+          candidate.testAttempts?.[0],
+          !!candidate.awaitingTest,
+          reviewed,
+        );
       const run = await tx.evaluationRun.findUniqueOrThrow({
         where: { id: candidate.latestEvaluationId },
       });
