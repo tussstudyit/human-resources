@@ -22,6 +22,12 @@ interface ChatMsg {
   latencyMs?: number;
 }
 
+const INITIAL_CHAT_MESSAGE: ChatMsg = {
+  role: 'assistant',
+  content:
+    'Xin chào! Tôi là Trợ Lý UpCareer. Bạn cần hỗ trợ tra cứu chính sách, quy trình hay câu hỏi thường gặp nào?',
+};
+
 export const FloatingRagChatbot: React.FC = () => {
   const pathname = usePathname();
   const { user, isAuthenticated } = useAuthStore();
@@ -29,18 +35,19 @@ export const FloatingRagChatbot: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMsg[]>([
-    {
-      role: 'assistant',
-      content:
-        'Xin chào! Tôi là Trợ Lý UpCareer. Bạn cần hỗ trợ tra cứu chính sách, quy trình hay câu hỏi thường gặp nào?',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMsg[]>([INITIAL_CHAT_MESSAGE]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Reset conversation whenever account/role changes (e.g., HR -> EMPLOYEE or logout)
+  // so no previous HR_ONLY answers or citations leak into another user's session.
+  useEffect(() => {
+    setMessages([INITIAL_CHAT_MESSAGE]);
+    setInput('');
+  }, [user?.id, user?.role, isAuthenticated]);
 
   useEffect(() => {
     if (open) {

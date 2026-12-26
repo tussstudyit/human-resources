@@ -111,4 +111,87 @@ describe('AiService (Open-source Local LLM & RAG Evaluation)', () => {
     expect(res.citations[0]?.sourceCode).toBe('KB-TRAINING-01');
     expect(res.citations[0]?.score).toBeGreaterThan(res.citations[1]?.score ?? 0);
   });
+
+  it('resolves live user role from DB and rejects inactive users (prevents stale JWT HR_ONLY leak)', async () => {
+    const { svc, prismaMock } = makeService();
+    prismaMock.user = {
+      findUnique: vi
+        .fn()
+        .mockResolvedValueOnce({
+          email: 'dang.2006.qt@gmail.com',
+          fullName: 'Đặng Tú Nguyên',
+          role: 'EMPLOYEE',
+          isActive: true,
+        })
+        .mockResolvedValueOnce({
+          email: 'disabled@upcareer.vn',
+          fullName: 'Inactive User',
+          role: 'HR',
+          isActive: false,
+        }),
+    };
+
+    const liveEmp = await svc.resolveLiveUserRole('user-1');
+    expect(liveEmp?.role).toBe('EMPLOYEE');
+
+    const inactive = await svc.resolveLiveUserRole('user-2');
+    expect(inactive).toBeNull();
+  });
+
+  it('strictly blocks EMPLOYEE from HR_ONLY documents/answers and returns zero citations', async () => {
+    const { svc, prismaMock } = makeService();
+    const hrChunk = {
+      id: 'c-hr',
+      chunkIndex: 0,
+      content:
+        'Quy trình 3 bước tại Cổng Duyệt Đề Xuất dành riêng cho HR: Bước 1 AI soạn nháp, Bước 2 HR rà soát, Bước 3 HR bấm duyệt.',
+      embedding: [0, 0, 1],
+      document: {
+        sourceCode: 'KB-HR-SOP-01',
+        title: 'Quy trình Phê duyệt Đề xuất Nhân sự Dành Riêng Cho HR',
+        category: 'POLICY',
+        audience: 'HR_ONLY',
+      },
+    };
+    prismaMock.knowledgeChunk.findMany = vi.fn().mockImplementation(({ where }) => {
+      const allowed: string[] = where?.document?.audience?.in || [];
+      const all = [
+        hrChunk,
+        {
+          id: 'c1',
+          chunkIndex: 0,
+          content: 'Chính sách tài trợ 100% lệ phí thi chứng chỉ AWS và CKA hàng năm.',
+          embedding: [1, 0, 0],
+          document: {
+            sourceCode: 'KB-TRAINING-01',
+            title: 'Khung năng lực & Đào tạo',
+            category: 'TRAINING_MATRIX',
+            audience: 'INTERNAL',
+          },
+        },
+      ];
+      return Promise.resolve(all.filter((c) => allowed.includes(c.document.audience)));
+    });
+    vi.spyOn(svc as any, 'safeEmbedQuery').mockResolvedValue([]);
+    const llmSpy = vi.spyOn((svc as any).chatModel, 'invoke');
+
+    const empRes = await svc.askRag(
+      'Quy trình phê duyệt bán tự động chỉ dành cho HR gồm mấy bước?',
+      'EMPLOYEE',
+    );
+    expect(empRes.roleScope).toBe('EMPLOYEE');
+    expect(empRes.citations).toEqual([]);
+    expect(empRes.matchedFaqs).toEqual([]);
+    expect(empRes.answer).toMatch(/dành riêng cho.*HR|không có quyền/i);
+    expect(llmSpy).not.toHaveBeenCalled();
+
+    // GUEST asking INTERNAL policy is also blocked cleanly
+    const guestRes = await svc.askRag(
+      'Chính sách tài trợ 100% lệ phí thi chứng chỉ AWS và CKA hàng năm?',
+      'GUEST',
+    );
+    expect(guestRes.roleScope).toBe('GUEST');
+    expect(guestRes.citations).toEqual([]);
+    expect(guestRes.answer).toMatch(/quy chế nội bộ|đăng nhập/i);
+  });
 });

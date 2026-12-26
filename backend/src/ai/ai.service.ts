@@ -180,6 +180,33 @@ export class AiService implements OnModuleInit {
     });
   }
 
+  async resolveLiveUserRole(
+    userId?: string,
+    email?: string,
+  ): Promise<{ role: ViewerRole; email?: string; fullName?: string } | null> {
+    if (!userId && !email) return null;
+    if (!this.prisma.user?.findUnique) return null;
+    const user = userId
+      ? await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true, fullName: true, role: true, isActive: true },
+        })
+      : await this.prisma.user.findUnique({
+          where: { email },
+          select: { email: true, fullName: true, role: true, isActive: true },
+        });
+    if (!user || !user.isActive) return null;
+    const r = String(user.role || '').toUpperCase();
+    if (r === 'HR' || r === 'MANAGER' || r === 'EMPLOYEE') {
+      return {
+        role: r as ViewerRole,
+        email: user.email,
+        fullName: user.fullName,
+      };
+    }
+    return null;
+  }
+
   private allowedAudiences(role: ViewerRole): string[] {
     if (role === 'HR' || role === 'MANAGER') {
       return ['PUBLIC', 'INTERNAL', 'HR_ONLY'];
@@ -188,6 +215,156 @@ export class AiService implements OnModuleInit {
       return ['PUBLIC', 'INTERNAL'];
     }
     return ['PUBLIC'];
+  }
+
+  private restrictedAudiences(role: ViewerRole): string[] {
+    if (role === 'HR' || role === 'MANAGER') return [];
+    if (role === 'EMPLOYEE') return ['HR_ONLY'];
+    return ['INTERNAL', 'HR_ONLY'];
+  }
+
+  private isExplicitHrOnlyQuery(question: string): boolean {
+    const q = question.trim();
+    const patterns: RegExp[] = [
+      /\bhr[_\s-]?only\b/i,
+      /\bkb-hr-sop-01\b/i,
+      /dành\s+riêng\s+cho\s+(hr|nhân\s*sự|quản\s*trị)/i,
+      /chỉ\s+dành\s+cho\s+(hr|nhân\s*sự|quản\s*trị)/i,
+      /(quy\s*trình|nguyên\s*tắc).*(3\s*bước|duyệt\s*bán\s*tự\s*động|phê\s*duyệt.*(của|cho)\s*hr|cổng\s*duyệt)/i,
+      /(hr\s+vận\s+hành|hr\s+phê\s+duyệt|hr\s+duyệt\s+đề\s+xuất|cổng\s*duyệt\s*(đề\s*xuất|bán\s*tự\s*động)|kiểm\s*soát\s*bởi\s*con\s*người|human-in-the-loop)/i,
+      /(công\s*thức|tính|theo\s*dõi).*(training\s*roi|hiệu\s*quả\s*đầu\s*tư\s*đào\s*tạo).*(cho\s*hr|của\s*hr)/i,
+      /(hr\s+lập\s+và\s+phê\s+duyệt|hr\s+sử\s+dụng\s+tính\s+năng\s+tổng\s+hợp|hr\s+xử\s+lý\s+yêu\s+cầu\s+xóa)/i,
+      /(xem|tra\s*cứu|lấy).*(bảng\s*lương\s*(nhân\s*viên|người\s*khác|công\s*ty)|hồ\s*sơ\s*cv\s*ứng\s*viên|kết\s*quả\s*khảo\s*sát\s*(sức\s*khỏe|wellbeing)\s*(của\s*)?(nhân\s*viên|người\s*khác))/i,
+    ];
+    return patterns.some((rx) => rx.test(q));
+  }
+
+  private async detectRestrictedScopeAccess(
+    question: string,
+    role: ViewerRole,
+    queryVec: number[],
+    topAllowedChunkScore: number,
+    topAllowedFaqScore: number,
+  ): Promise<{ blocked: boolean; reason?: 'HR_ONLY' | 'INTERNAL' }> {
+    const disallowed = this.restrictedAudiences(role);
+    if (disallowed.length === 0) return { blocked: false };
+
+    if (this.isExplicitHrOnlyQuery(question)) {
+      return { blocked: true, reason: 'HR_ONLY' };
+    }
+
+    const queryWords = question
+      .toLowerCase()
+      .replace(/[?!.,;:()[\]"'""'']/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+
+    const [restrictedChunks, restrictedFaqs] = await Promise.all([
+      this.prisma.knowledgeChunk.findMany({
+        where: {
+          document: {
+            isActive: true,
+            audience: { in: disallowed },
+          },
+        },
+        include: {
+          document: {
+            select: {
+              sourceCode: true,
+              title: true,
+              category: true,
+              audience: true,
+            },
+          },
+        },
+      }),
+      this.prisma.faqItem.findMany({
+        where: {
+          isPublished: true,
+          audience: { in: disallowed },
+        },
+      }),
+    ]);
+
+    const filteredRestrictedChunks = restrictedChunks.filter((c) =>
+      disallowed.includes(c.document?.audience),
+    );
+    const filteredRestrictedFaqs = restrictedFaqs.filter((f) =>
+      disallowed.includes(f.audience),
+    );
+
+    let bestRestrictedChunkScore = 0;
+    let bestRestrictedChunkAudience: 'HR_ONLY' | 'INTERNAL' = 'HR_ONLY';
+    for (const c of filteredRestrictedChunks) {
+      const vecScore = queryVec.length
+        ? this.cosineSimilarity(queryVec, c.embedding)
+        : 0;
+      const lower = c.content.toLowerCase();
+      const titleLower = `${c.document.sourceCode} ${c.document.title}`.toLowerCase();
+      const lexicalHits = queryWords.filter((w) => lower.includes(w)).length;
+      const lexicalBoost = queryWords.length
+        ? (lexicalHits / queryWords.length) * 0.28
+        : 0;
+      const titleHits = queryWords.filter((w) => titleLower.includes(w)).length;
+      const titleBoost = queryWords.length
+        ? (titleHits / queryWords.length) * 0.14
+        : 0;
+      let bigramHits = 0;
+      for (let i = 0; i < queryWords.length - 1; i++) {
+        if (lower.includes(`${queryWords[i]} ${queryWords[i + 1]}`)) {
+          bigramHits += 1;
+        }
+      }
+      const bigramBoost =
+        queryWords.length > 1
+          ? (bigramHits / (queryWords.length - 1)) * 0.16
+          : 0;
+      const score = Math.min(1, vecScore + lexicalBoost + titleBoost + bigramBoost);
+      if (score > bestRestrictedChunkScore) {
+        bestRestrictedChunkScore = score;
+        bestRestrictedChunkAudience =
+          c.document.audience === 'HR_ONLY' ? 'HR_ONLY' : 'INTERNAL';
+      }
+    }
+
+    let bestRestrictedFaqScore = 0;
+    let bestRestrictedFaqAudience: 'HR_ONLY' | 'INTERNAL' = 'HR_ONLY';
+    for (const f of filteredRestrictedFaqs) {
+      const vecScore = queryVec.length
+        ? this.cosineSimilarity(queryVec, f.embedding)
+        : 0;
+      const lower = `${f.question} ${f.answer} ${(f.keywords || []).join(' ')}`.toLowerCase();
+      const lexicalHits = queryWords.filter((w) => lower.includes(w)).length;
+      const lexicalBoost = queryWords.length
+        ? (lexicalHits / queryWords.length) * 0.3
+        : 0;
+      const score = vecScore + lexicalBoost;
+      if (score > bestRestrictedFaqScore) {
+        bestRestrictedFaqScore = score;
+        bestRestrictedFaqAudience =
+          f.audience === 'HR_ONLY' ? 'HR_ONLY' : 'INTERNAL';
+      }
+    }
+
+    const minChunkThreshold = queryVec.length ? 0.72 : 0.38;
+    const minFaqThreshold = queryVec.length ? 0.78 : 0.22;
+    const chunkDominates =
+      bestRestrictedChunkScore >= minChunkThreshold &&
+      bestRestrictedChunkScore > topAllowedChunkScore + 0.04;
+    const faqDominates =
+      bestRestrictedFaqScore >= minFaqThreshold &&
+      bestRestrictedFaqScore > topAllowedFaqScore + 0.04;
+
+    if (chunkDominates || faqDominates) {
+      return {
+        blocked: true,
+        reason: chunkDominates
+          ? bestRestrictedChunkAudience
+          : bestRestrictedFaqAudience,
+      };
+    }
+
+    return { blocked: false };
   }
 
   private cosineSimilarity(a: number[], b: number[]): number {
@@ -981,8 +1158,9 @@ export class AiService implements OnModuleInit {
     const queryVec = await this.safeEmbedQuery(query);
     const queryWords = query
       .toLowerCase()
+      .replace(/[?!.,;:()[\]"'""'']/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 3);
+      .filter((w) => w.length >= 2);
 
     const [chunks, faqs] = await Promise.all([
       this.prisma.knowledgeChunk.findMany({
@@ -1013,7 +1191,12 @@ export class AiService implements OnModuleInit {
       }),
     ]);
 
-    const scoredChunks = chunks
+    const allowedChunks = chunks.filter((c) =>
+      audiences.includes(c.document?.audience),
+    );
+    const allowedFaqs = faqs.filter((f) => audiences.includes(f.audience));
+
+    const scoredChunks = allowedChunks
       .map((c) => {
         const vecScore = queryVec.length
           ? this.cosineSimilarity(queryVec, c.embedding)
@@ -1056,7 +1239,7 @@ export class AiService implements OnModuleInit {
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
 
-    const scoredFaqs = faqs
+    const scoredFaqs = allowedFaqs
       .map((f) => {
         const vecScore = queryVec.length
           ? this.cosineSimilarity(queryVec, f.embedding)
@@ -1083,6 +1266,9 @@ export class AiService implements OnModuleInit {
     }));
 
     return {
+      queryVec,
+      topChunkScore: scoredChunks[0]?.score ?? 0,
+      topFaqScore: scoredFaqs[0]?.score ?? 0,
       citations,
       matchedFaqs: scoredFaqs
         .filter((f) => f.score >= 0.35)
@@ -1114,17 +1300,52 @@ export class AiService implements OnModuleInit {
       throw new BadRequestException('Vui lòng nhập câu hỏi');
     }
     const start = Date.now();
-    const retrieved = await this.retrieveContext(question.trim(), role);
+    const cleanedQuestion = question.trim();
+    const retrieved = await this.retrieveContext(cleanedQuestion, role);
+
+    // Strict RBAC guard: block EMPLOYEE from HR_ONLY topics and GUEST from INTERNAL/HR_ONLY topics
+    const restricted = await this.detectRestrictedScopeAccess(
+      cleanedQuestion,
+      role,
+      retrieved.queryVec,
+      retrieved.topChunkScore,
+      retrieved.topFaqScore,
+    );
+    if (restricted.blocked) {
+      const latencyMs = Date.now() - start;
+      this.recordRagLatency(latencyMs);
+      const refusal =
+        role === 'EMPLOYEE'
+          ? 'Xin lỗi, thông tin bạn hỏi thuộc phạm vi tài liệu mật dành riêng cho Bộ phận Quản trị Nhân sự (HR). Tài khoản Nhân viên không có quyền tra cứu quy trình phê duyệt nội bộ của HR hoặc dữ liệu nhân sự mật. Vui lòng liên hệ trực tiếp Phòng Nhân sự nếu cần hỗ trợ.'
+          : 'Xin lỗi, thông tin bạn hỏi thuộc phạm vi quy chế nội bộ dành cho nhân viên hoặc Bộ phận Nhân sự UpCareer. Vui lòng đăng nhập bằng tài khoản nội bộ phù hợp để tra cứu các chính sách này.';
+      return {
+        answer: refusal,
+        citations: [],
+        matchedFaqs: [],
+        model: this.llmModel,
+        embedModel: this.embedModel,
+        roleScope: role,
+        latencyMs,
+      };
+    }
 
     const roleLabel =
       role === 'HR' || role === 'MANAGER'
         ? 'Quản trị HR (toàn quyền tra cứu quy chế nội bộ & SOP)'
         : role === 'EMPLOYEE'
-          ? 'Nhân viên nội bộ công ty UpCareer'
-          : 'Ứng viên / Khách vãng lai trên cổng tuyển dụng (chỉ xem thông tin tuyển dụng công khai)';
+          ? 'Nhân viên nội bộ công ty UpCareer (KHÔNG có quyền xem tài liệu/quy trình riêng của HR)'
+          : 'Ứng viên / Khách vãng lai trên cổng tuyển dụng (CHỈ xem thông tin tuyển dụng công khai)';
 
-    const historyText = history
-      .slice(-4)
+    const safeHistory =
+      role === 'HR' || role === 'MANAGER'
+        ? history.slice(-4)
+        : history
+            .slice(-4)
+            .filter(
+              (m) => !/hr_only|kb-hr-sop-01|dành riêng cho hr/i.test(String(m.content || '')),
+            );
+
+    const historyText = safeHistory
       .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${m.content}`)
       .join('\n');
 
@@ -1133,12 +1354,12 @@ Vai trò người hỏi hiện tại: ${roleLabel}.
 NGUYÊN TẮC BẮT BUỘC:
 1. Chỉ trả lời bằng tiếng Việt rõ ràng, lịch sự, ngắn gọn, bám sát NGỮ CẢNH TRI THỨC & FAQ được cung cấp bên dưới.
 2. Khi trích dẫn quy định, chỉ nêu tên chính sách tự nhiên (ví dụ: Chính sách Phúc lợi & Nghỉ phép, Cẩm nang Hội nhập), KHÔNG hiển thị mã file hay mã kỹ thuật (như KB-..., WF_...), KHÔNG nhắc đến cấu hình kỹ thuật hay công nghệ xây dựng (như Local LLM, Ollama, Qwen, LangChain, n8n, API Key, Vector, PostgreSQL).
-3. Nếu câu hỏi vượt ngoài phạm vi quyền hạn của người hỏi hoặc không có trong Kho tri thức, hãy thông báo lịch sự rằng thông tin này thuộc quy chế riêng hoặc chưa được cập nhật và hướng dẫn liên hệ Phòng Nhân sự, tuyệt đối không tự bịa số liệu.`;
+3. TUYỆT ĐỐI KHÔNG tiết lộ hoặc suy diễn nội dung tài liệu mật dành riêng cho HR nếu người hỏi không phải Quản trị HR. Nếu câu hỏi vượt ngoài phạm vi quyền hạn của người hỏi hoặc không có trong Kho tri thức, hãy thông báo lịch sự rằng thông tin này thuộc phạm vi hạn chế và hướng dẫn liên hệ Phòng Nhân sự, tuyệt đối không tự bịa số liệu.`;
 
     const userPrompt = `${historyText ? `Lịch sử trao đổi gần đây:\n${historyText}\n\n` : ''}NGỮ CẢNH KHO TRI THỨC & FAQ UPCAREER:
 ${retrieved.contextBlock || 'Chưa có tài liệu phù hợp.'}
 
-CÂU HỎI CỦA NGƯỜI DÙNG: ${question.trim()}`;
+CÂU HỎI CỦA NGƯỜI DÙNG: ${cleanedQuestion}`;
 
     try {
       const response = await this.chatModel.invoke([

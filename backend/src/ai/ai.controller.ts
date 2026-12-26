@@ -31,7 +31,7 @@ export class AiController {
     private readonly jwtService: JwtService,
   ) {}
 
-  private resolveCaller(req: any): { role: ViewerRole; email?: string; fullName?: string } {
+  private async resolveCaller(req: any): Promise<{ role: ViewerRole; email?: string; fullName?: string }> {
     const apiKeyHeader: string | undefined = req?.headers?.['x-api-key'];
     if (process.env.N8N_API_KEY && apiKeyHeader && apiKeyHeader === process.env.N8N_API_KEY) {
       return {
@@ -47,13 +47,14 @@ export class AiController {
         const decoded: any = this.jwtService.verify(token, {
           secret: jwtSecret(),
         });
-        const r = String(decoded?.role || '').toUpperCase();
-        if (r === 'HR' || r === 'MANAGER' || r === 'EMPLOYEE') {
-          return {
-            role: r as ViewerRole,
-            email: decoded?.email,
-            fullName: decoded?.fullName,
-          };
+        // Always resolve live role & active state from PostgreSQL so stale JWTs
+        // after role downgrade (e.g. HR -> EMPLOYEE) can never access HR_ONLY data.
+        const liveUser = await this.aiService.resolveLiveUserRole(
+          decoded?.sub,
+          decoded?.email,
+        );
+        if (liveUser) {
+          return liveUser;
         }
       } catch {
         // Fallback to GUEST when token is invalid or expired
@@ -62,12 +63,12 @@ export class AiController {
     return { role: 'GUEST' };
   }
 
-  private assertInternalServiceOrHr(req: any, apiKeyHeader?: string) {
+  private async assertInternalServiceOrHr(req: any, apiKeyHeader?: string) {
     const expected = process.env.N8N_API_KEY;
     if (expected && apiKeyHeader && apiKeyHeader === expected) {
       return;
     }
-    const caller = this.resolveCaller(req);
+    const caller = await this.resolveCaller(req);
     if (caller.role === 'HR' || caller.role === 'MANAGER' || caller.role === 'EMPLOYEE') {
       return;
     }
@@ -80,8 +81,8 @@ export class AiController {
   }
 
   @Get('kb/documents')
-  listDocuments(@Req() req: any, @Query('category') category?: string) {
-    const caller = this.resolveCaller(req);
+  async listDocuments(@Req() req: any, @Query('category') category?: string) {
+    const caller = await this.resolveCaller(req);
     return this.aiService.listDocuments(caller.role, category);
   }
 
@@ -145,12 +146,12 @@ export class AiController {
   }
 
   @Get('faqs')
-  listFaqs(
+  async listFaqs(
     @Req() req: any,
     @Query('category') category?: string,
     @Query('search') search?: string,
   ) {
-    const caller = this.resolveCaller(req);
+    const caller = await this.resolveCaller(req);
     return this.aiService.listFaqs(caller.role, category, search);
   }
 
@@ -176,11 +177,11 @@ export class AiController {
   }
 
   @Post('chat')
-  chat(
+  async chat(
     @Req() req: any,
     @Body() body: { question: string; history?: Array<{ role: string; content: string }> },
   ) {
-    const caller = this.resolveCaller(req);
+    const caller = await this.resolveCaller(req);
     return this.aiService.askRag(body?.question, caller.role, body?.history || []);
   }
 
@@ -267,32 +268,32 @@ export class AiController {
 
   // Internal Webhook Bridges for n8n Workflows (WF_01, WF_02, WF_03, WF_11)
   @Post('workflows/survey-intake')
-  workflowSurveyIntake(
+  async workflowSurveyIntake(
     @Req() req: any,
     @Headers('x-api-key') apiKey: string | undefined,
     @Body() body: any,
   ) {
-    this.assertInternalServiceOrHr(req, apiKey);
+    await this.assertInternalServiceOrHr(req, apiKey);
     return this.aiService.analyzeSurveyIntake(body);
   }
 
   @Post('workflows/pulse-digest')
-  workflowPulseDigest(
+  async workflowPulseDigest(
     @Req() req: any,
     @Headers('x-api-key') apiKey: string | undefined,
     @Body() body: any,
   ) {
-    this.assertInternalServiceOrHr(req, apiKey);
+    await this.assertInternalServiceOrHr(req, apiKey);
     return this.aiService.generatePulseDigest(body || {});
   }
 
   @Post('workflows/skill-gap-analysis')
-  workflowSkillGapAnalysis(
+  async workflowSkillGapAnalysis(
     @Req() req: any,
     @Headers('x-api-key') apiKey: string | undefined,
     @Body() body: any,
   ) {
-    this.assertInternalServiceOrHr(req, apiKey);
+    await this.assertInternalServiceOrHr(req, apiKey);
     return this.aiService.analyzeSkillGaps('HR', body?.email, false);
   }
 }

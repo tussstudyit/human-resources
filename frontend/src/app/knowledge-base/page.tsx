@@ -124,6 +124,17 @@ export default function KnowledgeBasePage() {
     },
   ]);
 
+  useEffect(() => {
+    setChatLog([
+      {
+        role: 'assistant',
+        content:
+          'Xin chào! Tôi là Trợ Lý UpCareer. Mọi câu trả lời đều đối chiếu trực tiếp từ Kho tri thức nội bộ và đính kèm tên tài liệu tham khảo.',
+      },
+    ]);
+    setChatInput('');
+  }, [user?.id, user?.role, isAuthenticated]);
+
   const loadAll = useCallback(async () => {
     try {
       const [st, docList, faqList] = await Promise.all([
